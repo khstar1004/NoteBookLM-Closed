@@ -1,4 +1,4 @@
-# Notex
+# ArmyNotebook
 
 [English](./README.md) | 한국어(번체 기반)
 

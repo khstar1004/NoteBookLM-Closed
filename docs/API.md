@@ -1,8 +1,8 @@
-# Notex API 문서
+# ArmyNotebook API 문서
 
 ## 개요
 
-Notex는 인증 방식에 따라 3개의 API 경로를 제공합니다.
+ArmyNotebook은 인증 방식에 따라 3개의 API 경로를 제공합니다.
 
 | 방식 | 접두사 | 인증 | 용도 |
 |---|---|---|---|

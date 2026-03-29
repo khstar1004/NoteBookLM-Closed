@@ -1,6 +1,6 @@
 # Audio File Support
 
-Notex now supports uploading audio files and automatically transcribing them to text using vosk-transcriber.
+ArmyNotebook now supports uploading audio files and automatically transcribing them to text using vosk-transcriber.
 
 ## Supported Audio Formats
 
@@ -54,7 +54,7 @@ unzip vosk-model-small-cn-0.22.zip -d /root/.cache/vosk/
 # unzip vosk-model-small-en-us-0.15.zip -d /root/.cache/vosk/
 ```
 
-### Step 3: Configure Notex
+### Step 3: Configure ArmyNotebook
 
 Add the following to your `.env` file:
 

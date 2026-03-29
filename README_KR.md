@@ -1,4 +1,4 @@
-# Notex
+# ArmyNotebook
 
 [English](./README.md) | 한국어
 
@@ -35,6 +35,9 @@ go run . -server
 ## 설정
 
 `.env.example`을 `.env`로 복사한 뒤 LLM 제공자를 설정합니다.
+
+처음 실행하기 전에 `.env`에서 `JWT_SECRET`과 `LOCAL_ADMIN_PASSWORD`를 반드시 바꾸세요.
+나중에 `SERVER_HOST`를 `0.0.0.0`으로 바꿔 외부에 열 경우, 기본 인증값을 그대로 두면 서버가 시작되지 않습니다.
 
 - OpenAI: `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`
 - Ollama: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`

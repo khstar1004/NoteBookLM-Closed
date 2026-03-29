@@ -25,9 +25,9 @@ func main() {
 	flag.Parse()
 
 	if *version {
-		fmt.Printf("Notex v%s\n", Version)
-		fmt.Println("A privacy-first, open-source alternative to NotebookLM")
-		fmt.Println("Powered by LangGraphGo")
+		fmt.Printf("ArmyNotebook v%s\n", Version)
+		fmt.Println("A focused, privacy-first AI research workbench")
+		fmt.Println("Powered by ArmyNotebook")
 		os.Exit(0)
 	}
 
@@ -41,13 +41,13 @@ func main() {
 	}()
 
 	golog.SetTimeFormat("2006/01/02 15:04:05.000")
-	logFiles := "./logs/notex.log.%Y%m%d"
+	logFiles := "./logs/armynotebook.log.%Y%m%d"
 	options := []rotatelogs.Option{
 		rotatelogs.WithMaxAge(7 * 24 * time.Hour),
 		rotatelogs.WithRotationTime(24 * time.Hour),
 	}
 	if runtime.GOOS != "windows" {
-		options = append(options, rotatelogs.WithLinkName("./logs/notex.log"))
+		options = append(options, rotatelogs.WithLinkName("./logs/armynotebook.log"))
 	}
 	w, err := rotatelogs.New(logFiles, options...)
 	if err != nil {
@@ -70,6 +70,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  - SERVER_PORT (default: 8080)\n\n")
 		os.Exit(1)
 	}
+	printSecurityWarnings(cfg)
 
 	ctx := context.Background()
 
@@ -97,7 +98,7 @@ func runServerMode(cfg backend.Config) {
 		os.Exit(1)
 	}
 
-	fmt.Printf("\n✅ Notex v%s\n", Version)
+	fmt.Printf("\n✅ ArmyNotebook v%s\n", Version)
 	fmt.Printf("📡 Server: http://%s:%s\n", cfg.ServerHost, cfg.ServerPort)
 	llmLabel := cfg.OpenAIModel
 	if cfg.IsOllama() {
@@ -110,6 +111,19 @@ func runServerMode(cfg backend.Config) {
 		fmt.Fprintf(os.Stderr, "\n❌ Server error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func printSecurityWarnings(cfg backend.Config) {
+	warnings := cfg.SecurityWarnings()
+	if len(warnings) == 0 {
+		return
+	}
+
+	fmt.Fprintln(os.Stderr, "\n⚠️  Security Warnings:")
+	for _, warning := range warnings {
+		fmt.Fprintf(os.Stderr, "  - %s\n", warning)
+	}
+	fmt.Fprintln(os.Stderr)
 }
 
 func runIngestMode(ctx context.Context, cfg backend.Config, filePath, notebookName string) {
@@ -178,7 +192,7 @@ func runIngestMode(ctx context.Context, cfg backend.Config, filePath, notebookNa
 }
 
 func printUsage() {
-	fmt.Println("Notex - Privacy-first AI notebook")
+	fmt.Println("ArmyNotebook - Privacy-first AI research workbench")
 	fmt.Println("\nUsage:")
 	fmt.Println("  notex [options]")
 	fmt.Println("\nOptions:")

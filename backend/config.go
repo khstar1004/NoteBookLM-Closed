@@ -4,8 +4,15 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
+)
+
+const (
+	defaultServerHost         = "127.0.0.1"
+	defaultJWTSecret          = "your-secret-key-change-me"
+	defaultLocalAdminPassword = "dlsrhdwlsmd"
 )
 
 // Config holds the application configuration
@@ -101,7 +108,7 @@ func LoadConfig() Config {
 	loadEnv()
 
 	cfg := Config{
-		ServerHost:                   getEnv("SERVER_HOST", "0.0.0.0"),
+		ServerHost:                   getEnv("SERVER_HOST", defaultServerHost),
 		ServerPort:                   getEnv("SERVER_PORT", "8080"),
 		MaxUploadSize:                getEnvInt64("MAX_UPLOAD_SIZE", 200*1024*1024), // 200MB default
 		OpenAIAPIKey:                 getEnv("OPENAI_API_KEY", ""),
@@ -138,12 +145,12 @@ func LoadConfig() Config {
 		VoskModelPath:                getEnv("VOSK_MODEL_PATH", "/usr/local/share/vosk-model-en"),
 		AllowMultipleNotesOfSameType: getEnvBool("ALLOW_MULTIPLE_NOTES_OF_SAME_TYPE", true),
 		LangChainAPIKey:              getEnv("LANGCHAIN_API_KEY", ""),
-		LangChainProject:             getEnv("LANGCHAIN_PROJECT", "notex"),
+		LangChainProject:             getEnv("LANGCHAIN_PROJECT", "armynotebook"),
 
-		JWTSecret: getEnv("JWT_SECRET", "your-secret-key-change-me"),
+		JWTSecret: getEnv("JWT_SECRET", defaultJWTSecret),
 
 		LocalAdminID:       getEnv("LOCAL_ADMIN_ID", "admin"),
-		LocalAdminPassword: getEnv("LOCAL_ADMIN_PASSWORD", "dlsrhdwlsmd"),
+		LocalAdminPassword: getEnv("LOCAL_ADMIN_PASSWORD", defaultLocalAdminPassword),
 		LocalAdminName:     getEnv("LOCAL_ADMIN_NAME", "admin"),
 
 		EnableTestMode: getEnvBool("ENABLE_TEST_MODE", false),
@@ -191,6 +198,18 @@ func ValidateConfig(cfg Config) error {
 		// No validation needed
 	default:
 		return fmt.Errorf("unknown vector store type: %s", cfg.VectorStoreType)
+	}
+
+	if !cfg.IsLoopbackHost() {
+		if cfg.JWTSecret == defaultJWTSecret {
+			return fmt.Errorf("JWT_SECRET must be changed before exposing the server beyond localhost")
+		}
+		if cfg.LocalAdminPassword == defaultLocalAdminPassword {
+			return fmt.Errorf("LOCAL_ADMIN_PASSWORD must be changed before exposing the server beyond localhost")
+		}
+		if cfg.EnableTestMode {
+			return fmt.Errorf("ENABLE_TEST_MODE must be false before exposing the server beyond localhost")
+		}
 	}
 
 	return nil
@@ -246,6 +265,37 @@ func containsMiddle(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+// IsLoopbackHost returns true when the server only binds to local interfaces.
+func (c Config) IsLoopbackHost() bool {
+	host := strings.ToLower(strings.TrimSpace(c.ServerHost))
+	switch host {
+	case "", "127.0.0.1", "localhost", "::1":
+		return true
+	default:
+		return false
+	}
+}
+
+// SecurityWarnings returns non-fatal warnings about insecure local settings.
+func (c Config) SecurityWarnings() []string {
+	warnings := make([]string, 0, 4)
+
+	if c.JWTSecret == defaultJWTSecret {
+		warnings = append(warnings, "JWT_SECRET is using the built-in default. Set a unique value in .env.")
+	}
+	if c.LocalAdminPassword == defaultLocalAdminPassword {
+		warnings = append(warnings, "LOCAL_ADMIN_PASSWORD is using the built-in default. Change it in .env.")
+	}
+	if c.EnableTestMode {
+		warnings = append(warnings, "ENABLE_TEST_MODE is enabled. Disable it outside development.")
+	}
+	if !c.IsLoopbackHost() {
+		warnings = append(warnings, fmt.Sprintf("SERVER_HOST=%s exposes the app beyond localhost.", c.ServerHost))
+	}
+
+	return warnings
 }
 
 // GetBaseURL returns the appropriate base URL for the LLM provider

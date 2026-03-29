@@ -1,25 +1,52 @@
-﻿// LocalCache - 本地缓存管理类
+﻿// LocalCache - 로컬 캐시 관리 클래스
+const DEBUG_UI = (() => {
+    try {
+        return localStorage.getItem('notex_debug') === '1';
+    } catch (e) {
+        return false;
+    }
+})();
+
+function debugLog(...args) {
+    if (DEBUG_UI) {
+        console.log(...args);
+    }
+}
+
 class LocalCache {
     constructor(ttlMinutes = 5) {
-        this.ttl = ttlMinutes * 60 * 1000; // 转换为毫秒
-        this.prefix = 'notex_cache_';
+        this.ttl = ttlMinutes * 60 * 1000; // 밀리초로 변환
+        this.prefix = 'armynotebook_cache_';
+        this.legacyPrefix = 'notex_cache_';
     }
 
-    // 生成缓存键
+    // 캐시 키 생성
     _makeKey(key) {
         return `${this.prefix}${key}`;
     }
 
-    // 获取缓存
+    _makeLegacyKey(key) {
+        return `${this.legacyPrefix}${key}`;
+    }
+
+    // 캐시 조회
     get(key) {
         try {
             const fullKey = this._makeKey(key);
-            const item = localStorage.getItem(fullKey);
+            let item = localStorage.getItem(fullKey);
+            if (!item) {
+                const legacyKey = this._makeLegacyKey(key);
+                item = localStorage.getItem(legacyKey);
+                if (item) {
+                    localStorage.setItem(fullKey, item);
+                    localStorage.removeItem(legacyKey);
+                }
+            }
             if (!item) return null;
 
             const data = JSON.parse(item);
 
-            // 检查是否过期
+            // 만료 여부 확인
             if (Date.now() > data.expiresAt) {
                 localStorage.removeItem(fullKey);
                 return null;
@@ -32,7 +59,7 @@ class LocalCache {
         }
     }
 
-    // 设置缓存
+    // 캐시 설정
     set(key, value, customTTL = null) {
         try {
             const fullKey = this._makeKey(key);
@@ -47,24 +74,25 @@ class LocalCache {
         }
     }
 
-    // 삭제缓存
+    // 캐시 삭제
     delete(key) {
         try {
             const fullKey = this._makeKey(key);
             localStorage.removeItem(fullKey);
+            localStorage.removeItem(this._makeLegacyKey(key));
         } catch (e) {
             console.warn('Cache delete error:', e);
         }
     }
 
-    // 按前缀삭제缓存
+    // 접두사 기준 캐시 삭제
     deletePattern(pattern) {
         try {
-            const prefix = this._makeKey(pattern);
+            const prefixes = [this._makeKey(pattern), this._makeLegacyKey(pattern)];
             const keys = [];
             for (let i = 0; i < localStorage.length; i++) {
                 const key = localStorage.key(i);
-                if (key && key.startsWith(prefix)) {
+                if (key && prefixes.some(prefix => key.startsWith(prefix))) {
                     keys.push(key);
                 }
             }
@@ -74,13 +102,14 @@ class LocalCache {
         }
     }
 
-    // 비우기所有缓存
+    // 모든 캐시 비우기
     clear() {
         try {
+            const prefixes = [this.prefix, this.legacyPrefix];
             const keys = [];
             for (let i = 0; i < localStorage.length; i++) {
                 const key = localStorage.key(i);
-                if (key && key.startsWith(this.prefix)) {
+                if (key && prefixes.some(prefix => key.startsWith(prefix))) {
                     keys.push(key);
                 }
             }
@@ -90,14 +119,15 @@ class LocalCache {
         }
     }
 
-    // 清理过期缓存
+    // 만료된 캐시 정리
     cleanup() {
         try {
             const now = Date.now();
+            const prefixes = [this.prefix, this.legacyPrefix];
             const keys = [];
             for (let i = 0; i < localStorage.length; i++) {
                 const key = localStorage.key(i);
-                if (key && key.startsWith(this.prefix)) {
+                if (key && prefixes.some(prefix => key.startsWith(prefix))) {
                     keys.push(key);
                 }
             }
@@ -111,7 +141,7 @@ class LocalCache {
                         }
                     }
                 } catch (e) {
-                    // 忽略解析오류，삭제无效条目
+                    // 파싱 오류를 무시하고 유효하지 않은 항목 삭제
                     localStorage.removeItem(key);
                 }
             });
@@ -127,7 +157,7 @@ class OpenNotebook {
         this.currentNotebook = null;
         this.apiBase = '/api';
         this.currentChatSession = null;
-        this.chatSessions = []; // 存储会话列表
+        this.chatSessions = []; // 세션 목록 저장
         this.currentPublicToken = null;
 
         // Auth state
@@ -139,7 +169,7 @@ class OpenNotebook {
             document.cookie = `token=${this.token}; path=/; SameSite=Lax`;
         }
 
-        // 初始化本地缓存 (5분TTL)
+        // 로컬 캐시 초기화 (5분TTL)
         this.cache = new LocalCache(5);
 
         // Resource Tab Manager
@@ -163,33 +193,33 @@ class OpenNotebook {
             mindmap: '마인드맵',
             infograph: '인포그래픽',
             ppt: '슬라이드',
-            insight: '인사이트报告',
+            insight: '인사이트 보고서',
             data_table: '데이터 표',
             data_chart: '데이터 차트'
         };
 
-        // Prompt scenarios data - 预定义提示场景
+        // Prompt scenarios data - 미리 정의된 프롬프트 예시
         this.promptScenarios = [
-            { icon: 'search', display_text: '总结核心观点', prompt: '总结这篇文章的核心观点' },
-            { icon: 'question', display_text: '列出3개핵심질문', prompt: '列出3개关于本文的핵심질문' },
-            { icon: 'lightbulb', display_text: '概念解释', prompt: '解释文中的重要概念' },
-            { icon: 'compare', display_text: '观点对比', prompt: '对比文中的不同观点' },
-            { icon: 'action', display_text: '可行建议', prompt: '给出具体可行的建议' },
-            { icon: 'detail', display_text: '深入分析', prompt: '深入分析某개具体部分' },
-            { icon: 'example', display_text: '提供更多例子', prompt: '提供更多相关例子' },
-            { icon: 'simplify', display_text: '简单解释复杂概念', prompt: '用简单的话解释复杂概念' },
-            { icon: 'extend', display_text: '话题扩展', prompt: '扩展这개话题' },
-            { icon: 'creative', display_text: '从不同角度思考', prompt: '从不同角度思考' },
-            { icon: 'expert', display_text: '专家综合器', prompt: '你是一位拥有 15 年经验的 [领域] 专家。分析这些资料，并找出该领域从业者会立即识别为突破性进展的 3 개核心见解。对于每개见解，解释它为什么重要，以及它挑战了哪些传统观念。' },
-            { icon: 'conflict', display_text: '矛盾猎人', prompt: '比较这些자료，并找出它们相互矛盾的所有点。对于每개矛盾，解释哪개자료有更强的证据以及原因。如果两者都可信，解释可能解释分歧的因素。' },
-            { icon: 'blueprint', display_text: '实施蓝图', prompt: '提取所有자료中提到的可执行步骤、工具、框架和技术。将它们组织成一개包含每개步骤的先决条件、预期结果和潜在陷阱的逐步实施计划。' },
-            { icon: 'generate', display_text: '질문生成器', prompt: '根据这些자료，生成 15 개专家会问但자료未回答的질문。优先考虑那些将推动领域发展或揭示현재理解中핵심空白的질문。' },
-            { icon: 'assumption', display_text: '假设挖掘器', prompt: '识别这些자료中每一개未明确说明的假设。对于每개假设，评估其重要性（1-10）以及其오류的可能程度。解释如果该假设是오류的，情况会有何变化。' },
-            { icon: 'framework', display_text: '框架构建器', prompt: '만들기一개综合框架，整合这些자료中的所有概念。包括：핵심组件、组件之间的关系、应用的决策树以及框架失效的边缘情况。' },
-            { icon: 'evidence', display_text: '证据映射器', prompt: '对于这些자료中的每项主要声明，提取지원证据并评估其强度（轶事性、相关性、实验性、元分析）。标记那些证据薄弱但以高置信度陈述的声明。' },
-            { icon: 'users', display_text: '利益相关者翻译', prompt: '将这些자료的见解翻译给三개不同的受众：[高管、工程师、最终사용자]。针对每개受众，关注他们特别关心的내용，并使用他们能立即理解的语言/示例。' },
-            { icon: 'timeline', display_text: '타임라인构建器', prompt: '从这些자료中提取所有日期、事件、里程碑和时间参考。构建一개全面的 타임라인，展示该领域/主题是如何演变的。识别进度显著加快的加速点。' },
-            { icon: 'weakness', display_text: '弱点探测器', prompt: '扮演一개严厉的同行评审员。识别这些자료中的每一개方法论缺陷、逻辑漏洞、过度主张和不지원的大跃进。对于每一개弱点，建议需要哪些补充证据来加强论点。' }
+            { icon: 'search', display_text: '핵심 관점 요약', prompt: '이 글의 핵심 관점을 요약해줘.' },
+            { icon: 'question', display_text: '핵심 질문 3개', prompt: '이 글에 대해 핵심 질문 3개를 뽑아줘.' },
+            { icon: 'lightbulb', display_text: '개념 설명', prompt: '문서의 중요한 개념을 설명해줘.' },
+            { icon: 'compare', display_text: '관점 비교', prompt: '문서의 서로 다른 관점을 비교해줘.' },
+            { icon: 'action', display_text: '실행 제안', prompt: '구체적이고 실행 가능한 제안을 해줘.' },
+            { icon: 'detail', display_text: '심층 분석', prompt: '문서의 특정 부분을 자세히 분석해줘.' },
+            { icon: 'example', display_text: '예시 더 보기', prompt: '관련 예시를 더 많이 제시해줘.' },
+            { icon: 'simplify', display_text: '쉽게 설명하기', prompt: '복잡한 개념을 쉽게 설명해줘.' },
+            { icon: 'extend', display_text: '주제 확장', prompt: '이 주제를 확장해줘.' },
+            { icon: 'creative', display_text: '다른 각도에서 생각', prompt: '다른 관점에서 생각해줘.' },
+            { icon: 'expert', display_text: '전문가 종합기', prompt: '당신은 [분야]에서 15년 경력의 전문가입니다. 이 자료를 분석하고, 해당 분야의 실무자가 즉시 혁신적이라고 판단할 만한 핵심 통찰 3개를 찾아주세요. 각 통찰이 왜 중요한지, 어떤 기존 통념에 도전하는지도 설명해 주세요.' },
+            { icon: 'conflict', display_text: '모순 찾기', prompt: '이 자료들 사이의 서로 다른 주장과 모순을 모두 찾아주세요. 각 모순에 대해 어떤 자료의 근거가 더 강한지, 그리고 그 이유도 설명해 주세요.' },
+            { icon: 'blueprint', display_text: '실행 청사진', prompt: '자료에 언급된 실행 가능한 단계, 도구, 프레임워크, 기술을 모두 추출해 주세요. 각 단계의 선행 조건, 예상 결과, 잠재적 함정까지 포함한 실행 계획으로 정리해 주세요.' },
+            { icon: 'generate', display_text: '질문 생성기', prompt: '이 자료를 바탕으로, 전문가가 물을 만하지만 아직 답이 없는 질문 15개를 생성해 주세요. 분야 발전이나 현재 이해의 공백을 드러낼 수 있는 질문을 우선해 주세요.' },
+            { icon: 'assumption', display_text: '가정 파악기', prompt: '이 자료에서 명시되지 않은 가정들을 찾아주세요. 각 가정의 중요도(1-10)와 오류 가능성도 평가해 주세요. 가정이 틀렸을 경우 어떤 변화가 생기는지도 설명해 주세요.' },
+            { icon: 'framework', display_text: '프레임워크 구성기', prompt: '이 자료의 개념들을 통합하는 프레임워크를 만들어 주세요. 핵심 구성 요소, 요소 간 관계, 적용을 위한 의사결정 트리, 프레임워크가 실패할 수 있는 경계 상황까지 포함해 주세요.' },
+            { icon: 'evidence', display_text: '증거 매핑기', prompt: '이 자료의 주요 주장마다 근거를 추출하고, 그 강도를 평가해 주세요. 근거가 약한데도 높은 확신으로 서술된 주장도 표시해 주세요.' },
+            { icon: 'users', display_text: '이해관계자 번역기', prompt: '이 자료의 핵심 내용을 [경영진, 엔지니어, 최종 사용자] 세 가지 대상에게 각각 맞게 번역해 주세요. 대상별로 중요하게 보는 점과 즉시 이해할 수 있는 언어와 예시를 사용해 주세요.' },
+            { icon: 'timeline', display_text: '타임라인 구성기', prompt: '이 자료에서 날짜, 사건, 이정표, 시간 관련 정보를 모두 추출해 주세요. 해당 주제가 어떻게 발전해 왔는지 보여 주는 포괄적인 타임라인으로 정리해 주세요.' },
+            { icon: 'weakness', display_text: '약점 탐지기', prompt: '매우 엄격한 동료 평가자처럼 행동해 주세요. 이 자료의 방법론적 결함, 논리적 허점, 과장된 주장, 근거가 부족한 부분을 찾아 주세요. 각 약점에 대해 보완하려면 어떤 추가 근거가 필요한지도 제안해 주세요.' }
         ];
 
         this.init();
@@ -204,29 +234,59 @@ class OpenNotebook {
         this.initNotebookNameEditor();
         this.initPromptScenariosPanel();
 
-        // 清理过期缓存
+        // 만료된 캐시 정리
         this.cache.cleanup();
 
-        // Check if URL contains /notes/:id or /public/:token for direct notebook access
-        // Only load notebooks if not accessing a public notebook directly
-        if (!this.checkURLForNotebook() && !this.checkURLForPublicNotebook()) {
-            await this.loadNotebooks();
-            this.applyConfig();
+        const handledRoute = await this.handleInitialRoute();
+        this.applyConfig();
+
+        if (!handledRoute) {
             this.switchView('landing');
-        } else {
-            this.applyConfig();
         }
     }
 
-    // Check if URL contains /public/:token and load the public notebook
-    checkURLForPublicNotebook() {
-        const path = window.location.pathname;
-        const match = path.match(/^\/public\/([a-f0-9-]+)$/);
-        if (match) {
-            this.loadPublicNotebook(match[1]);
+    async handleInitialRoute() {
+        const publicToken = this.getPublicNotebookTokenFromURL();
+        if (publicToken) {
+            await this.loadPublicNotebook(publicToken);
             return true;
         }
-        return false;
+
+        await this.loadNotebooks();
+
+        const notebookId = this.getNotebookIdFromURL();
+        if (!notebookId) {
+            return false;
+        }
+
+        return this.openNotebookFromURL(notebookId);
+    }
+
+    getPublicNotebookTokenFromURL() {
+        const path = window.location.pathname;
+        const match = path.match(/^\/public\/([a-f0-9-]+)$/);
+        return match ? match[1] : null;
+    }
+
+    getNotebookIdFromURL() {
+        const path = window.location.pathname;
+        const match = path.match(/^\/notes\/([a-f0-9-]+)$/);
+        return match ? match[1] : null;
+    }
+
+    async openNotebookFromURL(notebookId) {
+        const notebook = this.notebooks.find(nb => nb.id === notebookId);
+        if (!notebook) {
+            if (!this.currentUser) {
+                this.showWarn('로그인 후 개인 노트북을 확인할 수 있습니다');
+            } else {
+                this.showWarn('노트북이 존재하지 않거나 접근 권한이 없습니다');
+            }
+            return false;
+        }
+
+        await this.selectNotebook(notebookId, { updateHistory: false });
+        return true;
     }
 
     // Load public notebook by token
@@ -236,15 +296,15 @@ class OpenNotebook {
 
             const [notebook, sources, notes] = await Promise.all([
                 fetch(`/public/notebooks/${token}`).then(r => {
-                    if (!r.ok) throw new Error('Failed to load notebook');
+                    if (!r.ok) throw new Error('노트북을 불러오지 못했습니다');
                     return r.json();
                 }),
                 fetch(`/public/notebooks/${token}/sources`).then(r => {
-                    if (!r.ok) throw new Error('Failed to load sources');
+                    if (!r.ok) throw new Error('자료를 불러오지 못했습니다');
                     return r.json();
                 }),
                 fetch(`/public/notebooks/${token}/notes`).then(r => {
-                    if (!r.ok) throw new Error('Failed to load notes');
+                    if (!r.ok) throw new Error('노트를 불러오지 못했습니다');
                     return r.json();
                 })
             ]);
@@ -252,22 +312,22 @@ class OpenNotebook {
             this.currentNotebook = notebook;
             this.currentPublicToken = token;
 
-            // 先显示노트列表 tab（만들기容器）
+            // 먼저 노트 목록 탭을 표시합니다 (컨테이너 생성)
             this.showNotesListTab();
 
-            // 渲染 sources
+            // 소스 목록 렌더링
             await this.renderSourcesList(sources);
 
-            // 渲染 notes 到紧凑网格视图（容器已만들기）
+            // notes를 컴팩트 그리드 뷰로 렌더링 (컨테이너 생성됨)
             await this.renderNotesCompactGridPublic(notes);
 
-            // 设置为只读模式
+            // 읽기 전용 모드로 설정
             this.setReadOnlyMode(true);
 
             this.switchView('workspace');
             this.setStatus('공개 노트북: ' + notebook.name);
         } catch (error) {
-            console.error('Failed to load public notebook:', error);
+            console.error('공개 노트북을 불러오는 중 오류가 발생했습니다:', error);
             this.showError('공개 노트북을 불러오는 중 오류가 발생했습니다');
             this.switchView('landing');
         }
@@ -292,28 +352,28 @@ class OpenNotebook {
         this.switchView('landing');
     }
 
-    // 设置只读模式
+    // 읽기 전용 모드 설정
     setReadOnlyMode(readOnly) {
         const workspace = document.getElementById('workspaceContainer');
         if (readOnly) {
             workspace.classList.add('readonly-mode');
-            // 禁用编辑功能
+            // 편집 기능 비활성화
             const addSourceBtn = document.getElementById('btnAddSource');
             if (addSourceBtn) addSourceBtn.style.display = 'none';
 
-            // 隐藏编辑按钮
+            // 편집 버튼 숨기기
             document.querySelectorAll('.transform-card').forEach(btn => {
                 btn.style.pointerEvents = 'none';
                 btn.style.opacity = '0.5';
             });
 
-            // 隐藏聊天功能
+            // 채팅 기능 숨기기
             const chatWrapper = document.querySelector('.chat-messages-wrapper');
             if (chatWrapper) chatWrapper.style.display = 'none';
             const chatInput = document.querySelector('.chat-input-wrapper');
             if (chatInput) chatInput.style.display = 'none';
 
-            // 显示공개标识
+            // 공개 배지 표시
             this.showPublicBadge();
         } else {
             workspace.classList.remove('readonly-mode');
@@ -336,9 +396,9 @@ class OpenNotebook {
         }
     }
 
-    // 显示공개标识
+    // 공개 배지 표시
     showPublicBadge() {
-        // 移除已存在的 badge
+        // 기존 배지 제거
         const existingBadge = document.querySelector('.public-badge');
         if (existingBadge) existingBadge.remove();
 
@@ -356,30 +416,12 @@ class OpenNotebook {
         }
     }
 
-    // Check if URL contains /notes/:id and auto-load the notebook
-    // Returns true if a notebook was found and loaded, false otherwise
-    checkURLForNotebook() {
-        const path = window.location.pathname;
-        const match = path.match(/^\/notes\/([a-f0-9-]+)$/);
-        if (match) {
-            const notebookId = match[1];
-            // Check if notebook exists in loaded notebooks
-            const notebook = this.notebooks.find(nb => nb.id === notebookId);
-            if (notebook) {
-                this.selectNotebook(notebookId);
-                return true;  // Notebook found and loaded
-            } else {
-                // Notebook not found or user doesn't have access
-                this.setStatus('노트북不存在或无权访问', true);
-                return false;  // Notebook not found
-            }
-        }
-        return false;  // No notebook ID in URL
-    }
-
     // Update URL when notebook is selected
     updateURL(notebookId) {
         const newURL = `/notes/${notebookId}`;
+        if (window.location.pathname === newURL) {
+            return;
+        }
         window.history.pushState({ notebookId }, '', newURL);
     }
 
@@ -399,15 +441,15 @@ class OpenNotebook {
             const response = await this.api('/v2/infograph/styles');
             this.infographStyles = response.styles || [];
             this.infographStylesLoaded = true;
-            console.log(`[InfographStyles] Loaded ${this.infographStyles.length} styles`);
+            debugLog(`[InfographStyles] Loaded ${this.infographStyles.length} styles`);
         } catch (error) {
-            console.warn('[InfographStyles] Failed to load styles:', error);
+            console.warn('[InfographStyles] 스타일을 불러오지 못했습니다:', error);
             // Use fallback styles
             this.infographStyles = [
-                { id: 'craft-handmade', name: '手绘纸艺风格', description: '手绘和纸艺美学，温暖有机的感觉' },
-                { id: 'cyberpunk-neon', name: '赛博朋克霓虹风格', description: '深色背景上的霓虹发光效果，未来主义美学' },
-                { id: 'kawaii', name: '日系可爱风格', description: '日式可爱风格，大眼睛和柔和色调' },
-                { id: 'technical-schematic', name: '工程蓝图风格', description: '工程技术图纸，精确的几何线条' },
+                { id: 'craft-handmade', name: '손그림 종이공예 스타일', description: '손그림과 종이공예 미학, 따뜻하고 유기적인 느낌' },
+                { id: 'cyberpunk-neon', name: '사이버펑크 네온 스타일', description: '어두운 배경의 네온 발광 효과와 미래지향적 미학' },
+                { id: 'kawaii', name: '일본풍 귀여운 스타일', description: '일본식 귀여운 스타일, 큰 눈과 부드러운 색감' },
+                { id: 'technical-schematic', name: '공학 청사진 스타일', description: '공학 도면 느낌의 정밀한 기하학적 선' },
             ];
             this.infographStylesLoaded = true;
         }
@@ -454,9 +496,9 @@ class OpenNotebook {
         defaultItem.innerHTML = `
             <div class="style-item-name">
                 ${this.selectedInfographStyle === null ? '<span class="check-icon">✓</span>' : ''}
-                默认风格
+                기본 스타일
             </div>
-            <div class="style-item-desc">使用系统默认的手绘纸艺风格</div>
+            <div class="style-item-desc">시스템 기본 손그림 종이공예 스타일을 사용합니다</div>
         `;
         list.prepend(defaultItem);
 
@@ -468,7 +510,7 @@ class OpenNotebook {
             });
         });
 
-        dropdown.style.display = 'block';
+        dropdown.style.display = 'flex';
     }
 
     // Hide infograph style dropdown
@@ -489,9 +531,9 @@ class OpenNotebook {
         if (stylePickerBtn) {
             if (styleId) {
                 const style = this.infographStyles.find(s => s.id === styleId);
-                stylePickerBtn.title = `风格: ${style ? style.name : styleId}`;
+                stylePickerBtn.title = `스타일: ${style ? style.name : styleId}`;
             } else {
-                stylePickerBtn.title = '선택风格';
+                stylePickerBtn.title = '스타일 선택';
             }
         }
 
@@ -686,24 +728,28 @@ class OpenNotebook {
         });
 
         // Handle browser back/forward buttons
-        window.addEventListener('popstate', (event) => {
-            const path = window.location.pathname;
-            const match = path.match(/^\/notes\/([a-f0-9-]+)$/);
-            if (match) {
-                const notebookId = match[1];
-                const notebook = this.notebooks.find(nb => nb.id === notebookId);
-                if (notebook && !this.currentNotebook) {
-                    this.selectNotebook(notebookId);
-                }
-            } else if (path === '/' && this.currentNotebook) {
-                this.switchView('landing');
+        window.addEventListener('popstate', async () => {
+            const publicToken = this.getPublicNotebookTokenFromURL();
+            if (publicToken) {
+                await this.loadPublicNotebook(publicToken);
+                return;
+            }
+
+            const notebookId = this.getNotebookIdFromURL();
+            if (notebookId) {
+                await this.openNotebookFromURL(notebookId);
+                return;
+            }
+
+            if (window.location.pathname === '/') {
+                this.switchView('landing', { updateHistory: false });
             }
         });
     }
 
-    // API 方法
+    // API 메서드
     async api(endpoint, options = {}) {
-        const timeout = options.timeout || 300000; // 默认 300 秒
+        const timeout = options.timeout || 300000; // 기본 300초
         const controller = new AbortController();
         const id = setTimeout(() => controller.abort(), timeout);
 
@@ -736,8 +782,10 @@ class OpenNotebook {
             clearTimeout(id);
 
             if (!response.ok) {
-                const error = await response.json().catch(() => ({ error: '请求失败' }));
-                throw new Error(error.error || '请求失败');
+                const error = await response.json().catch(() => ({ error: '요청 실패' }));
+                const requestError = new Error(error.error || '요청 실패');
+                requestError.status = response.status;
+                throw requestError;
             }
 
             if (response.status === 204) {
@@ -748,7 +796,7 @@ class OpenNotebook {
         } catch (error) {
             clearTimeout(id);
             if (error.name === 'AbortError') {
-                throw new Error('请求超时，请稍后다시 시도');
+                throw new Error('요청 시간이 초과되었습니다. 잠시 후 다시 시도하세요');
             }
             throw error;
         }
@@ -964,7 +1012,7 @@ class OpenNotebook {
                 return data.enabled || false;
             }
         } catch (error) {
-            console.warn('Failed to check test mode:', error);
+            console.warn('테스트 모드를 확인하지 못했습니다:', error);
         }
         return false;
     }
@@ -1009,7 +1057,7 @@ class OpenNotebook {
             const data = await response.json();
             await this.applyLoginState(data, '로그인되었습니다');
         } catch (error) {
-            console.error('Local login failed:', error);
+            console.error('로컬 로그인 실패:', error);
             this.setLoginModalError(error.message);
         } finally {
             if (submitButton) {
@@ -1037,13 +1085,13 @@ class OpenNotebook {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.error || 'Test login failed');
+                throw new Error(error.error || '테스트 로그인에 실패했습니다');
             }
 
             const data = await response.json();
             await this.applyLoginState(data, '테스트 계정으로 로그인되었습니다');
         } catch (error) {
-            console.error('Test login failed:', error);
+            console.error('테스트 로그인 실패:', error);
             this.setLoginModalError('테스트 로그인 실패: ' + error.message);
         } finally {
             if (testButton) {
@@ -1083,13 +1131,13 @@ class OpenNotebook {
         this.switchView('landing');
     }
 
-    // 노트북方法
+    // 노트북 메서드
     async loadNotebooks() {
         // Always load public notebooks showcase (regardless of private notebooks)
         await this.loadPublicNotebooksShowcase();
 
         try {
-            // 先尝试从缓存获取
+            // 먼저 캐시에서 조회 시도
             const cached = this.cache.get('notebooks');
             if (cached) {
                 this.notebooks = cached;
@@ -1097,21 +1145,21 @@ class OpenNotebook {
                 this.updateFooter();
             }
 
-            // 从服务器获取最新数据（包含统计信息）
+            // 서버에서 최신 데이터 가져오기（(통계 포함)
             const notebooks = await this.api('/notebooks/stats');
             this.notebooks = notebooks;
 
-            // 更新缓存
+            // 캐시 업데이트
             this.cache.set('notebooks', notebooks);
 
             this.renderNotebooks();
             this.updateFooter();
         } catch (error) {
             // 401 Unauthorized is expected for non-logged-in users, don't show error
-            if (error.message && !error.message.includes('401')) {
-                console.warn('사용자未로그인，跳过私有노트북불러오는 중');
+            if (error.status === 401) {
+                console.warn('사용자가 로그인하지 않아 개인 노트북 불러오기를 건너뜁니다');
             } else {
-                this.showError('불러오는 중노트북失败');
+                this.showError('노트북을 불러오는 중 오류가 발생했습니다');
             }
         }
     }
@@ -1124,38 +1172,53 @@ class OpenNotebook {
     renderNotebookCards() {
         const container = document.getElementById('notebookGridLanding');
         const template = document.getElementById('notebookCardTemplate');
+        const meta = document.getElementById('landingNotebookMeta');
 
         container.innerHTML = '';
+        container.classList.toggle('notebook-grid-compact', this.notebooks.length <= 2);
+        if (meta) {
+            meta.textContent = `${this.notebooks.length}개의 노트북`;
+        }
 
         if (this.notebooks.length === 0) {
+            const emptyTitle = this.currentUser ? '첫 번째 리서치 스튜디오를 열어 보세요' : '로그인하고 개인 노트북을 시작하세요';
+            const emptyHint = this.currentUser
+                ? '자료를 모으고 질문하고 결과물로 전환할 작업 공간을 만듭니다.'
+                : '로그인하면 내 노트북을 저장하고 이어서 작업할 수 있습니다.';
+            const actionLabel = this.currentUser ? '첫 노트북 만들기' : '로그인하고 시작';
             container.innerHTML = `
                 <div class="empty-state">
-                    <svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1">
-                        <rect x="12" y="12" width="40" height="40" rx="4"/>
-                        <line x1="20" y1="24" x2="44" y2="24"/>
-                        <line x1="20" y1="32" x2="40" y2="32"/>
+                    <svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 17h17a5 5 0 0 1 5 5v20H25a5 5 0 0 0-5 5z"/>
+                        <path d="M20 17a5 5 0 0 0-5 5v25a5 5 0 0 1 5-5h22"/>
+                        <path d="M28 27h12"/>
+                        <path d="M28 34h15"/>
                     </svg>
-                    <p>새 노트북으로 지식 여정을 시작하세요</p>
-                    <button class="btn-primary" onclick="app.showNewNotebookModal()">첫 노트북 만들기</button>
+                    <p>${emptyTitle}</p>
+                    <p class="empty-hint">${emptyHint}</p>
+                    <button class="btn-primary" onclick="app.showNewNotebookModal()">${actionLabel}</button>
                 </div>
             `;
             return;
         }
 
-        this.notebooks.forEach(nb => {
+        this.notebooks.forEach((nb, index) => {
             const clone = template.content.cloneNode(true);
             const card = clone.querySelector('.notebook-card');
 
             card.dataset.id = nb.id;
+            card.dataset.tone = this.getVisualTone(index);
+            card.classList.toggle('is-public', Boolean(nb.is_public));
+            card.querySelector('.notebook-card-kicker').textContent = nb.is_public ? 'PUBLIC NOTEBOOK' : 'PRIVATE NOTEBOOK';
             card.querySelector('.notebook-card-name').textContent = nb.name;
-            card.querySelector('.notebook-card-desc').textContent = nb.description || '없음설명';
+            card.querySelector('.notebook-card-desc').textContent = nb.description || '자료와 생각을 유기적으로 엮는 작업 노트북';
 
-            // 直接使用从 API 获取的统计信息
+            // API에서 가져온 통계를 직접 사용
             card.querySelector('.stat-sources').textContent = `${nb.source_count || 0} 자료`;
             card.querySelector('.stat-notes').textContent = `${nb.note_count || 0} 노트`;
             card.querySelector('.stat-date').textContent = this.formatDate(nb.created_at);
 
-            // 更新공유按钮状态
+            // 공유 버튼 상태 업데이트
             const shareCardBtn = clone.querySelector('.btn-share-card');
             if (shareCardBtn) {
                 if (nb.is_public) {
@@ -1189,6 +1252,19 @@ class OpenNotebook {
 
             container.appendChild(clone);
         });
+
+        if (this.currentUser) {
+            const createTile = document.createElement('button');
+            createTile.type = 'button';
+            createTile.className = 'notebook-grid-action';
+            createTile.innerHTML = `
+                <span class="notebook-grid-action-mark" aria-hidden="true">+</span>
+                <strong>새 노트북 만들기</strong>
+                <p>새 작업 공간을 열고 자료 수집부터 바로 시작합니다.</p>
+            `;
+            createTile.addEventListener('click', () => this.showNewNotebookModal());
+            container.appendChild(createTile);
+        }
     }
 
     // Load and render public notebooks showcase
@@ -1204,7 +1280,7 @@ class OpenNotebook {
             const notebooks = await response.json();
             this.renderPublicNotebooksShowcase(notebooks);
         } catch (error) {
-            console.error('Failed to load public notebooks showcase:', error);
+            console.error('공개 노트북 쇼케이스를 불러오는 중 오류가 발생했습니다:', error);
         }
     }
 
@@ -1226,10 +1302,11 @@ class OpenNotebook {
 
         container.style.display = 'block';
 
-        notebooks.forEach(nb => {
+        notebooks.forEach((nb, index) => {
             const card = document.createElement('a');
             card.className = 'public-showcase-card';
             card.href = `/public/${nb.public_token}`;
+            card.dataset.tone = this.getVisualTone(index + 1);
 
             // Generate background style if cover image exists
             if (nb.cover_image_url) {
@@ -1241,13 +1318,21 @@ class OpenNotebook {
 
             card.innerHTML = `
                 <div class="public-showcase-card-content">
+                    <div class="public-showcase-card-badge">
+                        ${this.getArchiveBadgeIcon()}
+                        OPEN ARCHIVE
+                    </div>
                     <h3 class="public-showcase-card-title">${this.escapeHtml(nb.name)}</h3>
+                    <p class="public-showcase-card-desc">${this.escapeHtml(nb.description || '커뮤니티가 공개한 리서치 노트북')}</p>
                     <div class="public-showcase-card-footer">
                         <div class="public-showcase-card-stats">
                             <span>${nb.source_count || 0} 자료</span>
                             <span>${nb.note_count || 0} 노트</span>
                         </div>
-                        <span class="public-showcase-card-date">${this.formatDate(nb.created_at)}</span>
+                        <div class="public-showcase-card-meta">
+                            <span class="public-showcase-card-date">${this.formatDate(nb.created_at)}</span>
+                            <span class="public-showcase-card-cta">열어보기</span>
+                        </div>
                     </div>
                 </div>
             `;
@@ -1256,10 +1341,11 @@ class OpenNotebook {
         });
     }
 
-    switchView(view) {
+    switchView(view, options = {}) {
         const landing = document.getElementById('landingPage');
         const workspace = document.getElementById('workspaceContainer');
         const header = document.querySelector('.app-header');
+        document.body.dataset.view = view === 'workspace' ? 'workspace' : 'landing';
 
         if (view === 'workspace') {
             landing.classList.add('hidden');
@@ -1271,8 +1357,12 @@ class OpenNotebook {
             header.classList.remove('hidden');
             this.currentNotebook = null;
             this.renderNotebookCards();
+            this.setStatus('라이브러리 준비 완료');
+            this.updateFooter();
             // Update URL to root when returning to landing page
-            window.history.pushState({}, '', '/');
+            if (options.updateHistory !== false && window.location.pathname !== '/') {
+                window.history.pushState({}, '', '/');
+            }
         }
     }
 
@@ -1405,12 +1495,28 @@ class OpenNotebook {
 
         try {
             const notes = await this.api(`/notebooks/${this.currentNotebook.id}/notes`);
+            if (!notes.length) {
+                container.innerHTML = `
+                    <div class="notes-empty-state">
+                        <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M16 6 L36 6 L40 10 L40 50 L16 50 Z"/>
+                            <polyline points="36,6 36,10 40,10"/>
+                        </svg>
+                        <h3>노트가 없습니다</h3>
+                        <p>자료를 변환하면 이 공간에 노트가 카드 형태로 표시됩니다.</p>
+                    </div>
+                `;
+                return;
+            }
+
             container.innerHTML = '';
 
-            notes.forEach(note => {
+            notes.forEach((note, index) => {
                 const card = document.createElement('div');
                 card.className = 'compact-note-card';
                 card.dataset.noteId = note.id;
+                card.dataset.type = note.type;
+                card.dataset.tone = this.getVisualTone(index);
 
                 const plainText = note.content
                     .replace(/^#+\s+/gm, '')
@@ -1426,9 +1532,9 @@ class OpenNotebook {
                             <path d="M4.5 4.5L9.5 9.5M9.5 4.5L4.5 9.5"/>
                         </svg>
                     </button>
-                    <div class="note-type">${note.type}</div>
-                    <h4 class="note-title">${note.title}</h4>
-                    <p class="note-preview">${plainText}</p>
+                    <div class="note-type">${this.escapeHtml(this.noteTypeNameMap[note.type] || note.type)}</div>
+                    <h4 class="note-title">${this.escapeHtml(note.title)}</h4>
+                    <p class="note-preview">${this.escapeHtml(plainText)}</p>
                     <div class="note-footer">
                         <span>${this.formatDate(note.created_at)}</span>
                         <span>${note.source_ids?.length || 0} 자료</span>
@@ -1448,7 +1554,7 @@ class OpenNotebook {
                 container.appendChild(card);
             });
         } catch (error) {
-            console.error('Failed to load notes for grid:', error);
+            console.error('그리드용 노트를 불러오는 중 오류가 발생했습니다:', error);
         }
     }
 
@@ -1457,11 +1563,27 @@ class OpenNotebook {
         const container = document.querySelector('.notes-compact-grid');
         if (!container) return;
 
+        if (!notes.length) {
+            container.innerHTML = `
+                <div class="notes-empty-state">
+                    <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M16 6 L36 6 L40 10 L40 50 L16 50 Z"/>
+                        <polyline points="36,6 36,10 40,10"/>
+                    </svg>
+                    <h3>노트가 없습니다</h3>
+                    <p>이 공개 노트북에는 아직 노트가 생성되지 않았습니다.</p>
+                </div>
+            `;
+            return;
+        }
+
         container.innerHTML = '';
 
-        notes.forEach(note => {
+        notes.forEach((note, index) => {
             const card = document.createElement('div');
             card.className = 'compact-note-card';
+            card.dataset.type = note.type;
+            card.dataset.tone = this.getVisualTone(index + 1);
 
             const plainText = note.content
                 .replace(/^#+\s+/gm, '')
@@ -1472,9 +1594,9 @@ class OpenNotebook {
                 .trim();
 
             card.innerHTML = `
-                <div class="note-type">${note.type}</div>
-                <h4 class="note-title">${note.title}</h4>
-                <p class="note-preview">${plainText}</p>
+                <div class="note-type">${this.escapeHtml(this.noteTypeNameMap[note.type] || note.type)}</div>
+                <h4 class="note-title">${this.escapeHtml(note.title)}</h4>
+                <p class="note-preview">${this.escapeHtml(plainText)}</p>
                 <div class="note-footer">
                     <span>${this.formatDate(note.created_at)}</span>
                     <span>${note.source_ids?.length || 0} 자료</span>
@@ -1486,8 +1608,12 @@ class OpenNotebook {
         });
     }
 
-    async selectNotebook(id) {
+    async selectNotebook(id, options = {}) {
         this.currentNotebook = this.notebooks.find(nb => nb.id === id);
+        if (!this.currentNotebook) {
+            this.showWarn('선택한 노트북을 찾지 못했습니다');
+            return;
+        }
         this.currentPublicToken = null;  // Clear public token when selecting regular notebook
 
         const nameDisplay = document.getElementById('currentNotebookName');
@@ -1495,9 +1621,11 @@ class OpenNotebook {
         nameDisplay.classList.add('editable');
 
         // Update URL to /notes/:id for shareable links
-        this.updateURL(id);
+        if (options.updateHistory !== false) {
+            this.updateURL(id);
+        }
 
-        // 更新공유按钮状态
+        // 공유 버튼 상태 업데이트
         this.updateShareButtonState();
 
         // Exit readonly mode when switching to private notebook
@@ -1516,10 +1644,10 @@ class OpenNotebook {
             this.loadChatSessions()
         ]);
 
-        this.setStatus(`현재선택: ${this.currentNotebook.name}`);
+        this.setStatus(`현재 선택: ${this.currentNotebook.name}`);
     }
 
-    // 更新공유按钮状态
+    // 공유 버튼 상태 업데이트
     updateShareButtonState() {
         const shareBtn = document.getElementById('btnShareNotebook');
         const shareText = document.getElementById('shareButtonText');
@@ -1534,24 +1662,24 @@ class OpenNotebook {
         }
     }
 
-    // 显示공유대화框
+    // 공유 다이얼로그 표시
     showShareDialog(notebook) {
         this.currentShareNotebook = notebook;
         const modal = document.getElementById('shareModal');
         const overlay = document.getElementById('modalOverlay');
 
-        // 设置노트북이름
+        // 노트북 이름 설정
         document.getElementById('shareNotebookName').textContent = notebook.name;
 
-        // 更新状态显示
+        // 상태 표시 업데이트
         this.updateShareModalState(notebook);
 
-        // 显示模态框
+        // 모달 표시
         modal.classList.add('active');
         overlay.classList.add('active');
     }
 
-    // 更新공유대화框状态
+    // 공유 다이얼로그 상태 업데이트
     updateShareModalState(notebook) {
         const statusIcon = document.getElementById('shareStatusIcon');
         const statusText = document.getElementById('shareStatusText');
@@ -1577,7 +1705,7 @@ class OpenNotebook {
         }
     }
 
-    // 닫기공유대화框
+    // 공유 다이얼로그 닫기
     closeShareModal() {
         const modal = document.getElementById('shareModal');
         const overlay = document.getElementById('modalOverlay');
@@ -1586,7 +1714,7 @@ class OpenNotebook {
         this.currentShareNotebook = null;
     }
 
-    // 复制공유链接
+    // 공유 링크 복사
     copyShareLink() {
         const linkInput = document.getElementById('shareLinkInput');
         linkInput.select();
@@ -1605,7 +1733,7 @@ class OpenNotebook {
         });
     }
 
-    // 切换노트북공개状态（从대화框调用）
+    // 노트북 공개 상태 전환(다이얼로그에서 호출)
     async toggleShareFromModal() {
         if (!this.currentShareNotebook) return;
 
@@ -1616,29 +1744,29 @@ class OpenNotebook {
                 body: JSON.stringify({ is_public: newPublicState })
             });
 
-            // 更新현재노트북
+            // 현재 노트북 업데이트
             if (this.currentNotebook && this.currentNotebook.id === this.currentShareNotebook.id) {
                 this.currentNotebook = result;
                 this.updateShareButtonState();
             }
 
-            // 更新노트북列表中的数据
+            // 노트북 목록 데이터 업데이트
             const nb = this.notebooks.find(n => n.id === this.currentShareNotebook.id);
             if (nb) {
                 nb.is_public = result.is_public;
                 nb.public_token = result.public_token;
             }
 
-            // 更新대화框状态
+            // 다이얼로그 상태 업데이트
             this.currentShareNotebook = result;
             this.updateShareModalState(result);
 
-            // 새로고침노트북列表
+            // 노트북 목록 새로고침
             this.renderNotebooks();
 
             this.showToast(newPublicState ? '노트북이 공개되었습니다' : '노트북 공개를 취소했습니다', 'success');
         } catch (error) {
-            this.showError(`操作失败: ${error.message}`);
+            this.showError(`작업 실패: ${error.message}`);
         }
     }
 
@@ -1649,22 +1777,22 @@ class OpenNotebook {
         const saveBtn = document.getElementById('btnSaveNotebookName');
         const cancelBtn = document.getElementById('btnCancelNotebookName');
 
-        // 双击进入编辑模式
+        // 더블클릭으로 편집 모드 진입
         nameDisplay.addEventListener('dblclick', () => {
             this.startEditingNotebookName();
         });
 
-        // 点击저장按钮
+        // 저장 버튼 클릭
         saveBtn.addEventListener('click', () => {
             this.saveNotebookName();
         });
 
-        // 点击취소按钮
+        // 취소 버튼 클릭
         cancelBtn.addEventListener('click', () => {
             this.cancelEditNotebookName();
         });
 
-        // 입력框回车저장
+        // 입력 필드 엔터 저장
         nameInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 this.saveNotebookName();
@@ -1691,7 +1819,7 @@ class OpenNotebook {
         const newName = nameInput.value.trim();
 
         if (!newName) {
-            this.showError('노트북이름不能为空');
+            this.showError('노트북 이름은 비워둘 수 없습니다');
             return;
         }
 
@@ -1701,7 +1829,7 @@ class OpenNotebook {
         }
 
         try {
-            this.showLoading('저장中...');
+            this.showLoading('저장 중...');
 
             const updated = await this.api(`/notebooks/${this.currentNotebook.id}`, {
                 method: 'PUT',
@@ -1711,25 +1839,25 @@ class OpenNotebook {
                 })
             });
 
-            // 更新本地数据
+            // 로컬 데이터 업데이트
             this.currentNotebook.name = newName;
             this.currentNotebook.updated_at = updated.updated_at;
 
-            // 更新 notebooks 列表中的数据
+            // 노트북 목록 데이터 업데이트
             const nb = this.notebooks.find(n => n.id === this.currentNotebook.id);
             if (nb) {
                 nb.name = newName;
                 nb.updated_at = updated.updated_at;
             }
 
-            // 使缓存失效
+            // 캐시 무효화
             this.cache.delete('notebooks');
 
-            // 更新显示
+            // 표시 업데이트
             document.getElementById('currentNotebookName').textContent = newName;
             this.cancelEditNotebookName();
             this.hideLoading();
-            this.setStatus('노트북이름已更新');
+            this.setStatus('노트북 이름이 업데이트되었습니다');
 
         } catch (error) {
             this.hideLoading();
@@ -1760,12 +1888,14 @@ class OpenNotebook {
         if (!container) return;
 
         container.innerHTML = '';
-        this.promptScenarios.forEach(scenario => {
+        this.promptScenarios.forEach((scenario, index) => {
             const btn = document.createElement('button');
             btn.className = 'prompt-scenario-btn';
             btn.dataset.prompt = scenario.prompt;
+            btn.dataset.variant = this.getVisualTone(index);
             btn.title = scenario.display_text;
             btn.innerHTML = `
+                <span class="prompt-scenario-index">${String(index + 1).padStart(2, '0')}</span>
                 <span class="prompt-scenario-icon">${this.getIcon(scenario.icon)}</span>
                 <span class="prompt-scenario-text">${scenario.display_text}</span>
             `;
@@ -1780,7 +1910,7 @@ class OpenNotebook {
         if (chatInput) {
             chatInput.value = prompt;
             chatInput.focus();
-            // 触发입력事件以便可以开始입력
+            // 입력 이벤트 발생으로 입력 가능 상태 전환
             chatInput.dispatchEvent(new Event('input'));
         }
     }
@@ -1828,6 +1958,12 @@ class OpenNotebook {
     }
 
     showNewNotebookModal() {
+        if (!this.currentUser) {
+            this.setStatus('노트북을 만들려면 로그인하세요');
+            this.showLoginModal();
+            this.setLoginModalError('노트북을 만들려면 먼저 로그인하세요.');
+            return;
+        }
         document.getElementById('newNotebookModal').classList.add('active');
         document.getElementById('modalOverlay').classList.add('active');
         document.querySelector('#newNotebookForm input[name="name"]').focus();
@@ -1838,7 +1974,7 @@ class OpenNotebook {
         const form = e.target;
         const data = new FormData(form);
 
-        this.showLoading('처리中...');
+        this.showLoading('처리 중...');
 
         try {
             const notebook = await this.api('/notebooks', {
@@ -1849,7 +1985,7 @@ class OpenNotebook {
                 }),
             });
 
-            // 使缓存失效
+            // 캐시 무효화
             this.cache.delete('notebooks');
 
             this.notebooks.push(notebook);
@@ -1868,7 +2004,7 @@ class OpenNotebook {
         try {
             await this.api(`/notebooks/${id}`, { method: 'DELETE' });
 
-            // 使缓存失效
+            // 캐시 무효화
             this.cache.delete('notebooks');
             this.cache.deletePattern(`sources_${id}`);
             this.cache.deletePattern(`notes_${id}`);
@@ -1885,7 +2021,7 @@ class OpenNotebook {
             this.renderNotebooks();
             this.updateFooter();
         } catch (error) {
-            this.showError('삭제노트북失败: ' + error.message);
+            this.showError('노트북 삭제 실패: ' + error.message);
         }
     }
 
@@ -1900,7 +2036,7 @@ class OpenNotebook {
                     <line x1="28" y1="32" x2="40" y2="32"/>
                     <line x1="28" y1="40" x2="36" y2="40"/>
                 </svg>
-                <p>추가자료以开始</p>
+                <p>새 자료를 추가해 시작하세요</p>
                 <p class="empty-hint">지원 PDF, TXT, MD, DOCX, HTML</p>
             </div>
         `;
@@ -1912,8 +2048,8 @@ class OpenNotebook {
                     <path d="M12 4 L36 4 L40 8 L40 44 L12 44 Z"/>
                     <polyline points="36,4 36,8 40,8"/>
                 </svg>
-                <p>없음노트</p>
-                <p class="empty-hint">使用转换从자료生成노트</p>
+                <p>노트가 없습니다</p>
+                <p class="empty-hint">변환 기능을 사용해 자료에서 노트를 생성하세요</p>
             </div>
         `;
 
@@ -1924,15 +2060,15 @@ class OpenNotebook {
                     <circle cx="20" cy="12" r="6"/>
                     <path d="M8 38 C8 28 14 22 20 22 C26 22 32 28 32 38"/>
                 </svg>
-                <h3>与자료대화</h3>
-                <p>询问关于노트북내용的질문</p>
+                <h3>자료와 대화</h3>
+                <p>노트북 내용에 대해 질문해 보세요</p>
             </div>
         `;
 
         this.currentChatSession = null;
     }
 
-    // 자료方法
+    // 자료 메서드
     async loadSources() {
         if (!this.currentNotebook) return;
 
@@ -1940,14 +2076,14 @@ class OpenNotebook {
         const template = document.getElementById('sourceTemplate');
 
         try {
-            // 先尝试从缓存获取
+            // 먼저 캐시에서 조회 시도
             const cacheKey = `sources_${this.currentNotebook.id}`;
             const cached = this.cache.get(cacheKey);
 
-            // 从服务器获取最新数据
+            // 서버에서 최신 데이터 가져오기
             const sources = await this.api(`/notebooks/${this.currentNotebook.id}/sources`);
 
-            // 更新缓存
+            // 캐시 업데이트
             this.cache.set(cacheKey, sources);
 
             if (sources.length === 0) {
@@ -1960,49 +2096,7 @@ class OpenNotebook {
             sources.forEach(source => {
                 const clone = template.content.cloneNode(true);
                 const card = clone.querySelector('.source-card');
-
-                card.dataset.id = source.id;
-                card.dataset.status = source.status || 'completed';
-                card.querySelector('.source-type-badge').textContent = source.type;
-                card.querySelector('.source-name').textContent = source.name;
-                card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '텍스트자료';
-                card.querySelector('.chunk-count').textContent = source.chunk_count || 0;
-
-                // Add progress indicator for processing sources
-                if (source.status === 'processing' || source.status === 'pending') {
-                    const progressIndicator = document.createElement('div');
-                    progressIndicator.className = 'source-progress';
-                    progressIndicator.innerHTML = `
-                        <div class="progress-bar-small">
-                            <div class="progress-fill-small" style="width: ${this.getProgressValue(source.status, source.progress || 0)}%"></div>
-                        </div>
-                        <div class="progress-text-small">${this.getStatusText(source.status, source.progress || 0)}</div>
-                    `;
-                    card.appendChild(progressIndicator);
-                }
-
-                // Add error indicator
-                if (source.status === 'error') {
-                    const errorIndicator = document.createElement('div');
-                    errorIndicator.className = 'source-error';
-                    errorIndicator.textContent = source.error_msg || '처리失败';
-                    card.appendChild(errorIndicator);
-                }
-
-                const icon = this.getSourceIcon(source.type);
-                card.querySelector('.source-icon').innerHTML = icon;
-
-                const removeBtn = card.querySelector('.btn-remove-source');
-                removeBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    this.removeSource(source.id);
-                });
-
-                // Add click event to open resource preview
-                card.addEventListener('click', () => {
-                    this.resourceTabManager.openTab(source);
-                });
-
+                this.populateSourceCard(card, source);
                 container.appendChild(clone);
             });
 
@@ -2011,7 +2105,7 @@ class OpenNotebook {
 
             this.updateFooter();
         } catch (error) {
-            console.error('불러오는 중자료失败:', error);
+            console.error('자료를 불러오는 중 오류가 발생했습니다:', error);
         }
     }
 
@@ -2025,7 +2119,7 @@ class OpenNotebook {
         this.clearPollingIntervals();
 
         sources.forEach(source => {
-            if (source.status === 'processing' || source.status === 'pending') {
+            if (this.isSourcePending(source)) {
                 // Add to processing list
                 this.processingSources.set(source.id, source);
                 // Start polling for this source
@@ -2034,24 +2128,64 @@ class OpenNotebook {
         });
     }
 
-    // Clear all polling intervals
-    clearPollingIntervals() {
-        if (this.pollingIntervals) {
-            this.pollingIntervals.forEach(clearInterval);
-            this.pollingIntervals = [];
-        } else {
-            this.pollingIntervals = [];
+    ensurePollingState() {
+        if (!(this.pollingIntervals instanceof Map)) {
+            this.pollingIntervals = new Map();
+        }
+
+        if (!(this.pollingInFlight instanceof Set)) {
+            this.pollingInFlight = new Set();
         }
     }
 
+    clearPollingInterval(sourceId) {
+        this.ensurePollingState();
+
+        const interval = this.pollingIntervals.get(sourceId);
+        if (interval) {
+            clearInterval(interval);
+            this.pollingIntervals.delete(sourceId);
+        }
+
+        this.pollingInFlight.delete(sourceId);
+    }
+
+    // Clear all polling intervals
+    clearPollingIntervals() {
+        this.ensurePollingState();
+
+        for (const interval of this.pollingIntervals.values()) {
+            clearInterval(interval);
+        }
+
+        this.pollingIntervals.clear();
+        this.pollingInFlight.clear();
+    }
+
     getSourceIcon(type) {
+        const stroke = 'stroke-linecap="round" stroke-linejoin="round"';
         const icons = {
-            file: '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 4 L24 4 L30 10 L30 36 L10 36 Z"/><polyline points="24,4 24,10 30,10"/></svg>',
-            text: '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 6 L32 6"/><path d="M8 12 L32 12"/><path d="M8 18 L28 18"/><path d="M8 24 L32 24"/><path d="M8 30 L24 30"/></svg>',
-            url: '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 20 C12 14 16 10 22 10 C28 10 32 14 32 20 C32 26 28 30 22 30"/><path d="M28 20 C28 26 24 30 18 30 C12 30 8 26 8 20 C8 14 12 10 18 10"/></svg>',
-            insight: '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="20" cy="20" r="14"/><path d="M20 12 L20 22"/><path d="M20 26 L20 28"/><circle cx="20" cy="20" r="8" stroke-dasharray="2 2"/></svg>',
+            file: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" ${stroke}><path d="M13 7.5h10l5 5V31a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3V10.5a3 3 0 0 1 3-3z"/><path d="M23 7.5V13h5"/><path d="M16 20h8"/><path d="M16 25h10"/></svg>`,
+            text: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" ${stroke}><path d="M8 8.5h24v23H8z"/><circle cx="11" cy="13" r="1.5"/><circle cx="11" cy="20" r="1.5"/><circle cx="11" cy="27" r="1.5"/><path d="M15.5 13H28"/><path d="M15.5 20H25"/><path d="M15.5 27H28"/></svg>`,
+            url: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" ${stroke}><circle cx="20" cy="20" r="11.5"/><path d="M8.5 20h23"/><path d="M20 8.5c3.2 3.6 4.8 7.4 4.8 11.5S23.2 27.9 20 31.5"/><path d="M20 8.5c-3.2 3.6-4.8 7.4-4.8 11.5S16.8 27.9 20 31.5"/></svg>`,
+            insight: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" ${stroke}><path d="M20 8l2.9 7.1L30 18l-7.1 2.9L20 28l-2.9-7.1L10 18l7.1-2.9L20 8z"/><circle cx="20" cy="20" r="11.5" opacity="0.45"/></svg>`,
         };
         return icons[type] || icons.file;
+    }
+
+    getSourceTypeLabel(type) {
+        const labels = {
+            file: 'FILE',
+            text: 'TEXT',
+            url: 'WEB',
+            insight: 'INSIGHT',
+        };
+        return labels[type] || String(type || 'source').toUpperCase();
+    }
+
+    getVisualTone(index = 0) {
+        const tones = ['aurora', 'ember', 'cobalt', 'sage'];
+        return tones[Math.abs(index) % tones.length];
     }
 
     formatFileSize(bytes) {
@@ -2059,6 +2193,178 @@ class OpenNotebook {
         if (bytes < 1024) return bytes + ' B';
         if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
         return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    getSourceMetaText(source) {
+        return this.formatFileSize(source.file_size)
+            || (this.isSourcePending(source) ? '대기 중...' : source.type === 'url' ? '웹 자료' : '텍스트 자료');
+    }
+
+    isSourcePending(source) {
+        return source.status === 'pending' || source.status === 'processing';
+    }
+
+    getSourceErrorMessage(source) {
+        const rawMessage = String(source.error_msg || '').trim();
+        const sourceName = String(source.name || '').toLowerCase();
+        const looksLikeDocumentError = /markitdown|pdf|docx|pptx|xlsx|html|extract|convert|parse|unsupported|exit status/i.test(rawMessage)
+            || /\.(pdf|docx?|pptx?|xlsx?|html?)$/i.test(sourceName);
+        const looksLikeMediaError = /ffmpeg|vosk|whisper|audio|video|subtitle|transcrib/i.test(rawMessage)
+            || /\.(mp3|wav|m4a|aac|ogg|flac|mp4|mov|avi|mkv|webm)$/i.test(sourceName);
+        const looksLikeNetworkError = /yt-dlp|timeout|connection|dns|network|fetch|download|http|https|url/i.test(rawMessage)
+            || source.type === 'url';
+
+        if (!rawMessage) {
+            return '자료 처리에 실패했습니다.';
+        }
+
+        if (looksLikeNetworkError) {
+            return '웹 자료를 가져오지 못했습니다.';
+        }
+
+        if (looksLikeMediaError) {
+            return '오디오 또는 비디오 자료를 처리하지 못했습니다.';
+        }
+
+        if (looksLikeDocumentError) {
+            return '문서 내용을 추출하지 못했습니다.';
+        }
+
+        return rawMessage.length > 180 ? `${rawMessage.slice(0, 177)}...` : rawMessage;
+    }
+
+    getSourceRecoveryHint(source) {
+        const rawMessage = String(source.error_msg || '').trim();
+        const sourceName = String(source.name || '').toLowerCase();
+        const looksLikeDocumentError = /markitdown|pdf|docx|pptx|xlsx|html|extract|convert|parse|unsupported|exit status/i.test(rawMessage)
+            || /\.(pdf|docx?|pptx?|xlsx?|html?)$/i.test(sourceName);
+        const looksLikeMediaError = /ffmpeg|vosk|whisper|audio|video|subtitle|transcrib/i.test(rawMessage)
+            || /\.(mp3|wav|m4a|aac|ogg|flac|mp4|mov|avi|mkv|webm)$/i.test(sourceName);
+        const looksLikeNetworkError = /yt-dlp|timeout|connection|dns|network|fetch|download|http|https|url/i.test(rawMessage)
+            || source.type === 'url';
+
+        if (looksLikeNetworkError) {
+            return 'URL 접근 여부와 다운로드 도구(yt-dlp), 서버 네트워크 설정을 확인한 뒤 다시 시도하세요.';
+        }
+
+        if (looksLikeMediaError) {
+            return 'ffmpeg 또는 vosk-transcriber 구성이 준비되어 있는지 확인한 뒤 다시 업로드하세요.';
+        }
+
+        if (looksLikeDocumentError) {
+            return '문서 추출 도구(markitdown) 구성이 준비되어 있는지 확인한 뒤 다시 업로드하세요.';
+        }
+
+        return '문제가 계속되면 자료를 다시 추가하거나 다른 형식으로 변환해 업로드하세요.';
+    }
+
+    clearSourceCardStatus(card) {
+        card.querySelector('.source-progress')?.remove();
+        card.querySelector('.source-error')?.remove();
+    }
+
+    createSourceProgressIndicator(status, progress) {
+        const progressIndicator = document.createElement('div');
+        progressIndicator.className = 'source-progress';
+        progressIndicator.innerHTML = `
+            <div class="progress-bar-small">
+                <div class="progress-fill-small" style="width: ${this.getProgressValue(status, progress)}%"></div>
+            </div>
+            <div class="progress-text-small">${this.getStatusText(status, progress)}</div>
+        `;
+        return progressIndicator;
+    }
+
+    createSourceErrorIndicator(source) {
+        const errorIndicator = document.createElement('div');
+        errorIndicator.className = 'source-error';
+
+        const message = document.createElement('div');
+        message.className = 'source-error-title';
+        message.textContent = this.getSourceErrorMessage(source);
+        errorIndicator.appendChild(message);
+
+        const hint = this.getSourceRecoveryHint(source);
+        if (hint) {
+            const hintEl = document.createElement('div');
+            hintEl.className = 'source-error-hint';
+            hintEl.textContent = hint;
+            errorIndicator.appendChild(hintEl);
+        }
+
+        return errorIndicator;
+    }
+
+    bindSourceCard(card, { publicView = false } = {}) {
+        const removeBtn = card.querySelector('.btn-remove-source');
+        card.dataset.publicView = publicView ? 'true' : 'false';
+
+        if (removeBtn) {
+            removeBtn.style.display = publicView ? 'none' : '';
+        }
+
+        if (card.dataset.handled === 'true') {
+            return;
+        }
+
+        card.dataset.handled = 'true';
+
+        removeBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (card.dataset.publicView === 'true') {
+                return;
+            }
+
+            const source = card._sourceData;
+            if (source?.id) {
+                this.removeSource(source.id);
+            }
+        });
+
+        card.addEventListener('click', () => {
+            const source = card._sourceData;
+            if (source) {
+                this.handleSourceCardClick(source);
+            }
+        });
+    }
+
+    populateSourceCard(card, source, { publicView = false } = {}) {
+        card._sourceData = source;
+        card.dataset.id = source.id;
+        card.dataset.type = source.type;
+        card.dataset.status = source.status || 'completed';
+        card.querySelector('.source-type-badge').textContent = this.getSourceTypeLabel(source.type);
+        card.querySelector('.source-name').textContent = source.name;
+        card.querySelector('.source-meta').textContent = this.getSourceMetaText(source);
+        card.querySelector('.chunk-count').textContent = source.chunk_count || 0;
+        card.querySelector('.source-icon').innerHTML = this.getSourceIcon(source.type);
+
+        this.clearSourceCardStatus(card);
+
+        if (this.isSourcePending(source)) {
+            card.appendChild(this.createSourceProgressIndicator(source.status, source.progress || 0));
+        } else if (source.status === 'error') {
+            card.appendChild(this.createSourceErrorIndicator(source));
+        }
+
+        this.bindSourceCard(card, { publicView });
+    }
+
+    handleSourceCardClick(source) {
+        if (source.status === 'error') {
+            const message = this.getSourceErrorMessage(source);
+            const hint = this.getSourceRecoveryHint(source);
+            this.showWarn(hint ? `${message}\n\n${hint}` : message);
+            return;
+        }
+
+        if (this.isSourcePending(source)) {
+            this.showWarn('자료를 처리하는 중입니다. 완료되면 미리보기를 열 수 있습니다.');
+            return;
+        }
+
+        this.resourceTabManager.openTab(source);
     }
 
     // Render sources from data (for public notebooks)
@@ -2078,27 +2384,7 @@ class OpenNotebook {
         sources.forEach(source => {
             const clone = template.content.cloneNode(true);
             const card = clone.querySelector('.source-card');
-
-            card.dataset.id = source.id;
-            card.querySelector('.source-type-badge').textContent = source.type;
-            card.querySelector('.source-name').textContent = source.name;
-            card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '텍스트자료';
-            card.querySelector('.chunk-count').textContent = source.chunk_count || 0;
-
-            const icon = this.getSourceIcon(source.type);
-            card.querySelector('.source-icon').innerHTML = icon;
-
-            // Remove delete button for public notebooks
-            const removeBtn = card.querySelector('.btn-remove-source');
-            if (removeBtn) {
-                removeBtn.style.display = 'none';
-            }
-
-            // Add click event to open resource preview
-            card.addEventListener('click', () => {
-                this.resourceTabManager.openTab(source);
-            });
-
+            this.populateSourceCard(card, source, { publicView: true });
             container.appendChild(clone);
         });
 
@@ -2123,6 +2409,7 @@ class OpenNotebook {
             const item = clone.querySelector('.note-item');
 
             item.dataset.id = note.id;
+            item.dataset.type = note.type;
             item.querySelector('.note-type-badge').textContent = this.noteTypeNameMap[note.type] || note.type.toUpperCase();
             item.querySelector('.note-title').textContent = note.title;
 
@@ -2198,7 +2485,7 @@ class OpenNotebook {
                 // Start polling for status
                 this.pollSourceStatus(response.id);
             } catch (error) {
-                this.showError(`上传失败: ${file.name} - ${error.message}`);
+                this.showError(`업로드 실패: ${file.name} - ${error.message}`);
             }
         }
 
@@ -2217,58 +2504,40 @@ class OpenNotebook {
     addSourceCardToGrid(source) {
         const sourcesGrid = document.getElementById('sourcesGrid');
         if (!sourcesGrid) return;
-        
+
+        if (sourcesGrid.querySelector('.empty-state')) {
+            sourcesGrid.innerHTML = '';
+        }
+
         const template = document.getElementById('sourceTemplate');
         const clone = template.content.cloneNode(true);
         const card = clone.querySelector('.source-card');
-        
-        card.dataset.id = source.id;
-        card.dataset.status = source.status || 'pending';
-        card.querySelector('.source-type-badge').textContent = source.type;
-        card.querySelector('.source-name').textContent = source.name;
-        card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '대기中...';
-        card.querySelector('.chunk-count').textContent = '0';
-        
-        const icon = this.getSourceIcon(source.type);
-        card.querySelector('.source-icon').innerHTML = icon;
-        
-        // Add progress indicator for processing sources
-        if (source.status === 'processing' || source.status === 'pending') {
-            const progressIndicator = document.createElement('div');
-            progressIndicator.className = 'source-progress';
-            progressIndicator.innerHTML = `
-                <div class="progress-bar-small">
-                    <div class="progress-fill-small" style="width: ${source.progress || 0}%"></div>
-                </div>
-                <div class="progress-text-small">${this.getStatusText(source.status, source.progress || 0)}</div>
-            `;
-            card.appendChild(progressIndicator);
-        }
-        
-        // Add remove button handler
-        const removeBtn = card.querySelector('.btn-remove-source');
-        removeBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.removeSource(source.id);
-        });
-        
-        // Add click event to open resource preview
-        card.addEventListener('click', () => {
-            this.resourceTabManager.openTab(source);
-        });
-        
+
+        this.populateSourceCard(card, source);
+
         // Insert at the beginning of the grid
         sourcesGrid.insertBefore(clone, sourcesGrid.firstChild);
     }
 
     async pollSourceStatus(sourceId) {
-        console.log(`[Poll] Starting poll for source: ${sourceId}`);
-        const pollInterval = setInterval(async () => {
+        debugLog(`[Poll] Starting poll for source: ${sourceId}`);
+        this.ensurePollingState();
+        if (this.pollingIntervals.has(sourceId)) {
+            return;
+        }
+
+        const runPoll = async () => {
+            if (this.pollingInFlight.has(sourceId)) {
+                return;
+            }
+
+            this.pollingInFlight.add(sourceId);
+
             try {
                 const response = await this.api(`/sources/${sourceId}`);
                 const source = response;
 
-                console.log(`[Poll] Source ${sourceId}: status=${source.status}, progress=${source.progress}`);
+                debugLog(`[Poll] Source ${sourceId}: status=${source.status}, progress=${source.progress}`);
 
                 // Update processing status
                 if (this.processingSources) {
@@ -2278,18 +2547,20 @@ class OpenNotebook {
 
                 // Check if processing is complete or failed
                 if (source.status === 'completed' || source.status === 'error') {
-                    console.log(`[Poll] Source ${sourceId} finished: ${source.status}`);
-                    clearInterval(pollInterval);
+                    debugLog(`[Poll] Source ${sourceId} finished: ${source.status}`);
+                    this.clearPollingInterval(sourceId);
 
-                    // Show 100% completion message
                     if (this.processingSources) {
-                        // Keep status as 'processing' to show progress bar, but set progress to 100
-                        this.processingSources.set(sourceId, { ...source, status: 'processing', progress: 100 });
-                        this.updateProcessingUI();
+                        if (source.status === 'completed') {
+                            // Keep status as processing briefly so the user can see completion.
+                            this.processingSources.set(sourceId, { ...source, status: 'processing', progress: 100 });
+                            this.updateProcessingUI();
+                            await new Promise(resolve => setTimeout(resolve, 1200));
+                        } else {
+                            this.processingSources.set(sourceId, source);
+                            this.updateProcessingUI();
+                        }
                     }
-
-                    // Wait 2 seconds before removing progress bar
-                    await new Promise(resolve => setTimeout(resolve, 2000));
 
                     // Update card with final data (removes progress bar)
                     await this.updateSourceCard(sourceId);
@@ -2300,16 +2571,20 @@ class OpenNotebook {
                     }
                 }
             } catch (error) {
-                console.error('Failed to poll source status:', error);
-                clearInterval(pollInterval);
+                console.error('자료 상태를 폴링하는 중 오류가 발생했습니다:', error);
+                this.clearPollingInterval(sourceId);
+            } finally {
+                this.pollingInFlight.delete(sourceId);
             }
+        };
+
+        const pollInterval = setInterval(() => {
+            void runPoll();
         }, 1000); // Poll every 1 second for smoother progress
 
         // Track the interval for cleanup
-        if (!this.pollingIntervals) {
-            this.pollingIntervals = [];
-        }
-        this.pollingIntervals.push(pollInterval);
+        this.pollingIntervals.set(sourceId, pollInterval);
+        void runPoll();
     }
 
     updateProcessingUI() {
@@ -2325,52 +2600,19 @@ class OpenNotebook {
                 this.loadSources();
                 return;
             }
-            
-            // Remove existing progress indicator if any
-            const existingProgress = card.querySelector('.source-progress');
-            if (existingProgress) {
-                existingProgress.remove();
-            }
-            
-            // Remove existing error if any
-            const existingError = card.querySelector('.source-error');
-            if (existingError) {
-                existingError.remove();
-            }
-            
-            // If processing or error, add progress indicator
-            if (source.status === 'processing' || source.status === 'pending' || source.status === 'error') {
-                const progressIndicator = document.createElement('div');
-                progressIndicator.className = 'source-progress';
 
-                const statusText = this.getStatusText(source.status, source.progress);
-                const isError = source.status === 'error';
-                const progressValue = this.getProgressValue(source.status, source.progress || 0);
+            card._sourceData = source;
+            card.dataset.status = source.status || '';
+            card.querySelector('.source-meta').textContent = this.getSourceMetaText(source);
+            card.querySelector('.chunk-count').textContent = source.chunk_count || 0;
+            this.clearSourceCardStatus(card);
 
-                progressIndicator.innerHTML = `
-                    <div class="progress-bar-small ${isError ? 'error' : ''}">
-                        <div class="progress-fill-small" style="width: ${progressValue}%"></div>
-                    </div>
-                    <div class="progress-text-small">${statusText}</div>
-                `;
-
-                card.appendChild(progressIndicator);
-                card.dataset.status = source.status;
+            if (this.isSourcePending(source)) {
+                card.appendChild(this.createSourceProgressIndicator(source.status, source.progress || 0));
+            } else if (source.status === 'error') {
+                card.appendChild(this.createSourceErrorIndicator(source));
             } else if (source.status === 'completed') {
-                // Show 100% progress before removing
-                const progressIndicator = document.createElement('div');
-                progressIndicator.className = 'source-progress';
-
-                const statusText = this.getStatusText('processing', 100);
-
-                progressIndicator.innerHTML = `
-                    <div class="progress-bar-small">
-                        <div class="progress-fill-small" style="width: 100%"></div>
-                    </div>
-                    <div class="progress-text-small">${statusText}</div>
-                `;
-
-                card.appendChild(progressIndicator);
+                card.appendChild(this.createSourceProgressIndicator('processing', 100));
             }
         }
     }
@@ -2378,13 +2620,13 @@ class OpenNotebook {
     getStatusText(status, progress) {
         switch (status) {
             case 'pending':
-                return '대기처리...';
+                return '대기 중...';
             case 'processing':
-                return `처리中... ${progress}%`;
+                return `처리 중... ${progress}%`;
             case 'completed':
                 return '완료 ✓';
             case 'error':
-                return '처리失败';
+                return '처리 실패';
             default:
                 return `${progress}%`;
         }
@@ -2418,47 +2660,12 @@ class OpenNotebook {
                 await this.loadSources();
                 return;
             }
-            
-            // Update card content
-            card.dataset.status = source.status || '';
-            
-            // Remove progress indicator
-            const progress = card.querySelector('.source-progress');
-            if (progress) {
-                progress.remove();
-            }
-            
-            // Remove error indicator
-            const error = card.querySelector('.source-error');
-            if (error) {
-                error.remove();
-            }
-            
-            // Update file size display
-            if (source.file_size) {
-                card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size);
-            }
-            
-            // Update chunk count
-            card.querySelector('.chunk-count').textContent = source.chunk_count || 0;
-            
-            // Add click handler if not already added
-            if (!card.hasAttribute('data-handled')) {
-                card.setAttribute('data-handled', 'true');
-                const removeBtn = card.querySelector('.btn-remove-source');
-                if (removeBtn) {
-                    removeBtn.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        this.removeSource(source.id);
-                    });
-                }
-                
-                card.addEventListener('click', () => {
-                    this.resourceTabManager.openTab(source);
-                });
-            }
+
+            this.populateSourceCard(card, source, {
+                publicView: card.dataset.publicView === 'true',
+            });
         } catch (error) {
-            console.error('Failed to update source card:', error);
+            console.error('자료 카드를 업데이트하는 중 오류가 발생했습니다:', error);
             // Fallback to reload all sources
             await this.loadSources();
         }
@@ -2469,7 +2676,7 @@ class OpenNotebook {
         const form = e.target;
         const data = new FormData(form);
 
-        this.showLoading('처리中...');
+        this.showLoading('처리 중...');
 
         try {
             await this.api(`/notebooks/${this.currentNotebook.id}/sources`, {
@@ -2497,7 +2704,7 @@ class OpenNotebook {
         const form = e.target;
         const data = new FormData(form);
 
-        this.showLoading('获取URL내용中...');
+        this.showLoading('URL 내용을 불러오는 중...');
 
         try {
             await this.api(`/notebooks/${this.currentNotebook.id}/sources`, {
@@ -2539,11 +2746,11 @@ class OpenNotebook {
             await this.loadSources();
             await this.updateCurrentNotebookCounts();
         } catch (error) {
-            this.showError('移除자료失败');
+            this.showError('자료 제거에 실패했습니다');
         }
     }
 
-    // 노트方法
+    // 노트 메서드
     async loadNotes() {
         if (!this.currentNotebook) return;
 
@@ -2552,14 +2759,14 @@ class OpenNotebook {
         const countHeader = document.querySelector('.section-notes .panel-title');
 
         try {
-            // 先尝试从缓存获取
+            // 먼저 캐시에서 조회 시도
             const cacheKey = `notes_${this.currentNotebook.id}`;
             const cached = this.cache.get(cacheKey);
 
-            // 从服务器获取最新数据
+            // 서버에서 최신 데이터 가져오기
             const notes = await this.api(`/notebooks/${this.currentNotebook.id}/notes`);
 
-            // 更新缓存
+            // 캐시 업데이트
             this.cache.set(cacheKey, notes);
             
             if (countHeader) {
@@ -2573,8 +2780,8 @@ class OpenNotebook {
                             <path d="M12 4 L36 4 L40 8 L40 44 L12 44 Z"/>
                             <polyline points="36,4 36,8 40,8"/>
                         </svg>
-                        <p>없음노트</p>
-                        <p class="empty-hint">使用转换从자료生成노트</p>
+                        <p>노트가 없습니다</p>
+                        <p class="empty-hint">변환 기능을 사용해 자료에서 노트를 생성하세요</p>
                     </div>
                 `;
                 return;
@@ -2619,24 +2826,24 @@ class OpenNotebook {
 
             this.updateFooter();
         } catch (error) {
-            console.error('불러오는 중노트失败:', error);
+            console.error('노트를 불러오는 중 오류가 발생했습니다:', error);
         }
     }
 
     async viewNote(note) {
         // Debug: log note metadata
-        console.log('viewNote - metadata:', note.metadata);
-        console.log('viewNote - image_url:', note.metadata?.image_url);
-        console.log('viewNote - currentPublicToken:', this.currentPublicToken);
+        debugLog('viewNote - metadata:', note.metadata);
+        debugLog('viewNote - image_url:', note.metadata?.image_url);
+        debugLog('viewNote - currentPublicToken:', this.currentPublicToken);
 
         // Rewrite image URLs for public notebooks
         const content = this.rewriteImageUrlsForPublic(note.content);
         const renderedContent = marked.parse(content);
 
-        // 인포그래픽오류提示 HTML
+        // 인포그래픽 오류 안내 HTML
         let infographicErrorHTML = '';
         if (note.type === 'infograph' && note.metadata?.image_error) {
-            const fullPrompt = note.content + '\n\n**注意：无论자료是什么语言，请务必使用中文**';
+            const fullPrompt = note.content + '\n\n**주의: 자료의 언어와 상관없이 한국어로 답변해 주세요**';
             const escapedPrompt = this.escapeHtml(fullPrompt);
             const escapedError = this.escapeHtml(note.metadata.image_error);
 
@@ -2649,12 +2856,12 @@ class OpenNotebook {
                             <line x1="10" y1="16" x2="10" y2="16"/>
                         </svg>
                         <div>
-                            <strong>이미지生成失败</strong>
+                            <strong>이미지 생성 실패</strong>
                             <p>${escapedError}</p>
                         </div>
                     </div>
                     <div class="error-banner-prompt">
-                        <strong>生成的 Prompt（可用于手动生成）：</strong>
+                        <strong>생성된 프롬프트(수동 생성용):</strong>
                         <pre>${escapedPrompt}</pre>
                     </div>
                 </div>
@@ -2667,14 +2874,14 @@ class OpenNotebook {
             ? this.rewriteImageUrlsForPublic(originalImageUrl)
             : null;
 
-        console.log('viewNote - originalImageUrl:', originalImageUrl);
-        console.log('viewNote - infographicImageUrl:', infographicImageUrl);
+        debugLog('viewNote - originalImageUrl:', originalImageUrl);
+        debugLog('viewNote - infographicImageUrl:', infographicImageUrl);
 
         const infographicHTML = infographicImageUrl
             ? `<div class="infographic-container">
-                 <img src="${infographicImageUrl}" alt="Infographic" class="infographic-image" onerror="console.error('Failed to load image:', this.src)">
+                 <img src="${infographicImageUrl}" alt="Infographic" class="infographic-image" onerror="console.error('이미지를 불러오지 못했습니다:', this.src)">
                  <div class="infographic-actions">
-                    <a href="${infographicImageUrl}" target="_blank" class="btn-text">查看大图</a>
+                    <a href="${infographicImageUrl}" target="_blank" class="btn-text">큰 이미지 보기</a>
                  </div>
                </div>`
             : '';
@@ -2684,7 +2891,7 @@ class OpenNotebook {
         if (note.metadata?.slides && note.metadata.slides.length > 0) {
             const slides = note.metadata.slides.map(src => {
                 const rewritten = this.rewriteImageUrlsForPublic(src);
-                console.log('viewNote - slide original:', src, 'rewritten:', rewritten);
+                debugLog('viewNote - slide original:', src, 'rewritten:', rewritten);
                 return rewritten;
             });
             pptSliderHTML = `
@@ -2692,7 +2899,7 @@ class OpenNotebook {
                     <div class="ppt-slides-wrapper">
                         ${slides.map((src, index) => `
                             <div class="ppt-slide ${index === 0 ? 'active' : ''}" data-index="${index}">
-                                <img src="${src}" alt="Slide ${index + 1}" onerror="console.error('Failed to load slide:', this.src)">
+                                <img src="${src}" alt="Slide ${index + 1}" onerror="console.error('슬라이드를 불러오지 못했습니다:', this.src)">
                                 <div class="ppt-slide-counter">${index + 1} / ${slides.length}</div>
                             </div>
                         `).join('')}
@@ -2733,7 +2940,7 @@ class OpenNotebook {
                         <span class="note-view-title-text">${note.title}</span>
                     </div>
                     <div class="note-view-actions">
-                        <button class="btn-copy-note" id="btnCopyNote" title="复制 Markdown">
+                        <button class="btn-copy-note" id="btnCopyNote" title="Markdown 복사">
                             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                 <rect x="3" y="3" width="10" height="10" rx="1"/>
                                 <path d="M7 3 L7 1 C7 1 13 1 13 1 L13 13 L11 13"/>
@@ -2910,7 +3117,7 @@ class OpenNotebook {
                             container.innerHTML = svg;
                             pre.parentNode.replaceChild(container, pre);
                         } catch (e) {
-                            pre.innerHTML = `<div style="color:red; font-size:12px; padding:10px;">渲染失败: ${renderErr.message}</div>`;
+                            pre.innerHTML = `<div style="color:red; font-size:12px; padding:10px;">렌더링 실패: ${renderErr.message}</div>`;
                         }
                     }
                 }
@@ -2959,7 +3166,7 @@ class OpenNotebook {
                         }
                     }
                 } catch (e) {
-                    console.log('Failed to parse chart JSON:', e);
+                    console.warn('차트 JSON을 파싱하지 못했습니다:', e);
                 }
 
                 if (charts.length > 0) {
@@ -3002,7 +3209,7 @@ class OpenNotebook {
                     markdownContent.style.display = 'none';
                 }
             } catch (error) {
-                console.error('Failed to render charts:', error);
+                console.error('차트를 렌더링하는 중 오류가 발생했습니다:', error);
             }
         }
 
@@ -3025,9 +3232,9 @@ class OpenNotebook {
                     copyBtn.innerHTML = originalHTML;
                     copyBtn.classList.remove('copied');
                 }, 2000);
-                this.setStatus('已复制!');
+                this.setStatus('복사 완료!');
             } catch (err) {
-                this.showError('复制失败');
+                this.showError('복사 실패');
             }
         });
 
@@ -3067,21 +3274,21 @@ class OpenNotebook {
                 this.renderNotesCompactGrid();
             }
         } catch (error) {
-            this.showError('삭제노트失败');
+            this.showError('노트 삭제 실패');
             // Reload to restore if deletion failed
             await this.loadNotes();
             this.renderNotesCompactGrid();
         }
     }
 
-    // 转换方法
+    // 변환 메서드
     async handleTransform(type, element) {
         if (!this.currentNotebook) {
             this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
-        // 인사이트按钮：새 창에서 열기 insight.rpcx.io
+        // 인사이트 버튼: 새 창에서 열기 insight.rpcx.io
         if (type === 'insight') {
             window.open('https://insight.rpcx.io', '_blank');
             return;
@@ -3089,34 +3296,34 @@ class OpenNotebook {
 
         const sources = await this.api(`/notebooks/${this.currentNotebook.id}/sources`);
         if (sources.length === 0) {
-            this.showError('먼저추가자료');
+            this.showError('먼저 자료를 추가하세요');
             return;
         }
 
         const customPrompt = document.getElementById('customPrompt').value;
         const typeName = this.noteTypeNameMap[type] || '내용';
 
-        // 1. 开始动画
+        // 1. 애니메이션 시작
         if (element) {
             element.classList.add('loading');
         }
 
-        // 2. 추가占位노트
+        // 2. 추가 플레이스홀더 노트
         const notesContainer = document.getElementById('notesList');
         const template = document.getElementById('noteTemplate');
         const placeholder = template.content.cloneNode(true).querySelector('.note-item');
         
         placeholder.classList.add('placeholder');
-        placeholder.querySelector('.note-title').textContent = `正在生成${typeName}...`;
-        placeholder.querySelector('.note-preview').textContent = 'AI 正在分析您的자료并撰写노트，请稍候...';
+        placeholder.querySelector('.note-title').textContent = `${typeName} 생성 중...`;
+        placeholder.querySelector('.note-preview').textContent = 'AI가 자료를 분석하고 노트를 작성 중입니다. 잠시만 기다려 주세요...';
         placeholder.querySelector('.note-date').textContent = '방금';
         placeholder.querySelector('.note-type-badge').textContent = type.toUpperCase();
         
-        // 占位符暂不显示삭제按钮
+        // 플레이스홀더일 때 삭제 버튼 미표시
         const delBtn = placeholder.querySelector('.btn-delete-note');
         if (delBtn) delBtn.style.display = 'none';
         
-        // 如果有“없음노트”状态，先비우기
+        // 노트 없음 상태가 있으면 먼저 비우기
         const emptyState = notesContainer.querySelector('.empty-state');
         if (emptyState) emptyState.remove();
         
@@ -3143,10 +3350,10 @@ class OpenNotebook {
                 body: JSON.stringify(requestBody),
             });
 
-            // 3. 停止动画并更新占位符
+            // 3. 애니메이션 중지 및 플레이스홀더 업데이트
             if (element) element.classList.remove('loading');
 
-            // 替换占位符내용
+            // 플레이스홀더 내용 교체
             placeholder.classList.remove('placeholder');
             placeholder.dataset.id = note.id;
             placeholder.querySelector('.note-title').textContent = note.title;
@@ -3163,7 +3370,7 @@ class OpenNotebook {
             placeholder.querySelector('.note-preview').textContent = plainText;
             placeholder.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 자료`;
 
-            // 恢复삭제按钮并绑定事件
+            // 삭제 버튼 복원 및 이벤트 바인딩
             if (delBtn) {
                 delBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -3171,7 +3378,7 @@ class OpenNotebook {
                 });
             }
 
-            // 绑定查看事件
+            // 보기 이벤트 바인딩
             placeholder.addEventListener('click', (e) => {
                 if (!e.target.closest('.btn-delete-note')) {
                     this.viewNote(note);
@@ -3182,11 +3389,11 @@ class OpenNotebook {
             this.updateFooter();
             document.getElementById('customPrompt').value = '';
 
-            // 检查인포그래픽生成是否失败
+            // 인포그래픽 생성 실패 여부 확인
             if (type === 'infograph' && note.metadata?.image_error) {
-                this.showWarn(`인포그래픽이미지生成失败: ${note.metadata.image_error}\n\n生成的 prompt 可在노트中查看`);
+                this.showWarn(`인포그래픽 이미지 생성 실패: ${note.metadata.image_error}\n\n생성된 프롬프트는 노트에서 확인할 수 있습니다`);
             } else {
-                this.setStatus(`成功生成 ${typeName}`);
+                this.setStatus(`${typeName} 생성 완료`);
             }
 
             // If type is insight, refresh sources list to show the injected insight report
@@ -3201,12 +3408,12 @@ class OpenNotebook {
             }
         } catch (error) {
             if (element) element.classList.remove('loading');
-            placeholder.remove(); // 失败则移除占位符
+            placeholder.remove(); // 실패하면 플레이스홀더 제거
             this.showError(error.message);
         }
     }
 
-    // 聊天方法
+    // 채팅 메서드
     async loadChatSessions() {
         if (!this.currentNotebook) return;
 
@@ -3219,13 +3426,13 @@ class OpenNotebook {
 
             if (sessionList) {
                 if (this.chatSessions.length === 0) {
-                    sessionList.innerHTML = '<p class="text-muted">없음대화기록</p>';
+                    sessionList.innerHTML = '<p class="text-muted">대화 기록이 없습니다</p>';
                 } else {
                     sessionList.innerHTML = sessions.map(session => `
                         <div class="chat-session-item ${session.id === this.currentChatSession ? 'active' : ''}"
                              data-session-id="${session.id}">
                             <div class="session-content">
-                                <div class="session-title">${session.title || '新대화'}</div>
+                                <div class="session-title">${session.title || '새 대화'}</div>
                                 <div class="session-time">${this.formatTime(session.updated_at)}</div>
                             </div>
                             <button class="btn-delete-session" data-session-id="${session.id}" title="삭제대화">
@@ -3262,7 +3469,7 @@ class OpenNotebook {
                 await this.loadNotebookOverview();
             }
         } catch (error) {
-            console.error('불러오는 중대화失败:', error);
+            console.error('대화를 불러오는 중 오류가 발생했습니다:', error);
         }
     }
 
@@ -3282,7 +3489,7 @@ class OpenNotebook {
                 this.currentChatSession = null;
                 this.switchPanelTab('chat');
                 this.showWelcomeMessage();
-                this.setStatus('已开始新대화');
+                this.setStatus('새 대화를 시작했습니다');
                 return;
             }
         }
@@ -3291,7 +3498,7 @@ class OpenNotebook {
         this.currentChatSession = null;
         this.switchPanelTab('chat');
         this.showWelcomeMessage();
-        this.setStatus('已开始新대화');
+        this.setStatus('새 대화를 시작했습니다');
     }
 
     // Show welcome message
@@ -3299,14 +3506,27 @@ class OpenNotebook {
         const container = document.getElementById('chatMessages');
         container.innerHTML = `
             <div class="chat-welcome">
-                <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <circle cx="20" cy="12" r="6"/>
-                    <path d="M8 38 C8 28 14 22 20 22 C26 22 32 28 32 38"/>
-                </svg>
-                <h3>与자료대화</h3>
-                <p>询问关于노트북내용的질문</p>
+                <span class="chat-welcome-kicker">ArmyNotebook Copilot</span>
+                <div class="chat-welcome-emblem" aria-hidden="true">
+                    <img src="/static/army-notebook-badge.svg" alt="" class="chat-welcome-emblem-mark">
+                </div>
+                <h3>자료를 쌓는 대신, 판단을 끌어내세요</h3>
+                <p>ArmyNotebook은 근거를 한곳에 모으고, 질문을 압축하고, 결과물을 바로 생산하는 리서치 워크벤치입니다.</p>
+                <div class="chat-welcome-pills">
+                    <button type="button" class="welcome-prompt-chip" data-prompt="이 노트북의 핵심 개념을 요약해줘.">핵심 요약</button>
+                    <button type="button" class="welcome-prompt-chip" data-prompt="자료들 사이의 공통점과 차이를 비교해줘.">관점 비교</button>
+                    <button type="button" class="welcome-prompt-chip" data-prompt="가장 중요한 질문 5개를 뽑아줘.">질문 추출</button>
+                </div>
             </div>
         `;
+
+        container.querySelectorAll('.welcome-prompt-chip').forEach((button) => {
+            button.addEventListener('click', () => {
+                const input = document.getElementById('chatInput');
+                input.value = button.dataset.prompt || '';
+                input.focus();
+            });
+        });
     }
 
     // Save current session
@@ -3322,19 +3542,19 @@ class OpenNotebook {
                 const chatMessages = document.getElementById('chatMessages');
                 const messages = chatMessages.querySelectorAll('.chat-message');
                 if (messages.length === 0) {
-                    this.setStatus('현재会话为空，无需저장');
+                    this.setStatus('현재 세션에 메시지가 없어 저장할 필요가 없습니다');
                     return;
                 }
                 await this.loadChatSessions();
-                this.setStatus('会话已저장');
+                this.setStatus('세션이 저장되었습니다');
                 return;
             }
 
             // No current session - show message that empty session doesn't need saving
-            this.setStatus('현재会话为空，无需저장');
+            this.setStatus('현재 세션에 메시지가 없어 저장할 필요가 없습니다');
         } catch (error) {
-            console.error('Failed to save session:', error);
-            this.showError(`저장失败: ${error.message}`);
+            console.error('세션을 저장하는 중 오류가 발생했습니다:', error);
+            this.showError(`저장 실패: ${error.message}`);
         }
     }
 
@@ -3371,8 +3591,8 @@ class OpenNotebook {
             // Scroll to bottom
             container.scrollTop = container.scrollHeight;
         } catch (error) {
-            console.error('불러오는 중대화메시지失败:', error);
-            this.showError('불러오는 중대화메시지失败');
+            console.error('대화 메시지를 불러오는 중 오류가 발생했습니다:', error);
+            this.showError('대화 메시지를 불러오는 중 오류가 발생했습니다');
         }
     }
 
@@ -3383,7 +3603,7 @@ class OpenNotebook {
             return;
         }
 
-        if (!confirm('确定要삭제这개대화吗？')) {
+        if (!confirm('이 대화를 삭제하시겠습니까?')) {
             return;
         }
 
@@ -3400,10 +3620,10 @@ class OpenNotebook {
 
             // Refresh session list
             this.loadChatSessions();
-            this.setStatus('대화已삭제');
+            this.setStatus('대화를 삭제했습니다');
         } catch (error) {
-            console.error('Failed to delete session:', error);
-            this.showError(`삭제失败: ${error.message}`);
+            console.error('세션을 삭제하는 중 오류가 발생했습니다:', error);
+            this.showError(`삭제 실패: ${error.message}`);
         }
     }
 
@@ -3416,11 +3636,11 @@ class OpenNotebook {
 
         const sessions = this.chatSessions || [];
         if (sessions.length === 0) {
-            this.showError('없음대화기록');
+            this.showError('대화 기록이 없습니다');
             return;
         }
 
-        if (!confirm(`确定要비우기所有대화기록吗？这将삭제 ${sessions.length} 개대화。`)) {
+        if (!confirm(`모든 대화 기록을 비우시겠습니까? 이 작업으로 대화 ${sessions.length}개가 삭제됩니다.`)) {
             return;
         }
 
@@ -3435,10 +3655,10 @@ class OpenNotebook {
 
             // Refresh session list
             this.loadChatSessions();
-            this.setStatus('대화기록已비우기');
+            this.setStatus('대화 기록을 비웠습니다');
         } catch (error) {
-            console.error('Failed to clear sessions:', error);
-            this.showError(`비우기失败: ${error.message}`);
+            console.error('세션을 비우는 중 오류가 발생했습니다:', error);
+            this.showError(`비우기 실패: ${error.message}`);
         }
     }
 
@@ -3457,12 +3677,12 @@ class OpenNotebook {
 
         // Less than 1 hour
         if (diff < 3600000) {
-            return `${Math.floor(diff / 60000)}분前`;
+            return `${Math.floor(diff / 60000)}분 전`;
         }
 
         // Less than 1 day
         if (diff < 86400000) {
-            return `${Math.floor(diff / 3600000)}시간前`;
+            return `${Math.floor(diff / 3600000)}시간 전`;
         }
 
         // Less than 7 days
@@ -3499,7 +3719,7 @@ class OpenNotebook {
                 this.showWelcomeMessage();
             }
         } catch (error) {
-            console.error('불러오는 중会话요약失败:', error);
+            console.error('세션 요약을 불러오는 중 오류가 발생했습니다:', error);
             this.showWelcomeMessage();
         }
     }
@@ -3508,11 +3728,11 @@ class OpenNotebook {
         const container = document.getElementById('chatMessages');
         container.innerHTML = '';
 
-        // 만들기개요卡片
+        // 개요 카드 생성
         const overviewCard = document.createElement('div');
         overviewCard.className = 'chat-overview';
 
-        // 요약部分
+        // 요약 섹션
         if (overview.summary && overview.summary.trim()) {
             const summaryDiv = document.createElement('div');
             summaryDiv.className = 'overview-summary';
@@ -3532,7 +3752,7 @@ class OpenNotebook {
             overviewCard.appendChild(summaryDiv);
         }
 
-        // 질문部分
+        // 질문 섹션
         if (overview.questions && overview.questions.length > 0) {
             const questionsDiv = document.createElement('div');
             questionsDiv.className = 'overview-questions';
@@ -3543,7 +3763,7 @@ class OpenNotebook {
                         <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
                         <path d="M12 17h.01"></path>
                     </svg>
-                    <span>探索질문</span>
+                    <span>탐색 질문</span>
                 </div>
             `;
 
@@ -3586,11 +3806,11 @@ class OpenNotebook {
 
         const sources = await this.api(`/notebooks/${this.currentNotebook.id}/sources`);
         if (sources.length === 0) {
-            this.addMessage('assistant', '먼저为노트북추가一些자료。');
+            this.addMessage('assistant', '먼저 노트북에 자료를 추가해 주세요.');
             return;
         }
 
-        this.setStatus('思考中...');
+        this.setStatus('생각 중...');
 
         try {
             const response = await this.api(`/notebooks/${this.currentNotebook.id}/chat`, {
@@ -3623,7 +3843,11 @@ class OpenNotebook {
         message.dataset.role = role;
 
         const avatar = message.querySelector('.message-avatar');
-        avatar.textContent = role === 'assistant' ? 'AI' : '你';
+        avatar.innerHTML = this.getRoleAvatar(role);
+        const messageRole = message.querySelector('.message-role');
+        if (messageRole) {
+            messageRole.textContent = role === 'assistant' ? 'ARMYNOTEBOOK AI' : 'YOU';
+        }
 
         const messageText = message.querySelector('.message-text');
         if (role === 'assistant') {
@@ -3660,6 +3884,11 @@ class OpenNotebook {
                 tag.textContent = source.name || source.id;
                 sourcesContainer.appendChild(tag);
             });
+        } else {
+            const sourcesContainer = message.querySelector('.message-sources');
+            if (sourcesContainer) {
+                sourcesContainer.classList.add('hidden');
+            }
         }
 
         container.appendChild(clone);
@@ -3674,7 +3903,7 @@ class OpenNotebook {
         container.scrollTop = container.scrollHeight;
     }
 
-    // UI 方法
+    // UI 메서드
     closeModals() {
         document.querySelectorAll('.modal').forEach(m => m.classList.remove('active'));
         document.getElementById('modalOverlay').classList.remove('active');
@@ -3682,7 +3911,7 @@ class OpenNotebook {
     }
 
     showLoading(text) {
-        document.getElementById('loadingText').textContent = text || '처리中...';
+        document.getElementById('loadingText').textContent = text || '처리 중...';
         document.getElementById('loadingOverlay').classList.add('active');
     }
 
@@ -3694,11 +3923,39 @@ class OpenNotebook {
         document.getElementById('footerStatus').textContent = text;
     }
 
-    // 工具方法：转义 HTML 特殊字符
+    // 유틸 메서드: HTML 특수 문자 이스케이프
     escapeHtml(text) {
         const div = document.createElement('div');
         div.textContent = text;
         return div.innerHTML;
+    }
+
+    getRoleAvatar(role) {
+        if (role === 'assistant') {
+            return `
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M8 10a4 4 0 1 1 8 0v1.5a4 4 0 0 1-8 0z"/>
+                    <path d="M6 18c1.2-2 3.3-3 6-3s4.8 1 6 3"/>
+                    <path d="M12 3v2"/>
+                </svg>
+            `;
+        }
+
+        return `
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="8.5" r="3.5"/>
+                <path d="M5.5 19c1.6-3 4-4.5 6.5-4.5S16.9 16 18.5 19"/>
+            </svg>
+        `;
+    }
+
+    getArchiveBadgeIcon() {
+        return `
+            <svg class="badge-mark" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 1.25 14 4.7v6.6L8 14.75 2 11.3V4.7L8 1.25Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.1"/>
+                <path d="M5.3 6.2h5.4M5.3 8.3h5.4M5.3 10.4h3.7" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+            </svg>
+        `;
     }
 
     // Rewrite image URLs for public notebooks
@@ -3708,7 +3965,7 @@ class OpenNotebook {
         return content;
     }
 
-    // 通用 toast 提示方法
+    // 공통 토스트 알림 메서드
     showToast(message, type = 'error') {
         const colors = {
             error: 'var(--accent-red)',
@@ -3743,8 +4000,16 @@ class OpenNotebook {
     }
 
     updateFooter() {
+        const workspace = document.getElementById('workspaceContainer');
+        const isWorkspaceView = workspace && !workspace.classList.contains('hidden');
+
+        if (!isWorkspaceView) {
+            document.getElementById('footerStats').textContent = `${this.notebooks.length} 노트북`;
+            return;
+        }
+
         const sourceCount = document.querySelectorAll('.source-card').length;
-        const noteCount = document.querySelectorAll('.note-item').length;
+        const noteCount = document.querySelectorAll('.note-item, .compact-note-card').length;
         document.getElementById('footerStats').textContent = `${sourceCount} 자료 · ${noteCount} 노트`;
     }
 
@@ -3754,10 +4019,10 @@ class OpenNotebook {
         const diff = now - date;
 
         if (diff < 60000) return '방금';
-        if (diff < 3600000) return `${Math.floor(diff / 60000)}분前`;
-        if (diff < 86400000) return `${Math.floor(diff / 3600000)}시간前`;
+        if (diff < 3600000) return `${Math.floor(diff / 60000)}분 전`;
+        if (diff < 86400000) return `${Math.floor(diff / 3600000)}시간 전`;
 
-        return date.toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' });
+        return date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' });
     }
 
     async updateCurrentNotebookCounts() {
@@ -3899,7 +4164,7 @@ class ResourceTabManager {
             this.switchTab(tabData.tabId);
         });
 
-        // Insert after notes_list tab (노트列表 tab), or at the end if not found
+        // notes_list 탭 뒤에 삽입(노트 목록 탭), 없으면 맨 끝에 추가
         const notesListTab = tabsContainer.querySelector('.tab-btn[data-tab="notes_list"]');
         if (notesListTab && !notesListTab.classList.contains('hidden')) {
             notesListTab.insertAdjacentElement('afterend', tabBtn);
@@ -4057,10 +4322,10 @@ class BasePreviewer {
             }
 
             const response = await fetch(endpoint, { headers });
-            if (!response.ok) throw new Error('Failed to fetch source');
+            if (!response.ok) throw new Error('자료를 가져오지 못했습니다');
             return await response.json();
         } catch (error) {
-            console.error('Failed to fetch source:', error);
+            console.error('자료를 가져오는 중 오류가 발생했습니다:', error);
             throw error;
         }
     }
@@ -4144,10 +4409,10 @@ class TextPreviewer extends BasePreviewer {
                 this.contentEl.innerHTML = marked.parse(text);
                 this.showContent();
             } else {
-                this.showError('该资源没有可显示的텍스트내용');
+                this.showError('이 자료에는 표시할 텍스트가 없습니다');
             }
         } catch (error) {
-            this.showError('불러오는 중텍스트失败: ' + error.message);
+            this.showError('텍스트를 불러오는 중 오류가 발생했습니다: ' + error.message);
         }
     }
 
@@ -4243,7 +4508,7 @@ class TextPreviewer extends BasePreviewer {
             this.searchPrevBtn.disabled = false;
             this.searchNextBtn.disabled = false;
         } else {
-            this.searchCountEl.textContent = this.searchQuery ? '无匹配' : '';
+            this.searchCountEl.textContent = this.searchQuery ? '일치 없음' : '';
             this.searchPrevBtn.disabled = true;
             this.searchNextBtn.disabled = true;
         }
@@ -4357,7 +4622,7 @@ class ImagePreviewer extends BasePreviewer {
 
                 const response = await fetch(fileUrl, { headers });
                 if (!response.ok) {
-                    throw new Error(`Failed to load image: ${response.status}`);
+                    throw new Error(`이미지를 불러오지 못했습니다: ${response.status}`);
                 }
 
                 const blob = await response.blob();
@@ -4369,14 +4634,14 @@ class ImagePreviewer extends BasePreviewer {
                 }, { once: true });
 
                 this.img.addEventListener('error', () => {
-                    this.showError('불러오는 중이미지失败');
+                    this.showError('이미지를 불러오는 중 오류가 발생했습니다');
                 }, { once: true });
             } else {
-                this.showError('该资源没有可显示的이미지');
+                this.showError('이 자료에는 표시할 이미지가 없습니다');
             }
         } catch (error) {
             console.error('Image loading error:', error);
-            this.showError('불러오는 중이미지失败: ' + error.message);
+            this.showError('이미지를 불러오는 중 오류가 발생했습니다: ' + error.message);
         }
     }
 
@@ -4518,7 +4783,7 @@ class AudioPreviewer extends BasePreviewer {
 
                 const response = await fetch(fileUrl, { headers });
                 if (!response.ok) {
-                    throw new Error(`Failed to load audio: ${response.status}`);
+                    throw new Error(`오디오를 불러오지 못했습니다: ${response.status}`);
                 }
 
                 const blob = await response.blob();
@@ -4529,10 +4794,10 @@ class AudioPreviewer extends BasePreviewer {
                 }, { once: true });
 
                 this.audio.addEventListener('error', () => {
-                    this.showError('불러오는 중오디오失败');
+                    this.showError('오디오를 불러오는 중 오류가 발생했습니다');
                 }, { once: true });
             } else {
-                this.showError('该资源没有可播放的오디오');
+                this.showError('이 자료에는 재생할 오디오가 없습니다');
             }
 
             // Load transcript
@@ -4550,7 +4815,7 @@ class AudioPreviewer extends BasePreviewer {
             }
         } catch (error) {
             console.error('Audio loading error:', error);
-            this.showError('불러오는 중오디오失败: ' + error.message);
+            this.showError('오디오를 불러오는 중 오류가 발생했습니다: ' + error.message);
         }
     }
 
@@ -4681,7 +4946,7 @@ class PdfPreviewer extends BasePreviewer {
             const fileUrl = source.file_name ? `/api/files/${source.file_name}` : null;
 
             if (!fileUrl) {
-                this.showError('该资源没有可显示的 PDF');
+                this.showError('이 자료에는 표시할 PDF가 없습니다');
                 return;
             }
 
@@ -4693,14 +4958,14 @@ class PdfPreviewer extends BasePreviewer {
 
             const response = await fetch(fileUrl, { headers });
             if (!response.ok) {
-                throw new Error(`Failed to load PDF: ${response.status} ${response.statusText}`);
+                throw new Error(`PDF를 불러오지 못했습니다: ${response.status} ${response.statusText}`);
             }
 
             const pdfData = await response.arrayBuffer();
 
             // Check if pdfjsLib is available
             if (typeof pdfjsLib === 'undefined') {
-                throw new Error('PDF.js library is not loaded');
+                throw new Error('PDF.js 라이브러리가 로드되지 않았습니다');
             }
 
             // Load PDF using PDF.js with the fetched data
@@ -4715,7 +4980,7 @@ class PdfPreviewer extends BasePreviewer {
             this.renderPage(this.currentPage);
         } catch (error) {
             console.error('PDF loading error:', error);
-            this.showError('불러오는 중 PDF 失败: ' + error.message);
+            this.showError('PDF를 불러오는 중 오류가 발생했습니다: ' + error.message);
         }
     }
 
@@ -4887,10 +5152,10 @@ class UrlPreviewer extends BasePreviewer {
                     }
                 }, 2000);
             } else {
-                this.showError('该资源没有 URL');
+                this.showError('이 자료에는 URL이 없습니다');
             }
         } catch (error) {
-            this.showError('불러오는 중 URL 失败: ' + error.message);
+            this.showError('URL을 불러오는 중 오류가 발생했습니다: ' + error.message);
         }
     }
 
@@ -4901,7 +5166,7 @@ class UrlPreviewer extends BasePreviewer {
     }
 }
 
-// 初始化
+// 초기화
 document.addEventListener('DOMContentLoaded', () => {
     window.app = new OpenNotebook();
 });

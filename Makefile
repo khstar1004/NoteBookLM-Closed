@@ -1,7 +1,7 @@
 .PHONY: build run test clean fmt vet lint help
 
 # Binary name
-BINARY_NAME=notex
+BINARY_NAME=armynotebook
 
 # Go parameters
 GOCMD=go

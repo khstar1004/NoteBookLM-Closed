@@ -281,7 +281,7 @@ func (a *Agent) Chat(ctx context.Context, store *Store, notebookID, sessionID, m
 
 	// Create RAG prompt using Go template format
 	promptTemplate := prompts.NewPromptTemplate(
-		chatSystemPrompt(),
+		translatePrompt(chatSystemPrompt()),
 		[]string{"summary", "history", "context", "question"},
 	)
 	promptTemplate.TemplateFormat = prompts.TemplateFormatGoTemplate
@@ -527,7 +527,7 @@ func (a *Agent) GenerateNotebookOverview(ctx context.Context, sources []Source) 
 
 	// Build prompt
 	promptTemplate := prompts.NewPromptTemplate(
-		notebookOverviewPrompt(),
+		translatePrompt(notebookOverviewPrompt()),
 		[]string{"sources"},
 	)
 	promptTemplate.TemplateFormat = prompts.TemplateFormatGoTemplate

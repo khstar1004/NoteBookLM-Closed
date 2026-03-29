@@ -2,7 +2,6 @@ package backend
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -341,6 +340,7 @@ func (s *Server) handleListInfographStyles(c *gin.Context) {
 	}
 	response := make([]StyleResponse, len(styles))
 	for i, style := range styles {
+		style = localizeInfographStyle(style)
 		response[i] = StyleResponse{
 			ID:          style.ID,
 			Name:        style.Name,
@@ -383,7 +383,7 @@ func (s *Server) handleListNotebooks(c *gin.Context) {
 		notebooks, err = s.store.ListNotebooks(ctx, userID)
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list notebooks"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트북 목록을 불러오지 못했습니다"})
 		return
 	}
 	c.JSON(http.StatusOK, notebooks)
@@ -409,7 +409,7 @@ func (s *Server) handleListNotebooksWithStats(c *gin.Context) {
 		notebooks, err = s.store.ListNotebooksWithStats(ctx, userID)
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list notebooks with stats"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "통계가 포함된 노트북 목록을 불러오지 못했습니다"})
 		return
 	}
 	c.JSON(http.StatusOK, notebooks)
@@ -433,7 +433,7 @@ func (s *Server) handleCreateNotebook(c *gin.Context) {
 	notebook, err := s.store.CreateNotebook(ctx, userID, req.Name, req.Description, req.Metadata)
 	if err != nil {
 		golog.Errorf("error creating notebook: %v", err)
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("Failed to create notebook: %v", err)})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("노트북을 생성하지 못했습니다: %v", err)})
 		return
 	}
 
@@ -467,7 +467,7 @@ func (s *Server) handleGetNotebook(c *gin.Context) {
 
 	// Check ownership
 	if notebook.UserID != "" && notebook.UserID != userID && !s.isAdminUser(userID) {
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
 		return
 	}
 
@@ -486,7 +486,7 @@ func (s *Server) handleUpdateNotebook(c *gin.Context) {
 		return
 	}
 	if existing.UserID != "" && existing.UserID != userID && !s.isAdminUser(userID) {
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
 		return
 	}
 
@@ -503,7 +503,7 @@ func (s *Server) handleUpdateNotebook(c *gin.Context) {
 
 	notebook, err := s.store.UpdateNotebook(ctx, id, req.Name, req.Description, req.Metadata)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to update notebook"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트북을 업데이트하지 못했습니다"})
 		return
 	}
 
@@ -522,12 +522,12 @@ func (s *Server) handleDeleteNotebook(c *gin.Context) {
 		return
 	}
 	if existing.UserID != "" && existing.UserID != userID && !s.isAdminUser(userID) {
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
 		return
 	}
 
 	if err := s.store.DeleteNotebook(ctx, id); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to delete notebook"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트북을 삭제하지 못했습니다"})
 		return
 	}
 
@@ -548,7 +548,7 @@ func (s *Server) handleListSources(c *gin.Context) {
 
 	sources, err := s.store.ListSources(ctx, notebookID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list sources"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료 목록을 불러오지 못했습니다"})
 		return
 	}
 
@@ -588,7 +588,7 @@ func (s *Server) handleGetSource(c *gin.Context) {
 
 	source, err := s.store.GetSource(ctx, sourceID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get source"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 불러오지 못했습니다"})
 		return
 	}
 
@@ -639,7 +639,7 @@ func (s *Server) handleAddSource(c *gin.Context) {
 		content, err := s.vectorStore.ExtractFromURL(ctx, req.URL)
 		if err != nil {
 			golog.Errorf("failed to fetch URL content: %v", err)
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("Failed to fetch URL content: %v", err)})
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("URL 내용을 가져오지 못했습니다: %v", err)})
 			return
 		}
 		source.Content = content
@@ -647,7 +647,7 @@ func (s *Server) handleAddSource(c *gin.Context) {
 	}
 
 	if err := s.store.CreateSource(ctx, source); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to create source"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 생성하지 못했습니다"})
 		return
 	}
 
@@ -680,6 +680,7 @@ func (s *Server) handleAddSource(c *gin.Context) {
 
 func (s *Server) handleDeleteSource(c *gin.Context) {
 	ctx := context.Background()
+	notebookID := c.Param("id")
 	sourceID := c.Param("sourceId")
 	userID := c.GetString("user_id")
 
@@ -694,9 +695,13 @@ func (s *Server) handleDeleteSource(c *gin.Context) {
 		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
 		return
 	}
+	if source.NotebookID != notebookID {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Source not found in this notebook"})
+		return
+	}
 
 	if err := s.store.DeleteSource(ctx, sourceID); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to delete source"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 삭제하지 못했습니다"})
 		return
 	}
 
@@ -716,6 +721,41 @@ func (s *Server) checkNotebookAccess(ctx context.Context, notebookID, userID str
 
 func (s *Server) isAdminUser(userID string) bool {
 	return userID != "" && userID == s.adminUserID
+}
+
+func (s *Server) getNoteInNotebook(ctx context.Context, notebookID, noteID string) (*Note, error) {
+	note, err := s.store.GetNote(ctx, noteID)
+	if err != nil {
+		return nil, err
+	}
+	if note.NotebookID != notebookID {
+		return nil, fmt.Errorf("note not found")
+	}
+	return note, nil
+}
+
+func (s *Server) getChatSessionInNotebook(ctx context.Context, notebookID, sessionID string) (*ChatSession, error) {
+	session, err := s.store.GetChatSession(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if session.NotebookID != notebookID {
+		return nil, fmt.Errorf("chat session not found")
+	}
+	return session, nil
+}
+
+func (s *Server) validateSourceIDsInNotebook(ctx context.Context, notebookID string, sourceIDs []string) error {
+	for _, sourceID := range sourceIDs {
+		source, err := s.store.GetSource(ctx, sourceID)
+		if err != nil {
+			return fmt.Errorf("source not found")
+		}
+		if source.NotebookID != notebookID {
+			return fmt.Errorf("source not found in this notebook")
+		}
+	}
+	return nil
 }
 
 func (s *Server) getNotebookStorageUserID(ctx context.Context, notebookID, fallbackUserID string) (string, error) {
@@ -755,25 +795,27 @@ func (s *Server) handleUpload(c *gin.Context) {
 		return
 	}
 
+	safeOriginalName := SanitizeUploadFilename(file.Filename)
+
 	// Generate unique filename
-	ext := filepath.Ext(file.Filename)
-	baseName := file.Filename[:len(file.Filename)-len(ext)]
+	ext := filepath.Ext(safeOriginalName)
+	baseName := strings.TrimSuffix(safeOriginalName, ext)
 	uniqueFileName := fmt.Sprintf("%s_%s%s", baseName, uuid.New().String()[:8], ext)
 	extLower := strings.ToLower(ext)
 
 	// Store file
-	userUploadDir := fmt.Sprintf("./data/uploads/%s", storageUserID)
-	tempPath := fmt.Sprintf("%s/%s", userUploadDir, uniqueFileName)
+	userUploadDir := filepath.Join(".", "data", "uploads", storageUserID)
+	tempPath := filepath.Join(userUploadDir, uniqueFileName)
 
 	if err := os.MkdirAll(userUploadDir, 0755); err != nil {
 		golog.Errorf("failed to create uploads directory: %v", err)
-		c.JSON(500, ErrorResponse{Error: "Failed to create uploads directory"})
+		c.JSON(500, ErrorResponse{Error: "업로드 디렉터리를 생성하지 못했습니다"})
 		return
 	}
 
 	if err := c.SaveUploadedFile(file, tempPath); err != nil {
 		golog.Errorf("failed to save file: %v", err)
-		c.JSON(500, ErrorResponse{Error: fmt.Sprintf("Failed to save file: %v", err)})
+		c.JSON(500, ErrorResponse{Error: fmt.Sprintf("파일을 저장하지 못했습니다: %v", err)})
 		return
 	}
 
@@ -792,7 +834,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 	source := &Source{
 		ID:         uuid.New().String(),
 		NotebookID: notebookID,
-		Name:       file.Filename,
+		Name:       safeOriginalName,
 		Type:       sourceType,
 		FileName:   uniqueFileName,
 		FileSize:   file.Size,
@@ -805,7 +847,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 	if err := s.store.CreateSource(c.Request.Context(), source); err != nil {
 		golog.Errorf("failed to create source: %v", err)
 		os.Remove(tempPath)
-		c.JSON(500, ErrorResponse{Error: "Failed to create source"})
+		c.JSON(500, ErrorResponse{Error: "자료를 생성하지 못했습니다"})
 		return
 	}
 
@@ -816,7 +858,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 		Action:       "upload_file",
 		ResourceType: "source",
 		ResourceID:   source.ID,
-		ResourceName: file.Filename,
+		ResourceName: safeOriginalName,
 		Details:      fmt.Sprintf(`{"notebook_id": "%s", "file_size": %d, "file_type": "%s"}`, notebookID, file.Size, filepath.Ext(file.Filename)),
 		IPAddress:    c.ClientIP(),
 		UserAgent:    c.GetHeader("User-Agent"),
@@ -829,7 +871,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 		FilePath:   tempPath,
 		NotebookID: notebookID,
 		SourceType: sourceType,
-		FileName:   file.Filename,
+		FileName:   safeOriginalName,
 	})
 
 	// Return immediately with source info
@@ -841,10 +883,16 @@ func (s *Server) handleUpload(c *gin.Context) {
 func (s *Server) handleListNotes(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
 
 	notes, err := s.store.ListNotes(ctx, notebookID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list notes"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트 목록을 불러오지 못했습니다"})
 		return
 	}
 
@@ -861,6 +909,12 @@ func (s *Server) handleListNotes(c *gin.Context) {
 func (s *Server) handleCreateNote(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
 
 	var req struct {
 		Title     string   `json:"title" binding:"required"`
@@ -870,6 +924,10 @@ func (s *Server) handleCreateNote(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+	if err := s.validateSourceIDsInNotebook(ctx, notebookID, req.SourceIDs); err != nil {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
 	}
@@ -883,13 +941,13 @@ func (s *Server) handleCreateNote(c *gin.Context) {
 	}
 
 	if err := s.store.CreateNote(ctx, note); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to create note"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 생성하지 못했습니다"})
 		return
 	}
 
 	// Log note creation activity
 	activityLog := &ActivityLog{
-		UserID:       c.GetString("user_id"),
+		UserID:       userID,
 		Action:       "create_note",
 		ResourceType: "note",
 		ResourceID:   note.ID,
@@ -907,10 +965,21 @@ func (s *Server) handleCreateNote(c *gin.Context) {
 
 func (s *Server) handleDeleteNote(c *gin.Context) {
 	ctx := context.Background()
+	notebookID := c.Param("id")
 	noteID := c.Param("noteId")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+	if _, err := s.getNoteInNotebook(ctx, notebookID, noteID); err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Note not found"})
+		return
+	}
 
 	if err := s.store.DeleteNote(ctx, noteID); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to delete note"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 삭제하지 못했습니다"})
 		return
 	}
 
@@ -923,6 +992,11 @@ func (s *Server) handleTransform(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
 	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
 
 	// 필요할 때 벡터 인덱스를 로드한다.
 	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
@@ -939,7 +1013,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 	if !s.cfg.AllowMultipleNotesOfSameType {
 		existingNotes, err := s.store.ListNotes(ctx, notebookID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to check existing notes"})
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "기존 노트를 확인하지 못했습니다"})
 			return
 		}
 		for _, note := range existingNotes {
@@ -953,7 +1027,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 	// Get sources
 	sources, err := s.store.ListSources(ctx, notebookID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get sources"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 불러오지 못했습니다"})
 		return
 	}
 
@@ -979,7 +1053,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 	}
 
 	if len(sources) == 0 {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "No sources available"})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "사용 가능한 자료가 없습니다"})
 		return
 	}
 
@@ -1066,7 +1140,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 	}
 
 	if err := s.store.CreateNote(ctx, note); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save note"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 저장하지 못했습니다"})
 		return
 	}
 
@@ -1141,10 +1215,16 @@ func getTitleForType(t string) string {
 func (s *Server) handleListChatSessions(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
 
 	sessions, err := s.store.ListChatSessions(ctx, notebookID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list chat sessions"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "대화 세션 목록을 불러오지 못했습니다"})
 		return
 	}
 
@@ -1154,6 +1234,12 @@ func (s *Server) handleListChatSessions(c *gin.Context) {
 func (s *Server) handleCreateChatSession(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
 
 	var req struct {
 		Title string `json:"title"`
@@ -1163,7 +1249,7 @@ func (s *Server) handleCreateChatSession(c *gin.Context) {
 
 	session, err := s.store.CreateChatSession(ctx, notebookID, req.Title)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to create chat session"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "대화 세션을 생성하지 못했습니다"})
 		return
 	}
 
@@ -1172,15 +1258,18 @@ func (s *Server) handleCreateChatSession(c *gin.Context) {
 
 func (s *Server) handleGetChatSession(c *gin.Context) {
 	ctx := context.Background()
+	notebookID := c.Param("id")
 	sessionID := c.Param("sessionId")
+	userID := c.GetString("user_id")
 
-	session, err := s.store.GetChatSession(ctx, sessionID)
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	session, err := s.getChatSessionInNotebook(ctx, notebookID, sessionID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			c.JSON(http.StatusNotFound, ErrorResponse{Error: "Session not found"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get chat session"})
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Session not found"})
 		return
 	}
 
@@ -1189,10 +1278,21 @@ func (s *Server) handleGetChatSession(c *gin.Context) {
 
 func (s *Server) handleDeleteChatSession(c *gin.Context) {
 	ctx := context.Background()
+	notebookID := c.Param("id")
 	sessionID := c.Param("sessionId")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+	if _, err := s.getChatSessionInNotebook(ctx, notebookID, sessionID); err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Session not found"})
+		return
+	}
 
 	if err := s.store.DeleteChatSession(ctx, sessionID); err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to delete chat session"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "대화 세션을 삭제하지 못했습니다"})
 		return
 	}
 
@@ -1203,6 +1303,16 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
 	sessionID := c.Param("sessionId")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+	if _, err := s.getChatSessionInNotebook(ctx, notebookID, sessionID); err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Session not found"})
+		return
+	}
 
 	// 필요할 때 벡터 인덱스를 로드한다.
 	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
@@ -1218,14 +1328,14 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 	// Add user message
 	_, err := s.store.AddChatMessage(ctx, sessionID, "user", req.Message, nil)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to add message"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "메시지를 추가하지 못했습니다"})
 		return
 	}
 
 	// Get session history
 	session, err := s.store.GetChatSession(ctx, sessionID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get session"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "세션을 불러오지 못했습니다"})
 		return
 	}
 
@@ -1243,7 +1353,7 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 	}
 	_, err = s.store.AddChatMessage(ctx, sessionID, "assistant", response.Message, sourceIDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to save response"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "응답을 저장하지 못했습니다"})
 		return
 	}
 
@@ -1253,10 +1363,11 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 func (s *Server) handleChat(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
+	userID := c.GetString("user_id")
 
-	// 필요할 때 벡터 인덱스를 로드한다.
-	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
-		golog.Errorf("failed to load vector index: %v", err)
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
 	}
 
 	var req ChatRequest
@@ -1264,13 +1375,24 @@ func (s *Server) handleChat(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
 	}
+	if req.SessionID != "" {
+		if _, err := s.getChatSessionInNotebook(ctx, notebookID, req.SessionID); err != nil {
+			c.JSON(http.StatusNotFound, ErrorResponse{Error: "Session not found"})
+			return
+		}
+	}
+
+	// 필요할 때 벡터 인덱스를 로드한다.
+	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
+		golog.Errorf("failed to load vector index: %v", err)
+	}
 
 	// Create or get session
 	sessionID := req.SessionID
 	if sessionID == "" {
 		session, err := s.store.CreateChatSession(ctx, notebookID, "")
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to create session"})
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "세션을 생성하지 못했습니다"})
 			return
 		}
 		sessionID = session.ID
@@ -1317,7 +1439,7 @@ func (s *Server) handleChat(c *gin.Context) {
 		// Fallback to all history if memory manager not available
 		session, historyErr := s.store.GetChatSession(ctx, sessionID)
 		if historyErr != nil {
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get session"})
+			c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "세션을 불러오지 못했습니다"})
 			return
 		}
 		relevantHistory = session.Messages
@@ -1358,6 +1480,12 @@ func (s *Server) handleChat(c *gin.Context) {
 func (s *Server) handleNotebookOverview(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
 
 	// 필요할 때 벡터 인덱스를 로드한다.
 	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
@@ -1368,7 +1496,7 @@ func (s *Server) handleNotebookOverview(c *gin.Context) {
 	sources, err := s.store.ListSources(ctx, notebookID)
 	if err != nil {
 		golog.Errorf("Failed to list sources for notebook %s: %v", notebookID, err)
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get sources"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 불러오지 못했습니다"})
 		return
 	}
 
@@ -1392,7 +1520,7 @@ func (s *Server) handleNotebookOverview(c *gin.Context) {
 	overview, err := s.agent.GenerateNotebookOverview(ctx, sources)
 	if err != nil {
 		golog.Errorf("Failed to generate overview for notebook %s: %v", notebookID, err)
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("Failed to generate overview: %v", err)})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("개요를 생성하지 못했습니다: %v", err)})
 		return
 	}
 
@@ -1454,7 +1582,7 @@ func (s *Server) handleServeFile(c *gin.Context) {
 		} else {
 			// File not found in either table
 			golog.Errorf("File not found in either table (notes err: %v)", err)
-			c.JSON(http.StatusNotFound, ErrorResponse{Error: "File not found"})
+			c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
 			return
 		}
 	}
@@ -1468,12 +1596,12 @@ func (s *Server) handleServeFile(c *gin.Context) {
 	} else {
 		// Private notebook - require authentication and ownership
 		if userID == "" {
-			c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Authorization required"})
+			c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "인증이 필요합니다"})
 			return
 		}
 		if userID != ownerUserID && !s.isAdminUser(userID) {
 			golog.Warnf("Unauthorized access attempt by user %s to file %s owned by %s", userID, decodedFilename, ownerUserID)
-			c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
+			c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
 			return
 		}
 	}
@@ -1487,7 +1615,7 @@ func (s *Server) handleServeFile(c *gin.Context) {
 	absPath, err := filepath.Abs(filePath)
 	if err != nil {
 		golog.Errorf("Failed to get absolute path for %s: %v", filePath, err)
-		c.JSON(http.StatusNotFound, ErrorResponse{Error: "File not found"})
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
 		return
 	}
 
@@ -1497,14 +1625,14 @@ func (s *Server) handleServeFile(c *gin.Context) {
 	absUploadDir, _ := filepath.Abs("./data/uploads")
 	if !strings.HasPrefix(absPath, absUploadDir) {
 		golog.Warnf("Attempted directory traversal for file: %s", decodedFilename)
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
 		return
 	}
 
 	// Check if file exists
 	if _, err := os.Stat(absPath); os.IsNotExist(err) {
 		golog.Errorf("File not found: %s", absPath)
-		c.JSON(http.StatusNotFound, ErrorResponse{Error: "File not found"})
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
 		return
 	}
 
@@ -1583,7 +1711,7 @@ func (s *Server) handleSetNotebookPublic(c *gin.Context) {
 		return
 	}
 	if existing.UserID != "" && existing.UserID != userID && !s.isAdminUser(userID) {
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
 		return
 	}
 
@@ -1598,7 +1726,7 @@ func (s *Server) handleSetNotebookPublic(c *gin.Context) {
 
 	notebook, err := s.store.SetNotebookPublic(ctx, id, req.IsPublic)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to update notebook"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트북을 업데이트하지 못했습니다"})
 		return
 	}
 
@@ -1651,7 +1779,7 @@ func (s *Server) handleListPublicSources(c *gin.Context) {
 
 	sources, err := s.store.ListSources(ctx, notebook.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list sources"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료 목록을 불러오지 못했습니다"})
 		return
 	}
 
@@ -1673,7 +1801,7 @@ func (s *Server) handleGetPublicSource(c *gin.Context) {
 
 	source, err := s.store.GetSource(ctx, sourceID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get source"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 불러오지 못했습니다"})
 		return
 	}
 
@@ -1700,7 +1828,7 @@ func (s *Server) handleListPublicNotes(c *gin.Context) {
 
 	notes, err := s.store.ListNotes(ctx, notebook.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list notes"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트 목록을 불러오지 못했습니다"})
 		return
 	}
 
@@ -1720,7 +1848,7 @@ func (s *Server) handleListPublicNotebooks(c *gin.Context) {
 
 	notebooks, err := s.store.ListPublicNotebooks(ctx)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list public notebooks"})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "공개 노트북 목록을 불러오지 못했습니다"})
 		return
 	}
 

@@ -2140,16 +2140,16 @@ func GetInfographStyle(styleID string) InfographStyle {
 		styleID = DefaultInfographStyle
 	}
 	if style, ok := InfographStyles[styleID]; ok {
-		return style
+		return localizeInfographStyle(style)
 	}
-	return InfographStyles[DefaultInfographStyle]
+	return localizeInfographStyle(InfographStyles[DefaultInfographStyle])
 }
 
 // ListInfographStyles returns all available styles
 func ListInfographStyles() []InfographStyle {
 	styles := make([]InfographStyle, 0, len(InfographStyles))
 	for _, style := range InfographStyles {
-		styles = append(styles, style)
+		styles = append(styles, localizeInfographStyle(style))
 	}
 	return styles
 }

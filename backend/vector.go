@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -217,6 +218,15 @@ func (vs *VectorStore) SimilaritySearch(ctx context.Context, notebookID, query s
 	// Also extract individual words for English
 	queryLower := strings.ToLower(query)
 	queryRunes := []rune(queryLower)
+	queryWords := strings.Fields(queryLower)
+	questionKeywords := []string{"소개", "무엇", "무슨", "내용", "문서", "말"}
+	queryLooksLikeDocumentQuestion := false
+	for _, keyword := range questionKeywords {
+		if strings.Contains(queryLower, keyword) {
+			queryLooksLikeDocumentQuestion = true
+			break
+		}
+	}
 
 	type docScore struct {
 		doc   schema.Document
@@ -247,7 +257,6 @@ func (vs *VectorStore) SimilaritySearch(ctx context.Context, notebookID, query s
 		}
 
 		// 3. Word-based matching for English/Space-separated languages
-		queryWords := strings.Fields(queryLower)
 		for _, word := range queryWords {
 			if len(word) > 2 && strings.Contains(content, word) {
 				score += 2.0
@@ -255,13 +264,9 @@ func (vs *VectorStore) SimilaritySearch(ctx context.Context, notebookID, query s
 		}
 
 		// 4. Check for common question keywords in Chinese
-		questionKeywords := []string{"소개", "무엇", "무슨", "내용", "문서", "말"}
-		for _, keyword := range questionKeywords {
-			if strings.Contains(queryLower, keyword) {
-				// If query asks about the document, boost all documents
-				score += 1.0
-				break
-			}
+		if queryLooksLikeDocumentQuestion {
+			// If query asks about the document, boost all documents
+			score += 1.0
 		}
 
 		if score > 0 {
@@ -272,13 +277,9 @@ func (vs *VectorStore) SimilaritySearch(ctx context.Context, notebookID, query s
 	// fmt.Printf("[VectorStore] Found %d matching documents\n", len(scores))
 
 	// Sort by score descending
-	for i := 0; i < len(scores); i++ {
-		for j := i + 1; j < len(scores); j++ {
-			if scores[j].score > scores[i].score {
-				scores[i], scores[j] = scores[j], scores[i]
-			}
-		}
-	}
+	sort.Slice(scores, func(i, j int) bool {
+		return scores[i].score > scores[j].score
+	})
 
 	// If no matches found, return top recent documents (fallback)
 	// This allows the LLM to use the full context
@@ -354,7 +355,6 @@ func (vs *VectorStore) needsMarkitdown(ext string) bool {
 	}
 	return markitdownExts[ext]
 }
-
 
 // isVideoURL checks if the URL is from a video platform (YouTube, Bilibili)
 func isVideoURL(url string) bool {
@@ -433,7 +433,7 @@ func (vs *VectorStore) convertSRTToText(srtContent string) string {
 
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
-		
+
 		// Skip empty lines
 		if line == "" {
 			if len(currentText) > 0 {
@@ -490,6 +490,7 @@ func (vs *VectorStore) convertSRTToText(srtContent string) string {
 
 	return strings.Join(result, "\n")
 }
+
 // ExtractFromURL fetches and converts content from a URL using markitdown
 func (vs *VectorStore) ExtractFromURL(ctx context.Context, url string) (string, error) {
 	fmt.Printf("[VectorStore] Fetching content from URL: %s\n", url)
@@ -608,7 +609,7 @@ func (vs *VectorStore) transcribeAudio(audioPath string) (string, error) {
 
 	// Build command arguments
 	args := []string{"-i", audioPath, "-o", outputFile}
-	
+
 	// Add model path if specified
 	if vs.cfg.VoskModelPath != "" {
 		args = []string{"-m", vs.cfg.VoskModelPath, "-i", audioPath, "-o", outputFile}
@@ -634,6 +635,6 @@ func (vs *VectorStore) transcribeAudio(audioPath string) (string, error) {
 
 	transcriptText := string(transcript)
 	fmt.Printf("[VectorStore] Audio transcribed successfully, transcript size: %d bytes\n", len(transcriptText))
-	
+
 	return transcriptText, nil
 }

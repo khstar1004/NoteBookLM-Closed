@@ -14,24 +14,24 @@ import (
 
 // MemoryConfig holds configuration for the MemoryManager
 type MemoryConfig struct {
-	MaxHistory          int      // Maximum number of messages to keep in active memory
-	SummaryThreshold    int      // Number of messages that triggers summary generation (fallback)
-	SummaryTokenLimit   int      // Token limit for summary generation
-	ImportantKeywords   []string // Keywords that mark important messages
-	RecencyDecay        float64  // Exponential decay factor for recency scoring (0.0-1.0)
-	KeywordMatchWeight  float64  // Weight for keyword matching in scoring
-	QueryRelevanceWeight float64 // Weight for query relevance in scoring
-	SourceRefWeight     float64  // Weight for source references in scoring
-	MaxContextBytes     int      // Maximum bytes for context window (default: 100000)
-	BytesThreshold      int      // Threshold bytes that triggers memory compression (default: 90000)
+	MaxHistory           int      // Maximum number of messages to keep in active memory
+	SummaryThreshold     int      // Number of messages that triggers summary generation (fallback)
+	SummaryTokenLimit    int      // Token limit for summary generation
+	ImportantKeywords    []string // Keywords that mark important messages
+	RecencyDecay         float64  // Exponential decay factor for recency scoring (0.0-1.0)
+	KeywordMatchWeight   float64  // Weight for keyword matching in scoring
+	QueryRelevanceWeight float64  // Weight for query relevance in scoring
+	SourceRefWeight      float64  // Weight for source references in scoring
+	MaxContextBytes      int      // Maximum bytes for context window (default: 100000)
+	BytesThreshold       int      // Threshold bytes that triggers memory compression (default: 90000)
 }
 
 // DefaultMemoryConfig returns a default configuration for MemoryManager
 func DefaultMemoryConfig() MemoryConfig {
 	return MemoryConfig{
-		MaxHistory:          10,
-		SummaryThreshold:    20, // Generate summary when messages exceed 2x maxHistory (fallback)
-		SummaryTokenLimit:   2000,
+		MaxHistory:        10,
+		SummaryThreshold:  20, // Generate summary when messages exceed 2x maxHistory (fallback)
+		SummaryTokenLimit: 2000,
 		ImportantKeywords: []string{
 			"重要", "关键", "重点", "必须", "记住", "note", "important", "key", "critical",
 			"总结", "conclusion", "summary", "result", "outcome",
@@ -40,36 +40,36 @@ func DefaultMemoryConfig() MemoryConfig {
 			"需要", "need", "require", "want", "想要",
 			"目标", "goal", "objective", "target", "aim",
 		},
-		RecencyDecay:        0.1, // Exponential decay
-		KeywordMatchWeight:  5.0,
+		RecencyDecay:         0.1, // Exponential decay
+		KeywordMatchWeight:   5.0,
 		QueryRelevanceWeight: 8.0,
-		SourceRefWeight:     3.0,
-		MaxContextBytes:     100000, // Maximum bytes for context window
-		BytesThreshold:      90000,  // Trigger memory compression at 90% of max
+		SourceRefWeight:      3.0,
+		MaxContextBytes:      100000, // Maximum bytes for context window
+		BytesThreshold:       90000,  // Trigger memory compression at 90% of max
 	}
 }
 
 // MemoryManager manages conversation memory and context for chat sessions
 type MemoryManager struct {
-	store   *Store
-	llm     llms.Model
-	config  MemoryConfig
+	store  *Store
+	llm    llms.Model
+	config MemoryConfig
 }
 
 // ConversationState represents the state of a conversation
 type ConversationState struct {
 	SessionID    string
-	Summary      string           // 对话摘要
-	History      []ChatMessage    // 原始历史
-	MemoryBuffer []ChatMessage    // 精选重要消息
-	ContextDocs  []DocumentRef    // 当前上下文文档
+	Summary      string        // 对话摘要
+	History      []ChatMessage // 原始历史
+	MemoryBuffer []ChatMessage // 精选重要消息
+	ContextDocs  []DocumentRef // 当前上下文文档
 }
 
 // DocumentRef represents a reference to a document
 type DocumentRef struct {
-	ID         string
-	Name       string
-	Relevance  float64
+	ID        string
+	Name      string
+	Relevance float64
 }
 
 // NewMemoryManager creates a new memory manager with default configuration
@@ -202,7 +202,7 @@ func (m *MemoryManager) GetConversationHistory(ctx context.Context, sessionID, c
 func (m *MemoryManager) generateSummary(ctx context.Context, messages []ChatMessage) (string, error) {
 	if m.llm == nil {
 		// Fallback: return simple message count if no LLM available
-		return fmt.Sprintf("对话包含%d条消息", len(messages)), nil
+		return fmt.Sprintf("대화에 메시지가 %d개 있습니다", len(messages)), nil
 	}
 
 	// Build history text for summary generation
@@ -210,26 +210,26 @@ func (m *MemoryManager) generateSummary(ctx context.Context, messages []ChatMess
 	maxMessagesForSummary := minInt(len(messages), 30)
 
 	var historyText strings.Builder
-	historyText.WriteString("请用中文总结以下对话，重点包括：\n")
-	historyText.WriteString("1. 用户的主要需求和目标\n")
-	historyText.WriteString("2. 讨论的关键主题和话题\n")
-	historyText.WriteString("3. 重要的决定或结论\n")
-	historyText.WriteString("4. 待办事项或行动项\n")
-	historyText.WriteString("5. 引用的主要来源或资料\n\n")
-	historyText.WriteString("对话历史：\n")
+	historyText.WriteString("다음 대화를 한국어로 요약해 주세요. 핵심 항목은 다음과 같습니다:\n")
+	historyText.WriteString("1. 사용자의 주요 요구와 목표\n")
+	historyText.WriteString("2. 논의된 핵심 주제와 토픽\n")
+	historyText.WriteString("3. 중요한 결정이나 결론\n")
+	historyText.WriteString("4. 할 일이나 실행 항목\n")
+	historyText.WriteString("5. 참고한 주요 출처나 자료\n\n")
+	historyText.WriteString("대화 기록:\n")
 
 	for i := len(messages) - maxMessagesForSummary; i < len(messages); i++ {
 		msg := messages[i]
-		role := "用户"
+		role := "사용자"
 		if msg.Role == "assistant" {
-			role = "助手"
+			role = "어시스턴트"
 		}
 		historyText.WriteString(fmt.Sprintf("%s: %s\n", role, msg.Content))
 	}
 
 	// Enhanced summary prompt template
 	promptTemplate := prompts.NewPromptTemplate(
-		historyText.String()+"\n\n总结（请用简洁的中文，避免使用markdown标记）：",
+		translatePrompt(historyText.String()+"\n\n요약(간결한 한국어로 작성하고 markdown 표시는 사용하지 마세요):"),
 		[]string{},
 	)
 	promptTemplate.TemplateFormat = prompts.TemplateFormatGoTemplate
@@ -423,11 +423,11 @@ func (m *MemoryManager) GetStats(ctx context.Context, sessionID string) (map[str
 	}
 
 	stats := map[string]interface{}{
-		"total_messages":      len(session.Messages),
-		"max_history":         m.config.MaxHistory,
-		"summary_threshold":   m.config.SummaryThreshold,
-		"has_summary":         false,
-		"summary_updated_at":  nil,
+		"total_messages":           len(session.Messages),
+		"max_history":              m.config.MaxHistory,
+		"summary_threshold":        m.config.SummaryThreshold,
+		"has_summary":              false,
+		"summary_updated_at":       nil,
 		"important_keywords_count": len(m.config.ImportantKeywords),
 	}
 
@@ -457,11 +457,11 @@ func (m *MemoryManager) GenerateTitle(ctx context.Context, firstUserMessage stri
 
 	// Generate a short, concise title
 	promptTemplate := prompts.NewPromptTemplate(
-		`根据以下用户问题，生成一个简短的会话标题（最多15个汉字，不要使用标点符号）：
+		`다음 사용자 질문을 바탕으로 짧은 세션 제목을 생성해 주세요(최대 15자, 문장 부호는 사용하지 마세요):
 
-用户问题：{{.message}}
+사용자 질문: {{.message}}
 
-标题：`,
+제목:`,
 		[]string{"message"},
 	)
 	promptTemplate.TemplateFormat = prompts.TemplateFormatGoTemplate
@@ -495,7 +495,7 @@ func (m *MemoryManager) GenerateTitle(ctx context.Context, firstUserMessage stri
 	title = string(runes)
 
 	if title == "" {
-		return "新对话", nil
+		return "새 대화", nil
 	}
 
 	return title, nil

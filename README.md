@@ -1,4 +1,4 @@
-# Notex
+# ArmyNotebook
 
 English | [한국어](./README_KR.md) | [한국어(번체)](./README_zh-tw.md)
 
@@ -53,7 +53,7 @@ Open your browser to `http://localhost:8080`
 
 ## ⚙️ Configuration
 
-Notex uses environment variables for configuration. The recommended way to configure the application is to create a `.env` file.
+ArmyNotebook uses environment variables for configuration. The recommended way to configure the application is to create a `.env` file.
 
 ### Step 1: Create Configuration File
 
@@ -62,6 +62,9 @@ Copy the example configuration file to create your local configuration:
 ```bash
 cp .env.example .env
 ```
+
+Before first run, set `JWT_SECRET` and `LOCAL_ADMIN_PASSWORD` in `.env`.
+If you later expose the app beyond your machine by changing `SERVER_HOST` to `0.0.0.0`, the server now rejects the built-in defaults for those values.
 
 ### Step 2: Configure Your LLM Provider
 
@@ -118,7 +121,7 @@ OLLAMA_MODEL=llama3.2
 **Tips:**
 
 - Ollama models run entirely on your machine - no data leaves your computer
-- Make sure Ollama is running before starting Notex
+- Make sure Ollama is running before starting ArmyNotebook
 - Larger models require more RAM and CPU
 
 ### Step 3: Optional Google Gemini (for Infographics)

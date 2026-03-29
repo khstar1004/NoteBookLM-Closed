@@ -1512,8 +1512,6 @@ func (s *Store) ListNotes(ctx context.Context, notebookID string) ([]Note, error
 // GetNoteByFileName finds a note by its filename in metadata (image_url or slides)
 // Returns the note with its notebook info
 func (s *Store) GetNoteByFileName(ctx context.Context, filename string) (*Note, *Notebook, error) {
-	log.Printf("DEBUG: GetNoteByFileName called for filename: %s", filename)
-
 	// Get all notes and search for the filename
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT
@@ -1526,15 +1524,11 @@ func (s *Store) GetNoteByFileName(ctx context.Context, filename string) (*Note, 
 		INNER JOIN notebooks nb ON n.notebook_id = nb.id
 	`)
 	if err != nil {
-		log.Printf("DEBUG: Query error: %v", err)
 		return nil, nil, err
 	}
 	defer rows.Close()
 
-	noteCount := 0
 	for rows.Next() {
-		noteCount++
-
 		var note Note
 		var notebook Notebook
 		var metadataJSON, sourceIDsJSON, notebookMetadataJSON string
@@ -1548,7 +1542,6 @@ func (s *Store) GetNoteByFileName(ctx context.Context, filename string) (*Note, 
 			&notebook.IsPublic, &nbPublicToken,
 			&nbCreatedAt, &nbUpdatedAt, &notebookMetadataJSON,
 		); err != nil {
-			log.Printf("DEBUG: Scan error at row %d: %v", noteCount, err)
 			continue
 		}
 
@@ -1586,17 +1579,10 @@ func (s *Store) GetNoteByFileName(ctx context.Context, filename string) (*Note, 
 			json.Unmarshal([]byte(sourceIDsJSON), &note.SourceIDs)
 		}
 
-		// Debug: print metadata for infograph type notes
-		if note.Type == "infograph" {
-			log.Printf("DEBUG: Found infograph note %s, metadata: %+v", note.ID, note.Metadata)
-		}
-
 		// Check if filename is in image_url
 		if imageURL, ok := note.Metadata["image_url"]; ok {
 			if imageURLStr, ok := imageURL.(string); ok {
-				log.Printf("DEBUG: Checking image_url: %s vs %s", filepath.Base(imageURLStr), filename)
 				if filepath.Base(imageURLStr) == filename {
-					log.Printf("Found file in note image_url: %s, notebook: %s, public: %v", filename, notebook.ID, notebook.IsPublic)
 					return &note, &notebook, nil
 				}
 			}
@@ -1626,7 +1612,6 @@ func (s *Store) GetNoteByFileName(ctx context.Context, filename string) (*Note, 
 		}
 	}
 
-	log.Printf("DEBUG: Checked %d notes, file not found", noteCount)
 	return nil, nil, fmt.Errorf("note not found for filename")
 }
 

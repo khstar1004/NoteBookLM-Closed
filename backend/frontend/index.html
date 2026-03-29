@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NOTEX - 개인 지식 저장소</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MCA0MCI+CiAgPHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiByeD0iOCIgZmlsbD0iIzA3YzE2MCIvPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMiI+CiAgICA8cmVjdCB4PSI4IiB5PSI4IiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSIyIi8+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIxNCIgeDI9IjI4IiB5Mj0iMTQiLz4KICAgIDxsaW5lIHgxPSIxMiIgeTE9IjIwIiB4Mj0iMjQiIHkyPSIyMCIvPgogICAgPGxpbmUgeDE9IjEyIiB5MT0iMjYiIHgyPSIyMCIgeTI9IjI2Ii8+CiAgPC9nPgo8L3N2Zz4=">
-    <link rel="preconnect" href="https://fonts.googleapis.cn">
-    <link rel="preconnect" href="https://fonts.gstatic.cn" crossorigin>
-    <link href="https://fonts.googleapis.cn/css2?family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=32">
+    <title>ArmyNotebook - 리서치 워크벤치</title>
+    <link rel="icon" type="image/svg+xml" href="/static/army-center-logo.svg?v=1">
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard/dist/web/static/pretendard.css">
+    <link rel="stylesheet" href="/static/style.css?v=33">
+    <link rel="stylesheet" href="/static/editorial-redesign.css?v=6">
     <script src="https://s4.zstatic.net/ajax/libs/marked/16.3.0/lib/marked.umd.min.js"></script>
     <script src="https://s4.zstatic.net/ajax/libs/mermaid/11.4.0/mermaid.min.js"></script>
     <script src="https://s4.zstatic.net/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
@@ -31,31 +31,24 @@
             },
             startup: {
                 pageReady: () => {
-                    return MathJax.startup.defaultPageReady().then(() => {
-                        console.log('MathJax initial complete');
-                    });
+                    return MathJax.startup.defaultPageReady();
                 }
             }
         };
     </script>
     <script id="MathJax-script" async src="https://s4.zstatic.net/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js"></script>
 </head>
-<body>
+<body data-view="landing">
     <div class="app-container">
         <!-- Header -->
         <header class="app-header hidden">
             <div class="header-brand">
                 <div class="logo-mark">
-                    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2">
-                        <rect x="4" y="4" width="32" height="32" rx="2"/>
-                        <line x1="12" y1="12" x2="28" y2="12"/>
-                        <line x1="12" y1="18" x2="24" y2="18"/>
-                        <line x1="12" y1="24" x2="20" y2="24"/>
-                    </svg>
+                    <img src="/static/army-center-logo.svg" alt="ArmyNotebook 로고" class="brand-logo">
                 </div>
                 <div class="logo-type">
-                    <span class="logo-name">NOTEX</span>
-                    <span class="logo-tagline">지식 저장소</span>
+                    <span class="logo-name">ArmyNotebook</span>
+                    <span class="logo-tagline">Decision Workbench</span>
                 </div>
             </div>
             <div class="header-actions">
@@ -77,18 +70,49 @@
 
         <!-- Landing Page: Notebook List -->
         <section class="landing-page hidden" id="landingPage">
-            <div class="landing-header">
-                <div class="landing-brand">
-                    <h1>내 노트북</h1>
-                    <p>지식 저장소를 관리하고 탐색하세요</p>
+            <div class="landing-hero">
+                <div class="landing-header">
+                    <div class="landing-brand">
+                        <span class="landing-eyebrow">
+                            <img src="/static/army-notebook-badge.svg" alt="" class="section-mark">
+                            ArmyNotebook
+                        </span>
+                        <h1>
+                            생각을 쌓는 도구가 아니라,<br>
+                            판단을 만들어내는<br>
+                            리서치 노트북
+                        </h1>
+                        <p>문서를 쌓아두는 저장소가 아니라, 질문하고 구조화하고 결과물로 전환하는 밀도 높은 리서치 워크벤치.</p>
+                        <div class="landing-hero-actions">
+                            <button class="btn-primary btn-large" id="btnNewNotebookLanding">
+                                <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
+                                    <line x1="8" y1="2" x2="8" y2="14"/>
+                                    <line x1="2" y1="8" x2="14" y2="8"/>
+                                </svg>
+                                새 노트북 만들기
+                            </button>
+                            <span class="landing-hero-caption">자료 수집부터 요약, 인사이트 생산까지 한 흐름으로 이어집니다.</span>
+                        </div>
+                    </div>
                 </div>
-                <button class="btn-primary btn-large" id="btnNewNotebookLanding">
-                    <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
-                        <line x1="8" y1="2" x2="8" y2="14"/>
-                        <line x1="2" y1="8" x2="14" y2="8"/>
-                    </svg>
-                    새 노트북
-                </button>
+                <aside class="landing-scout">
+                    <span class="landing-scout-label">Signal Stack</span>
+                    <p class="landing-scout-copy">자료 수집, 대화 탐색, 결과물 생성이 하나의 화면 안에서 끊기지 않게 이어집니다.</p>
+                    <div class="landing-scout-grid">
+                        <div class="landing-scout-card">
+                            <span class="landing-scout-kicker">Collect</span>
+                            <strong>PDF, URL, 텍스트를 한 노트북에 묶기</strong>
+                        </div>
+                        <div class="landing-scout-card">
+                            <span class="landing-scout-kicker">Converse</span>
+                            <strong>자료 기반 질문과 세션형 탐색</strong>
+                        </div>
+                        <div class="landing-scout-card">
+                            <span class="landing-scout-kicker">Transform</span>
+                            <strong>요약, 퀴즈, 인포그래픽까지 즉시 생성</strong>
+                        </div>
+                    </div>
+                </aside>
             </div>
 
             <!-- Public Notebooks Showcase -->
@@ -104,9 +128,19 @@
                 </div>
             </div>
 
-            <div class="notebook-grid" id="notebookGridLanding">
-                <!-- Notebook cards will be rendered here -->
-            </div>
+            <section class="landing-library">
+                <div class="landing-library-header">
+                    <div class="landing-library-copy">
+                        <span class="landing-library-eyebrow">Private Library</span>
+                        <h2>내 노트북</h2>
+                        <p>내가 만든 작업 공간을 이어서 열고, 자료를 다시 연결하고, 다음 산출물로 넘어갑니다.</p>
+                    </div>
+                    <div class="landing-library-meta" id="landingNotebookMeta">0개의 노트북</div>
+                </div>
+                <div class="notebook-grid" id="notebookGridLanding">
+                    <!-- Notebook cards will be rendered here -->
+                </div>
+            </section>
         </section>
 
         <!-- Workspace (Hidden by default) -->
@@ -120,6 +154,10 @@
                     목록으로 돌아가기
                 </button>
                 <div class="current-notebook-info" id="notebookNameContainer">
+                        <span class="workspace-kicker">
+                            <img src="/static/army-notebook-badge.svg" alt="" class="section-mark">
+                            ArmyNotebook Workspace
+                        </span>
                     <h2 id="currentNotebookName" class="notebook-name-display">노트북 이름</h2>
                     <div id="notebookNameEditor" class="notebook-name-editor hidden">
                         <input type="text" id="notebookNameInput" class="notebook-name-input" maxlength="50" />
@@ -154,7 +192,7 @@
                             <line x1="8" y1="2" x2="8" y2="14"/>
                             <line x1="2" y1="8" x2="14" y2="8"/>
                         </svg>
-                        새노트북
+                        새 노트북
                     </button>
                     <a href="https://github.com/smallnest/notex" target="_blank" class="btn-github" title="GitHub 저장소" style="margin-right: 8px;">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
@@ -425,7 +463,7 @@
                 <span class="footer-stats" id="footerStats">0 자료 · 0 노트</span>
             </div>
             <div class="footer-credit">
-                Powered by ArmyAicenter
+                Powered by ArmyNotebook
             </div>
         </footer>
     </div>
@@ -588,20 +626,28 @@
     <!-- Templates -->
     <template id="notebookCardTemplate">
         <div class="notebook-card" data-id="">
+            <div class="notebook-card-chrome" aria-hidden="true">
+                <div class="notebook-card-dots">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div>
+                <span class="notebook-card-kicker">PRIVATE NOTEBOOK</span>
+            </div>
             <div class="notebook-card-content">
                 <div class="notebook-card-icon">
-                    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5">
-                        <rect x="8" y="8" width="24" height="24" rx="2"/>
-                        <line x1="14" y1="16" x2="26" y2="16"/>
-                        <line x1="14" y1="22" x2="22" y2="22"/>
-                    </svg>
+                    <img src="/static/army-notebook-badge.svg" alt="" class="notebook-card-mark">
                 </div>
-                <h3 class="notebook-card-name"></h3>
-                <p class="notebook-card-desc"></p>
-                <div class="notebook-card-stats">
-                    <span class="stat-sources">0 자료</span>
-                    <span class="stat-notes">0 노트</span>
-                    <span class="stat-date"></span>
+                <div class="notebook-card-copy">
+                    <h3 class="notebook-card-name"></h3>
+                    <p class="notebook-card-desc"></p>
+                </div>
+                <div class="notebook-card-footer">
+                    <div class="notebook-card-stats">
+                        <span class="stat-sources">0 자료</span>
+                        <span class="stat-notes">0 노트</span>
+                        <span class="stat-date"></span>
+                    </div>
                     <button class="btn-share-card" title="공유">
                         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
                             <circle cx="10" cy="4" r="2"/>
@@ -613,7 +659,7 @@
                     </button>
                 </div>
             </div>
-                    <button class="btn-delete-card" title="삭제">
+            <button class="btn-delete-card" title="삭제">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                     <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5"/>
                 </svg>
@@ -645,34 +691,42 @@
 
     <template id="sourceTemplate">
         <div class="source-card" data-id="">
-            <div class="source-type-badge"></div>
-            <div class="source-icon"></div>
-            <h4 class="source-name"></h4>
-            <div class="source-details-row">
-                <p class="source-meta"></p>
-                <div class="source-chunks">
-                    <span class="chunk-count"></span>
-                    <span> 조각</span>
+            <div class="source-card-top">
+                <div class="source-type-badge"></div>
+                <button class="btn-remove-source" title="자료 제거">×</button>
+            </div>
+            <div class="source-card-body">
+                <div class="source-icon"></div>
+                <div class="source-copy">
+                    <h4 class="source-name"></h4>
+                    <div class="source-details-row">
+                        <p class="source-meta"></p>
+                        <div class="source-chunks">
+                            <span class="chunk-count"></span>
+                            <span> 조각</span>
+                        </div>
+                    </div>
                 </div>
             </div>
-            <button class="btn-remove-source" title="자료 제거">×</button>
         </div>
     </template>
 
     <template id="noteTemplate">
         <div class="note-item" data-id="">
-            <div class="note-type-badge"></div>
+            <div class="note-item-header">
+                <div class="note-type-badge"></div>
+                <button class="btn-delete-note" title="노트 삭제">
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M4.5 4.5L9.5 9.5M9.5 4.5L4.5 9.5"/>
+                    </svg>
+                </button>
+            </div>
             <h4 class="note-title"></h4>
             <div class="note-preview"></div>
             <div class="note-meta">
                 <span class="note-date"></span>
                 <span class="note-sources"></span>
             </div>
-            <button class="btn-delete-note" title="노트 삭제">
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <path d="M4.5 4.5L9.5 9.5M9.5 4.5L4.5 9.5"/>
-                </svg>
-            </button>
         </div>
     </template>
 
@@ -680,8 +734,13 @@
         <div class="chat-message" data-role="">
             <div class="message-avatar"></div>
             <div class="message-content">
-                <p class="message-text"></p>
-                <div class="message-sources"></div>
+                <div class="message-meta">
+                    <span class="message-role"></span>
+                </div>
+                <div class="message-bubble">
+                    <div class="message-text"></div>
+                    <div class="message-sources"></div>
+                </div>
             </div>
         </div>
     </template>
@@ -947,6 +1006,6 @@
         </div>
     </template>
 
-    <script src="/static/app.js?v=30"></script>
+    <script src="/static/app.js?v=32"></script>
 </body>
 </html>
