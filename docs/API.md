@@ -1,255 +1,134 @@
-# Notex API 文档
+# Notex API 문서
 
-## 概述
+## 개요
 
-Notex 提供三套 API 路由，分别对应不同的认证方式和适用场景。
+Notex는 인증 방식에 따라 3개의 API 경로를 제공합니다.
 
-| 认证方式 | 路由前缀 | 认证方式 | 适用场景 |
-|---------|---------|---------|---------|
-| 内部API | `/api` | JWT Token | 前端 Web 应用 |
-| 外部API | `/api/v1` | HashID | 外部 Skill 调用 |
-| 公开页面 | `/public` | 无认证 | 公开笔记本 |
+| 방식 | 접두사 | 인증 | 용도 |
+|---|---|---|---|
+| 내부 API | `/api` | JWT Token | 웹 프런트엔드 |
+| 외부 API | `/api/v1` | HashID | 외부 Skill 호출 |
+| 공개 페이지 | `/public` | 없음 | 공개 노트북 |
 
----
+## 외부 API (`/api/v1`) - HashID 인증
 
-## 外部API (`/api/v1`) - HashID 认证
+`hash_id`는 다음 두 가지 방식으로 전달할 수 있습니다.
 
-### 认证方式
-
-支持两种方式传递 `hash_id`：
-
-**方式1：查询参数**
 ```bash
 GET /api/v1/notebooks?hash_id=abc123
-```
-
-**方式2：请求头**
-```bash
 GET /api/v1/notebooks
 Headers: X-Hash-ID: abc123
 ```
 
-### HashID 规范
+### HashID 규칙
 
-- **长度**: 8-16位
-- **格式**: Base62 编码
-- **字符集**: `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`
-- **获取方式**: 用户登录后通过 `/api/auth/me` 获取 `hash_id`
+- 길이: 8~16자
+- 형식: Base62 인코딩
+- 문자 집합: `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`
+- 획득 방법: 로그인 후 `/api/auth/me`에서 `hash_id` 확인
 
-### API 端点
+### 주요 엔드포인트
 
-#### 笔记本 (Notebooks)
+#### 노트북
 
-| 方法 | 路径 | 描述 |
-|-----|------|-----|
-| GET | `/api/v1/notebooks` | 获取所有笔记本列表 |
-| GET | `/api/v1/notebooks/stats` | 获取笔记本统计信息（含资源数量） |
-| POST | `/api/v1/notebooks` | 创建新笔记本 |
-| GET | `/api/v1/notebooks/:id` | 获取指定笔记本详情 |
-| PUT | `/api/v1/notebooks/:id` | 更新笔记本 |
-| DELETE | `/api/v1/notebooks/:id` | 删除笔记本 |
-| GET | `/api/v1/notebooks/:id/overview` | 获取笔记本概览（摘要和问题） |
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/v1/notebooks` | 노트북 목록 조회 |
+| GET | `/api/v1/notebooks/stats` | 통계 포함 노트북 목록 조회 |
+| POST | `/api/v1/notebooks` | 노트북 생성 |
+| GET | `/api/v1/notebooks/:id` | 노트북 상세 조회 |
+| PUT | `/api/v1/notebooks/:id` | 노트북 수정 |
+| DELETE | `/api/v1/notebooks/:id` | 노트북 삭제 |
+| GET | `/api/v1/notebooks/:id/overview` | 요약과 질문이 포함된 개요 조회 |
 
-#### 来源 (Sources)
+#### 자료
 
-| 方法 | 路径 | 描述 |
-|-----|------|-----|
-| GET | `/api/v1/notebooks/:id/sources` | 获取笔记本的所有来源 |
-| GET | `/api/v1/notebooks/:id/sources/:sourceId` | 获取指定来源详情 |
-| POST | `/api/v1/notebooks/:id/sources` | 添加新来源 |
-| DELETE | `/api/v1/notebooks/:id/sources/:sourceId` | 删除指定来源 |
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/v1/notebooks/:id/sources` | 노트북의 모든 자료 조회 |
+| GET | `/api/v1/notebooks/:id/sources/:sourceId` | 특정 자료 조회 |
+| POST | `/api/v1/notebooks/:id/sources` | 자료 추가 |
+| DELETE | `/api/v1/notebooks/:id/sources/:sourceId` | 특정 자료 삭제 |
 
-#### 笔记 (Notes)
+#### 노트
 
-| 方法 | 路径 | 描述 |
-|-----|------|-----|
-| GET | `/api/v1/notebooks/:id/notes` | 获取笔记本的所有笔记 |
-| POST | `/api/v1/notebooks/:id/notes` | 创建新笔记 |
-| DELETE | `/api/v1/notebooks/:id/notes/:noteId` | 删除指定笔记 |
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/v1/notebooks/:id/notes` | 노트 목록 조회 |
+| POST | `/api/v1/notebooks/:id/notes` | 노트 생성 |
+| DELETE | `/api/v1/notebooks/:id/notes/:noteId` | 특정 노트 삭제 |
 
-#### 转换 (Transformations)
+#### 변환
 
-| 方法 | 路径 | 描述 |
-|-----|------|-----|
-| POST | `/api/v1/notebooks/:id/transform` | 执行文档转换（摘要、FAQ、PPT等） |
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/v1/notebooks/:id/transform` | 문서 변환 실행(요약, FAQ 등) |
 
-#### 对话 (Chat)
+#### 대화
 
-| 方法 | 路径 | 描述 |
-|-----|------|-----|
-| POST | `/api/v1/notebooks/:id/chat` | 快速对话（自动创建会话） |
-| GET | `/api/v1/notebooks/:id/chat/sessions` | 获取所有对话会话 |
-| POST | `/api/v1/notebooks/:id/chat/sessions` | 创建新的对话会话 |
-| GET | `/api/v1/notebooks/:id/chat/sessions/:sessionId` | 获取指定会话详情 |
-| DELETE | `/api/v1/notebooks/:id/chat/sessions/:sessionId` | 删除指定会话 |
-| POST | `/api/v1/notebooks/:id/chat/sessions/:sessionId/messages` | 发送消息 |
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/v1/notebooks/:id/chat` | 빠른 대화(세션 자동 생성) |
+| GET | `/api/v1/notebooks/:id/chat/sessions` | 대화 세션 목록 조회 |
+| POST | `/api/v1/notebooks/:id/chat/sessions` | 새 대화 세션 생성 |
+| GET | `/api/v1/notebooks/:id/chat/sessions/:sessionId` | 특정 세션 조회 |
+| DELETE | `/api/v1/notebooks/:id/chat/sessions/:sessionId` | 세션 삭제 |
+| POST | `/api/v1/notebooks/:id/chat/sessions/:sessionId/messages` | 메시지 전송 |
 
-#### 文件上传
+#### 파일 업로드
 
-| 方法 | 路径 | 描述 |
-|-----|------|-----|
-| POST | `/api/v1/upload` | 上传文件 |
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/v1/upload` | 파일 업로드 |
 
----
-
-## 调用示例
-
-### 1. 获取用户 HashID
+## 사용 예시
 
 ```bash
-# 首先通过 OAuth 登录获取 JWT Token
-curl "http://localhost:8080/auth/login/github"
+# JWT 로그인 후 hash_id 조회
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"id":"admin","password":"dlsrhdwlsmd"}'
+curl -H "Authorization: Bearer <JWT_TOKEN>" http://localhost:8080/api/auth/me
 
-# 使用 Token 获取用户信息（包含 hash_id）
-curl -H "Authorization: Bearer <JWT_TOKEN>" \
-  http://localhost:8080/api/auth/me
-
-# 响应示例
-{
-  "id": "uuid-string",
-  "hash_id": "abc123XYZ",  // 保存此值用于外部API调用
-  "email": "user@example.com",
-  "name": "User Name",
-  "avatar_url": "...",
-  "provider": "github",
-  "created_at": "2024-01-01T00:00:00Z",
-  "updated_at": "2024-01-01T00:00:00Z"
-}
-```
-
-### 2. 获取笔记本列表
-
-```bash
-# 使用查询参数
+# 노트북 목록 조회
 curl "http://localhost:8080/api/v1/notebooks?hash_id=abc123XYZ"
 
-# 或使用请求头
-curl -H "X-Hash-ID: abc123XYZ" \
+# 노트북 생성
+curl -X POST -H "X-Hash-ID: abc123XYZ" -H "Content-Type: application/json" \
+  -d '{"name":"내 노트북","description":"테스트용 노트북"}' \
   http://localhost:8080/api/v1/notebooks
 ```
 
-### 3. 创建笔记本
-
-```bash
-curl -X POST \
-  -H "X-Hash-ID: abc123XYZ" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "我的笔记本",
-    "description": "用于测试的笔记本"
-  }' \
-  http://localhost:8080/api/v1/notebooks
-```
-
-### 4. 添加来源（文件）
-
-```bash
-curl -X POST \
-  -H "X-Hash-ID: abc123XYZ" \
-  -F "file=@document.pdf" \
-  -F "notebook_id=NOTEBOOK_ID" \
-  http://localhost:8080/api/v1/notebooks/NOTEBOOK_ID/sources
-```
-
-### 5. 创建笔记
-
-```bash
-curl -X POST \
-  -H "X-Hash-ID: abc123XYZ" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "type": "summary",
-    "prompt": "生成摘要",
-    "source_ids": ["SOURCE_ID_1", "SOURCE_ID_2"]
-  }' \
-  http://localhost:8080/api/v1/notebooks/NOTEBOOK_ID/transform
-```
-
-### 6. 对话
-
-```bash
-curl -X POST \
-  -H "X-Hash-ID: abc123XYZ" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "message": "这个文档讲了什么？",
-    "session_id": ""
-  }' \
-  http://localhost:8080/api/v1/notebooks/NOTEBOOK_ID/chat
-```
-
----
-
-## 错误响应
-
-所有 API 端点在出错时会返回以下格式的错误响应：
+## 오류 응답
 
 ```json
-{
-  "error": "错误描述信息"
-}
+{ "error": "오류 설명" }
 ```
 
-### 常见错误码
+### 일반 오류
 
-| HTTP 状态码 | 描述 |
-|-----------|------|
-| 400 | Bad Request - 请求参数错误 |
-| 401 | Unauthorized - 未提供 hash_id 或 hash_id 无效 |
-| 404 | Not Found - 资源不存在 |
-| 500 | Internal Server Error - 服务器内部错误 |
+| 상태 코드 | 설명 |
+|---|---|
+| 400 | 요청 파라미터 오류 |
+| 401 | `hash_id`가 없거나 유효하지 않음 |
+| 404 | 리소스를 찾을 수 없음 |
+| 500 | 서버 내부 오류 |
 
-### 认证错误示例
+## HashID 생성 방식
 
-```json
-{
-  "error": "hash_id parameter or X-Hash-ID header required"
-}
+HashID는 Base62 인코딩을 사용합니다.
 
-{
-  "error": "Invalid hash_id"
-}
+1. 밀리초 단위 타임스탬프
+2. 24비트 난수
 
-{
-  "error": "Invalid hash_id format"
-}
-```
+특징:
+- 예측하기 어려움
+- 전역적으로 고유함
+- URL 친화적
 
----
+## 보안 안내
 
-## HashID 生成算法
-
-HashID 使用 Base62 编码生成，由以下组合构成：
-
-1. **时间戳**（毫秒级，40位）- 保证唯一性和排序
-2. **随机数**（24位）- 增加不可预测性
-
-算法流程：
-```go
-timestamp := time.Now().UnixMilli()
-randomPart := rand.Uint32() & 0xFFFFFF
-hashIDValue := (timestamp << 24) | randomPart
-hashID := GenerateBase62ID(hashIDValue)
-```
-
-特性：
-- 不可预测：即使知道时间也无法猜测
-- 全局唯一：UNIQUE 约束 + 碰撞检测
-- URL 友好：只包含字母数字字符
-
----
-
-## 安全说明
-
-1. **HashID 不是密码**：它是一个公开的访问令牌，用于 API 调用
-2. **不要泄露 HashID**：虽然它不是敏感凭证，但应该妥善保管
-3. **定期更换**：如果 HashID 泄露，可以通过重新注册用户获取新的 HashID
-4. **日志审计**：所有 API 调用都会记录到审计日志中
-
----
-
-## 版本历史
-
-| 版本 | 日期 | 说明 |
-|-----|------|-----|
-| v1.0 | 2024-03-04 | 初始版本，支持 HashID 认证的外部 API |
+1. HashID는 비밀번호가 아니라 공개 API 접근용 토큰입니다.
+2. 외부에 노출하지 마세요.
+3. 유출 시 사용자 재등록으로 새 HashID를 발급받을 수 있습니다.
+4. 모든 API 호출은 감사 로그에 기록됩니다.

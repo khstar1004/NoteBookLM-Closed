@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
 
@@ -65,6 +66,15 @@ func (s *Store) initSchema() error {
 		provider TEXT,
 		created_at INTEGER NOT NULL,
 		updated_at INTEGER NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS local_auth (
+		user_id TEXT PRIMARY KEY,
+		username TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	);
 
 	CREATE TABLE IF NOT EXISTS notebooks (
@@ -223,9 +233,20 @@ func (s *Store) initSchema() error {
 
 // migrateSourceStatusColumns adds status tracking columns to sources table
 func (s *Store) migrateSourceStatusColumns() error {
+	// Fresh databases create the sources table later in initSchema, so skip the
+	// migration when the table does not exist yet.
+	var tableCount int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sources'`).Scan(&tableCount)
+	if err != nil {
+		return fmt.Errorf("failed to check sources table: %w", err)
+	}
+	if tableCount == 0 {
+		return nil
+	}
+
 	// Check if status column exists
 	var count int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sources') WHERE name = 'status'`).Scan(&count)
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sources') WHERE name = 'status'`).Scan(&count)
 	if err != nil {
 		return fmt.Errorf("failed to check status column: %w", err)
 	}
@@ -235,7 +256,7 @@ func (s *Store) migrateSourceStatusColumns() error {
 	}
 
 	log.Printf("🔄 Adding status tracking columns to sources table...")
-	
+
 	// Add status column
 	_, err = s.db.Exec(`ALTER TABLE sources ADD COLUMN status TEXT DEFAULT 'completed'`)
 	if err != nil {
@@ -654,6 +675,122 @@ func (s *Store) GetUserByHashID(ctx context.Context, hashID string) (*User, erro
 	return &user, nil
 }
 
+// EnsureLocalUser creates or updates a local-auth user and stores a bcrypt password hash.
+func (s *Store) EnsureLocalUser(ctx context.Context, username, password, displayName string) (*User, error) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, fmt.Errorf("username required")
+	}
+	if password == "" {
+		return nil, fmt.Errorf("password required")
+	}
+	if displayName == "" {
+		displayName = username
+	}
+
+	user := &User{
+		Email:     username,
+		Name:      displayName,
+		AvatarURL: "",
+		Provider:  "local",
+	}
+	if err := s.CreateUser(ctx, user); err != nil {
+		return nil, err
+	}
+
+	dbUser, err := s.GetUserByEmail(ctx, username)
+	if err != nil {
+		return nil, err
+	}
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	now := time.Now().Unix()
+	createdAt := now
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	if err := tx.QueryRowContext(ctx, `
+		SELECT created_at FROM local_auth WHERE user_id = ?
+	`, dbUser.ID).Scan(&createdAt); err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM local_auth WHERE username = ? OR user_id = ?
+	`, username, dbUser.ID); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO local_auth (user_id, username, password_hash, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+	`, dbUser.ID, username, string(passwordHash), createdAt, now); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return dbUser, nil
+}
+
+// AuthenticateLocalUser verifies local username/password credentials.
+func (s *Store) AuthenticateLocalUser(ctx context.Context, username, password string) (*User, error) {
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" {
+		return nil, fmt.Errorf("invalid credentials")
+	}
+
+	var user User
+	var hashID sql.NullString
+	var createdAt, updatedAt int64
+	var passwordHash string
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT u.id, u.hash_id, u.email, u.name, u.avatar_url, u.provider, u.created_at, u.updated_at, a.password_hash
+		FROM local_auth a
+		INNER JOIN users u ON u.id = a.user_id
+		WHERE a.username = ?
+	`, username).Scan(
+		&user.ID,
+		&hashID,
+		&user.Email,
+		&user.Name,
+		&user.AvatarURL,
+		&user.Provider,
+		&createdAt,
+		&updatedAt,
+		&passwordHash,
+	)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("invalid credentials")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(password)); err != nil {
+		return nil, fmt.Errorf("invalid credentials")
+	}
+
+	if hashID.Valid && hashID.String != "" {
+		user.HashID = hashID.String
+	}
+	user.CreatedAt = time.Unix(createdAt, 0)
+	user.UpdatedAt = time.Unix(updatedAt, 0)
+
+	return &user, nil
+}
+
 // Notebook operations
 
 // CreateNotebook creates a new notebook
@@ -723,6 +860,55 @@ func (s *Store) ListNotebooks(ctx context.Context, userID string) ([]Notebook, e
 		WHERE user_id = ?
 		ORDER BY updated_at DESC
 	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	notebooks := make([]Notebook, 0)
+	for rows.Next() {
+		var nb Notebook
+		var metadataJSON string
+		var createdAt, updatedAt int64
+		var uid sql.NullString
+		var isPublic sql.NullInt64
+		var publicToken sql.NullString
+
+		if err := rows.Scan(&nb.ID, &uid, &nb.Name, &nb.Description, &isPublic, &publicToken, &createdAt, &updatedAt, &metadataJSON); err != nil {
+			return nil, err
+		}
+
+		if uid.Valid {
+			nb.UserID = uid.String
+		}
+
+		nb.IsPublic = isPublic.Valid && isPublic.Int64 > 0
+		if publicToken.Valid {
+			nb.PublicToken = publicToken.String
+		}
+
+		nb.CreatedAt = time.Unix(createdAt, 0)
+		nb.UpdatedAt = time.Unix(updatedAt, 0)
+
+		if metadataJSON != "" {
+			json.Unmarshal([]byte(metadataJSON), &nb.Metadata)
+		} else {
+			nb.Metadata = make(map[string]interface{})
+		}
+
+		notebooks = append(notebooks, nb)
+	}
+
+	return notebooks, nil
+}
+
+// ListAllNotebooks retrieves all notebooks regardless of owner.
+func (s *Store) ListAllNotebooks(ctx context.Context) ([]Notebook, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, user_id, name, description, is_public, public_token, created_at, updated_at, metadata
+		FROM notebooks
+		ORDER BY updated_at DESC
+	`)
 	if err != nil {
 		return nil, err
 	}
@@ -873,6 +1059,60 @@ func (s *Store) ListNotebooksWithStats(ctx context.Context, userID string) ([]No
 	`
 
 	rows, err := s.db.QueryContext(ctx, query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	notebooks := make([]NotebookWithStats, 0)
+	for rows.Next() {
+		var nb NotebookWithStats
+		var metadataJSON string
+		var createdAt, updatedAt int64
+		var uid sql.NullString
+		var isPublic sql.NullInt64
+		var publicToken sql.NullString
+
+		if err := rows.Scan(&nb.ID, &uid, &nb.Name, &nb.Description, &isPublic, &publicToken, &createdAt, &updatedAt, &metadataJSON, &nb.SourceCount, &nb.NoteCount); err != nil {
+			return nil, err
+		}
+
+		if uid.Valid {
+			nb.UserID = uid.String
+		}
+
+		nb.IsPublic = isPublic.Valid && isPublic.Int64 > 0
+		if publicToken.Valid {
+			nb.PublicToken = publicToken.String
+		}
+
+		nb.CreatedAt = time.Unix(createdAt, 0)
+		nb.UpdatedAt = time.Unix(updatedAt, 0)
+
+		if metadataJSON != "" {
+			json.Unmarshal([]byte(metadataJSON), &nb.Metadata)
+		} else {
+			nb.Metadata = make(map[string]interface{})
+		}
+
+		notebooks = append(notebooks, nb)
+	}
+
+	return notebooks, nil
+}
+
+// ListAllNotebooksWithStats retrieves all notebooks with their source and note counts.
+func (s *Store) ListAllNotebooksWithStats(ctx context.Context) ([]NotebookWithStats, error) {
+	query := `
+		SELECT
+			n.id, n.user_id, n.name, n.description, n.is_public, n.public_token, n.created_at, n.updated_at, n.metadata,
+			COALESCE((SELECT COUNT(*) FROM sources WHERE notebook_id = n.id), 0) as source_count,
+			COALESCE((SELECT COUNT(*) FROM notes WHERE notebook_id = n.id), 0) as note_count
+		FROM notebooks n
+		ORDER BY n.updated_at DESC
+	`
+
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

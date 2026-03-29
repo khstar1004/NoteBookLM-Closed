@@ -11,7 +11,7 @@ type User struct {
 	Email     string    `json:"email"`
 	Name      string    `json:"name"`
 	AvatarURL string    `json:"avatar_url"`
-	Provider  string    `json:"provider"` // google, github
+	Provider  string    `json:"provider"` // local, test, google, github
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -27,8 +27,8 @@ type Source struct {
 	FileName   string                 `json:"file_name,omitempty"`
 	FileSize   int64                  `json:"file_size,omitempty"`
 	ChunkCount int                    `json:"chunk_count"`
-	Status     string                 `json:"status"`     // "pending", "processing", "completed", "error"
-	Progress   int                    `json:"progress"`   // 0-100
+	Status     string                 `json:"status"`   // "pending", "processing", "completed", "error"
+	Progress   int                    `json:"progress"` // 0-100
 	ErrorMsg   string                 `json:"error_msg,omitempty"`
 	CreatedAt  time.Time              `json:"created_at"`
 	UpdatedAt  time.Time              `json:"updated_at"`

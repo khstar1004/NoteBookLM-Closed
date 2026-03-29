@@ -255,7 +255,7 @@ func (vs *VectorStore) SimilaritySearch(ctx context.Context, notebookID, query s
 		}
 
 		// 4. Check for common question keywords in Chinese
-		questionKeywords := []string{"介绍", "什么", "啥", "内容", "文档", "说"}
+		questionKeywords := []string{"소개", "무엇", "무슨", "내용", "문서", "말"}
 		for _, keyword := range questionKeywords {
 			if strings.Contains(queryLower, keyword) {
 				// If query asks about the document, boost all documents

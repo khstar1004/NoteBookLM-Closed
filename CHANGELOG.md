@@ -15,7 +15,7 @@ All notable changes to this project will be documented in this file.
   - Ingest transcribed content into knowledge base
 - **Chat History** (#27): Chat session history and session management
   - View and resume previous chat conversations
-  - Session list accessible via "会话历史" tab
+  - Session list accessible via the "대화 기록" tab
 - **Social Authentication** (#17): Integrated GitHub and Google OAuth for multi-user support
   - User authentication and authorization
   - User-specific data isolation (private notebooks and notes)
@@ -47,7 +47,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - **Tab Order Adjustment**: Reorganized center panel tabs for better workflow
-  - Order: 对话 → 会话历史 → 笔记列表 → 笔记
+  - Order: 대화 → 대화 기록 → 노트 목록 → 노트
 - **Gemini Image Generation**: Rewrote using REST API with improvements
   - Retry mechanism with exponential backoff (up to 10 attempts)
   - Serial execution lock for image generation
@@ -91,8 +91,8 @@ All notable changes to this project will be documented in this file.
 
 ### Documentation
 - **Multilingual Docs** (#21): Enhanced documentation in multiple languages
-  - Chinese (简体中文)
-  - Traditional Chinese (繁體中文)
+  - Korean (Simplified Chinese doc)
+  - Korean (Traditional Chinese doc)
   - English
 
 ### Configuration

@@ -1,6 +1,6 @@
 # Notex
 
-English | [中文](./README_CN.md) | [繁體中文](./README_zh-tw.md)
+English | [한국어(간체)](./README_CN.md) | [한국어(번체)](./README_zh-tw.md)
 
 <div align="center">
 

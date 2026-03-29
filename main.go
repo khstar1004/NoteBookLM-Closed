@@ -42,11 +42,14 @@ func main() {
 
 	golog.SetTimeFormat("2006/01/02 15:04:05.000")
 	logFiles := "./logs/notex.log.%Y%m%d"
-	w, err := rotatelogs.New(
-		logFiles,
-		rotatelogs.WithLinkName("./logs/notex.log"),
-		rotatelogs.WithMaxAge(7*24*time.Hour),
-		rotatelogs.WithRotationTime(24*time.Hour))
+	options := []rotatelogs.Option{
+		rotatelogs.WithMaxAge(7 * 24 * time.Hour),
+		rotatelogs.WithRotationTime(24 * time.Hour),
+	}
+	if runtime.GOOS != "windows" {
+		options = append(options, rotatelogs.WithLinkName("./logs/notex.log"))
+	}
+	w, err := rotatelogs.New(logFiles, options...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to create log file: %v\n", err)
 		os.Exit(1)
@@ -96,7 +99,11 @@ func runServerMode(cfg backend.Config) {
 
 	fmt.Printf("\n✅ Notex v%s\n", Version)
 	fmt.Printf("📡 Server: http://%s:%s\n", cfg.ServerHost, cfg.ServerPort)
-	fmt.Printf("🤖 LLM: %s\n", cfg.OpenAIModel)
+	llmLabel := cfg.OpenAIModel
+	if cfg.IsOllama() {
+		llmLabel = fmt.Sprintf("%s (Ollama)", cfg.OllamaModel)
+	}
+	fmt.Printf("🤖 LLM: %s\n", llmLabel)
 	fmt.Printf("📦 Vector Store: %s\n\n", cfg.VectorStoreType)
 
 	if err := server.Start(); err != nil {

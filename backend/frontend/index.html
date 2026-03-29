@@ -1,9 +1,9 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
+﻿<!DOCTYPE html>
+<html lang="ko">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NOTEX - 个人知识库</title>
+    <title>NOTEX - 개인 지식 저장소</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MCA0MCI+CiAgPHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiByeD0iOCIgZmlsbD0iIzA3YzE2MCIvPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMiI+CiAgICA8cmVjdCB4PSI4IiB5PSI4IiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSIyIi8+CiAgICA8bGluZSB4MT0iMTIiIHkxPSIxNCIgeDI9IjI4IiB5Mj0iMTQiLz4KICAgIDxsaW5lIHgxPSIxMiIgeTE9IjIwIiB4Mj0iMjQiIHkyPSIyMCIvPgogICAgPGxpbmUgeDE9IjEyIiB5MT0iMjYiIHgyPSIyMCIgeTI9IjI2Ii8+CiAgPC9nPgo8L3N2Zz4=">
     <link rel="preconnect" href="https://fonts.googleapis.cn">
     <link rel="preconnect" href="https://fonts.gstatic.cn" crossorigin>
@@ -55,21 +55,21 @@
                 </div>
                 <div class="logo-type">
                     <span class="logo-name">NOTEX</span>
-                    <span class="logo-tagline">知识存档</span>
+                    <span class="logo-tagline">지식 저장소</span>
                 </div>
             </div>
             <div class="header-actions">
-                <a href="https://github.com/smallnest/notex" target="_blank" class="btn-github" title="GitHub 仓库">
+                <a href="https://github.com/smallnest/notex" target="_blank" class="btn-github" title="GitHub 저장소">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.042-1.416-4.042-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.44-1.304.806-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
                     </svg>
                 </a>
                 <div id="authContainer" class="auth-container">
-                    <button id="btnLogin" class="btn-primary btn-sm">登录</button>
+                    <button id="btnLogin" class="btn-primary btn-sm">로그인</button>
                     <div id="userProfile" class="user-profile hidden">
                         <img id="userAvatar" src="" alt="Avatar" class="user-avatar">
                         <span id="userName" class="user-name"></span>
-                        <button id="btnLogout" class="btn-text btn-sm">退出</button>
+                        <button id="btnLogout" class="btn-text btn-sm">로그아웃</button>
                     </div>
                 </div>
             </div>
@@ -79,23 +79,23 @@
         <section class="landing-page hidden" id="landingPage">
             <div class="landing-header">
                 <div class="landing-brand">
-                    <h1>我的笔记本</h1>
-                    <p>管理和探索你的知识存档</p>
+                    <h1>내 노트북</h1>
+                    <p>지식 저장소를 관리하고 탐색하세요</p>
                 </div>
                 <button class="btn-primary btn-large" id="btnNewNotebookLanding">
                     <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="8" y1="2" x2="8" y2="14"/>
                         <line x1="2" y1="8" x2="14" y2="8"/>
                     </svg>
-                    新建笔记本
+                    새 노트북
                 </button>
             </div>
 
             <!-- Public Notebooks Showcase -->
             <div class="public-showcase" id="publicShowcase">
                 <div class="public-showcase-header">
-                    <h2 class="public-showcase-title">精选公开笔记本</h2>
-                    <p class="public-showcase-subtitle">探索社区分享的知识</p>
+                    <h2 class="public-showcase-title">추천 공개 노트북</h2>
+                    <p class="public-showcase-subtitle">커뮤니티가 공유한 지식을 탐색하세요</p>
                 </div>
                 <div class="public-showcase-scroll">
                     <div class="public-showcase-grid" id="publicShowcaseGrid">
@@ -117,19 +117,19 @@
                         <line x1="15" y1="9" x2="3" y2="9"/>
                         <polyline points="9,15 3,9 9,3"/>
                     </svg>
-                    返回列表
+                    목록으로 돌아가기
                 </button>
                 <div class="current-notebook-info" id="notebookNameContainer">
-                    <h2 id="currentNotebookName" class="notebook-name-display">笔记本名称</h2>
+                    <h2 id="currentNotebookName" class="notebook-name-display">노트북 이름</h2>
                     <div id="notebookNameEditor" class="notebook-name-editor hidden">
                         <input type="text" id="notebookNameInput" class="notebook-name-input" maxlength="50" />
                         <div class="notebook-name-actions">
-                            <button id="btnSaveNotebookName" class="btn-icon btn-save" title="保存">
+                            <button id="btnSaveNotebookName" class="btn-icon btn-save" title="저장">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <polyline points="13,4 6,11 3,8"/>
                                 </svg>
                             </button>
-                            <button id="btnCancelNotebookName" class="btn-icon btn-cancel" title="取消">
+                            <button id="btnCancelNotebookName" class="btn-icon btn-cancel" title="취소">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <line x1="4" y1="4" x2="12" y2="12"/>
                                     <line x1="12" y1="4" x2="4" y2="12"/>
@@ -139,7 +139,7 @@
                     </div>
                 </div>
                 <div class="workspace-actions">
-                    <button class="btn-share" id="btnShareNotebook" title="分享笔记本">
+                    <button class="btn-share" id="btnShareNotebook" title="노트북 공유">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="11" cy="4" r="2"/>
                             <circle cx="5" cy="11" r="2"/>
@@ -147,26 +147,26 @@
                             <line x1="6.5" y1="10" x2="9.5" y2="5"/>
                             <line x1="6.5" y1="12" x2="9.5" y2="12"/>
                         </svg>
-                        <span id="shareButtonText">分享</span>
+                        <span id="shareButtonText">공유</span>
                     </button>
                     <button class="btn-new-notebook" id="btnNewNotebook">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="8" y1="2" x2="8" y2="14"/>
                             <line x1="2" y1="8" x2="14" y2="8"/>
                         </svg>
-                        新建笔记本
+                        새노트북
                     </button>
-                    <a href="https://github.com/smallnest/notex" target="_blank" class="btn-github" title="GitHub 仓库" style="margin-right: 8px;">
+                    <a href="https://github.com/smallnest/notex" target="_blank" class="btn-github" title="GitHub 저장소" style="margin-right: 8px;">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.042-1.416-4.042-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.44-1.304.806-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
                         </svg>
                     </a>
                     <div id="workspaceAuthContainer" class="auth-container">
-                        <button id="btnLoginWorkspace" class="btn-primary btn-sm hidden">登录</button>
+                        <button id="btnLoginWorkspace" class="btn-primary btn-sm hidden">로그인</button>
                         <div id="userProfileWorkspace" class="user-profile hidden">
                             <img id="userAvatarWorkspace" src="" alt="Avatar" class="user-avatar">
                             <span id="userNameWorkspace" class="user-name"></span>
-                            <button id="btnLogoutWorkspace" class="btn-text btn-sm">退出</button>
+                            <button id="btnLogoutWorkspace" class="btn-text btn-sm">로그아웃</button>
                         </div>
                     </div>
                 </div>
@@ -176,15 +176,15 @@
                 <!-- Left Panel: Sources -->
                 <aside class="panel panel-left">
                     <div class="panel-header">
-                        <h2 class="panel-title">来源</h2>
+                        <h2 class="panel-title">자료</h2>
                         <div class="panel-actions">
-                            <button class="btn-icon" id="btnAddSource" title="添加来源">
+                            <button class="btn-icon" id="btnAddSource" title="자료 추가">
                                 <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2">
                                     <line x1="9" y1="2" x2="9" y2="16"/>
                                     <line x1="2" y1="9" x2="16" y2="9"/>
                                 </svg>
                             </button>
-                            <button class="btn-toggle-side" id="btnToggleLeft" title="切换侧边栏">
+                            <button class="btn-toggle-side" id="btnToggleLeft" title="사이드바 전환">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M10 3L5 8L10 13" />
                                 </svg>
@@ -202,25 +202,25 @@
                 <section class="panel panel-center">
                     <div class="panel-header">
                         <div class="panel-tabs" id="centerPanelTabs">
-                            <button class="tab-btn active" data-tab="chat">对话</button>
+                            <button class="tab-btn active" data-tab="chat">대화</button>
                             <button class="tab-btn" data-tab="sessions" id="tabBtnSessions">
-                                会话历史
+                                대화 기록
                             </button>
                             <button class="tab-btn" data-tab="notes_list" id="tabBtnNotesList">
-                                笔记列表
+                                노트 목록
                             </button>
                             <button class="tab-btn" data-tab="note" id="tabBtnNote">
-                                笔记
+                                노트
                                 <span class="tab-close" id="btnCloseNote">×</span>
                             </button>
                         </div>
                         <div class="panel-header-actions">
-                            <button class="btn-icon" id="btnSaveChatSession" title="保存会话">
+                            <button class="btn-icon" id="btnSaveChatSession" title="대화 저장">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M8 2L3 7l5 5 5-5"/>
                                 </svg>
                             </button>
-                            <button class="btn-icon" id="btnNewChatSession" title="新建对话">
+                            <button class="btn-icon" id="btnNewChatSession" title="새 대화">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <line x1="8" y1="2" x2="8" y2="14"/>
                                     <line x1="2" y1="8" x2="14" y2="8"/>
@@ -236,14 +236,14 @@
                         <div class="chat-sessions-panel hidden" id="chatSessionsPanel">
                             <div class="sessions-header">
                                 <div class="sessions-header-left">
-                                    <h3>对话历史</h3>
-                                    <p class="sessions-subtitle">选择一个对话继续交流</p>
+                                    <h3>대화 기록</h3>
+                                    <p class="sessions-subtitle">대화를 선택해 이어서 이어가세요</p>
                                 </div>
-                                <button class="btn-clear-sessions" id="btnClearSessions" title="清空历史">
+                                <button class="btn-clear-sessions" id="btnClearSessions" title="기록 비우기">
                                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                         <path d="M3 6h10M8 6v7M5 6l-2 6M11 6l2 6"/>
                                     </svg>
-                                    清空
+                                    비우기
                                 </button>
                             </div>
                             <div class="sessions-list" id="chatSessionList">
@@ -253,7 +253,7 @@
                         <!-- Prompt Scenarios Panel -->
                         <div class="prompt-scenarios-panel collapsed">
                             <div class="prompt-scenarios-header">
-                                <span class="prompt-scenarios-title">快捷场景</span>
+                                <span class="prompt-scenarios-title">빠른 시나리오</span>
                                 <svg class="chevron-icon rotated" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <polyline points="6 9 12 15 18 9"></polyline>
                                 </svg>
@@ -268,7 +268,7 @@
                                     type="text"
                                     class="chat-input"
                                     id="chatInput"
-                                    placeholder="输入问题..."
+                                    placeholder="질문을 입력하세요..."
                                     autocomplete="off"
                                 >
                                 <button type="submit" class="btn-send" id="btnSend">
@@ -289,7 +289,7 @@
                     <!-- Transform Section -->
                     <div class="workspace-section section-transform">
                         <div class="panel-header studio-header">
-                            <button class="btn-toggle-side" id="btnToggleRight" title="切换侧边栏">
+                            <button class="btn-toggle-side" id="btnToggleRight" title="사이드바 전환">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M6 3L11 8L6 13" />
                                 </svg>
@@ -302,94 +302,94 @@
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                                     </div>
-                                    <span class="transform-name">摘要</span>
+                                    <span class="transform-name">요약</span>
                                 </button>
                                 <button class="transform-card" data-type="faq">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
                                     </div>
-                                    <span class="transform-name">常见问题</span>
+                                    <span class="transform-name">자주 묻는 질문</span>
                                 </button>
                                 <button class="transform-card" data-type="study_guide">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
                                     </div>
-                                    <span class="transform-name">学习指南</span>
+                                    <span class="transform-name">학습 가이드</span>
                                 </button>
                                 <button class="transform-card" data-type="outline">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
                                     </div>
-                                    <span class="transform-name">大纲</span>
+                                    <span class="transform-name">개요</span>
                                 </button>
                                 <button class="transform-card" data-type="podcast">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
                                     </div>
-                                    <span class="transform-name">播客</span>
+                                    <span class="transform-name">팟캐스트</span>
                                 </button>
                                 <button class="transform-card" data-type="timeline">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                                     </div>
-                                    <span class="transform-name">时间线</span>
+                                    <span class="transform-name">타임라인</span>
                                 </button>
                                 <button class="transform-card" data-type="glossary">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
                                     </div>
-                                    <span class="transform-name">术语表</span>
+                                    <span class="transform-name">용어집</span>
                                 </button>
                                 <button class="transform-card" data-type="quiz">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                                     </div>
-                                    <span class="transform-name">测验</span>
+                                    <span class="transform-name">퀴즈</span>
                                 </button>
                                 <button class="transform-card" data-type="mindmap">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
                                     </div>
-                                    <span class="transform-name">思维导图</span>
+                                    <span class="transform-name">마인드맵</span>
                                 </button>
                                 <button class="transform-card" data-type="infograph">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M21 12H3"/><path d="M12 3v18"/><path d="M16 8l-8 8"/><path d="M8 8l8 8"/></svg>
                                     </div>
                                     <div class="transform-name-row">
-                                        <span class="transform-name">信息图</span>
-                                        <span class="style-picker-btn" title="选择风格"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg></span>
+                                        <span class="transform-name">인포그래픽</span>
+                                        <span class="style-picker-btn" title="스타일 선택"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg></span>
                                     </div>
                                 </button>
                                 <button class="transform-card" data-type="ppt">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
                                     </div>
-                                    <span class="transform-name">幻灯片</span>
+                                    <span class="transform-name">슬라이드</span>
                                 </button>
                                 <button class="transform-card" data-type="insight">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line><path d="M12 2L12 12"></path><path d="M12 12L16 16"></path></svg>
                                     </div>
-                                    <span class="transform-name">洞察</span>
+                                    <span class="transform-name">인사이트</span>
                                 </button>
                                 <button class="transform-card" data-type="data_table">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
                                     </div>
-                                    <span class="transform-name">数据表格</span>
+                                    <span class="transform-name">데이터 표</span>
                                 </button>
                                 <button class="transform-card" data-type="data_chart">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                                     </div>
-                                    <span class="transform-name">数据图表</span>
+                                    <span class="transform-name">데이터 차트</span>
                                 </button>
                             </div>
                             <!-- Infograph Style Picker Dropdown -->
                             <div id="infographStyleDropdown" class="style-dropdown" style="display: none;">
                                 <div class="style-dropdown-header">
-                                    <span>选择信息图风格</span>
+                                    <span>인포그래픽 스타일 선택</span>
                                     <button class="style-dropdown-close">&times;</button>
                                 </div>
                                 <div class="style-dropdown-list" id="infographStyleList">
@@ -397,8 +397,8 @@
                                 </div>
                             </div>
                             <div class="transform-custom-pill">
-                                <input type="text" id="customPrompt" placeholder="自定义生成..." autocomplete="off">
-                                <button id="btnCustomTransform">生成</button>
+                                <input type="text" id="customPrompt" placeholder="맞춤 생성..." autocomplete="off">
+                                <button id="btnCustomTransform">생성</button>
                             </div>
                         </div>
                     </div>
@@ -406,8 +406,8 @@
                     <!-- Notes Section -->
                     <div class="workspace-section section-notes">
                         <div class="panel-header">
-                            <h2 class="panel-title">笔记 (0)</h2>
-                            <button class="btn-text" id="btnShowNotesDetails">详情</button>
+                            <h2 class="panel-title">노트 (0)</h2>
+                            <button class="btn-text" id="btnShowNotesDetails">세부 정보</button>
                         </div>
                         <div class="notes-list" id="notesList">
                             <!-- Notes rendered here -->
@@ -420,9 +420,9 @@
         <!-- Footer -->
         <footer class="app-footer">
             <div class="footer-info">
-                <span class="footer-status" id="footerStatus">就绪</span>
+                <span class="footer-status" id="footerStatus">준비 완료</span>
                 <span class="footer-divider">|</span>
-                <span class="footer-stats" id="footerStats">0 来源 · 0 笔记</span>
+                <span class="footer-stats" id="footerStats">0 자료 · 0 노트</span>
             </div>
             <div class="footer-credit">
                 Powered by <a href="https://github.com/smallnest/langgraphgo" target="_blank">LangGraphGo</a>
@@ -435,33 +435,33 @@
         <!-- New Notebook Modal -->
         <div class="modal" id="newNotebookModal">
             <div class="modal-header">
-                <h3>新建笔记本</h3>
+                <h3>새 노트북</h3>
                 <button class="btn-close" id="btnCloseNotebookModal">×</button>
             </div>
             <form class="modal-body" id="newNotebookForm">
                 <div class="form-group">
-                    <label class="input-label">名称</label>
+                    <label class="input-label">이름</label>
                     <input
                         type="text"
                         class="input-field"
                         name="name"
-                        placeholder="研究笔记"
+                        placeholder="연구 노트"
                         required
                         autofocus
                     >
                 </div>
                 <div class="form-group">
-                    <label class="input-label">描述 (可选)</label>
+                    <label class="input-label">설명 (선택)</label>
                     <textarea
                         class="input-field"
                         name="description"
-                        placeholder="简要描述..."
+                        placeholder="간단한 설명..."
                         rows="2"
                     ></textarea>
                 </div>
                 <div class="modal-actions">
-                    <button type="button" class="btn-secondary" id="btnCancelNotebook">取消</button>
-                    <button type="submit" class="btn-primary">创建笔记本</button>
+                    <button type="button" class="btn-secondary" id="btnCancelNotebook">취소</button>
+                    <button type="submit" class="btn-primary">노트북 만들기</button>
                 </div>
             </form>
         </div>
@@ -469,14 +469,14 @@
         <!-- Add Source Modal -->
         <div class="modal" id="addSourceModal">
             <div class="modal-header">
-                <h3>添加来源</h3>
+                <h3>자료 추가</h3>
                 <button class="btn-close" id="btnCloseSourceModal">×</button>
             </div>
             <div class="modal-body">
                 <div class="source-tabs">
-                    <button class="source-tab active" data-source="file">上传文件</button>
-                    <button class="source-tab" data-source="text">粘贴文本</button>
-                    <button class="source-tab" data-source="url">网址</button>
+                    <button class="source-tab active" data-source="file">파일 업로드</button>
+                    <button class="source-tab" data-source="text">텍스트 붙여넣기</button>
+                    <button class="source-tab" data-source="url">URL</button>
                 </div>
 
                 <!-- File Upload -->
@@ -486,8 +486,8 @@
                             <path d="M20 8 L28 8 L28 20 L40 20 L40 40 L8 40 L8 8 L20 8 Z"/>
                             <polyline points="28,8 28,20 40,20"/>
                         </svg>
-                        <p>拖放文件到此处或点击浏览</p>
-                        <span class="drop-hint">支持 PDF、图片、音频、视频、Office 文档 (PDF, DOCX, XLSX, PPTX, TXT, MD 等)</span>
+                        <p>파일을 이곳에 놓거나 클릭해 찾아보세요</p>
+                        <span class="drop-hint">PDF, 이미지, 오디오, 비디오, Office 문서(PDF, DOCX, XLSX, PPTX, TXT, MD 등) 지원</span>
                         <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.md,.csv,.json,.xml,.html,.htm,.jpg,.jpeg,.png,.gif,.webp,.bmp,.svg,.mp3,.wav,.ogg,.m4a,.aac,.flac,.mp4,.avi,.mov,.mkv,.zip,.rar" multiple hidden>
                     </div>
                 </div>
@@ -496,22 +496,22 @@
                 <div class="source-content" id="sourceText">
                     <form id="textSourceForm">
                         <div class="form-group">
-                            <label class="input-label">名称</label>
-                            <input type="text" class="input-field" name="name" placeholder="笔记标题" required>
+                            <label class="input-label">이름</label>
+                            <input type="text" class="input-field" name="name" placeholder="노트 제목" required>
                         </div>
                         <div class="form-group">
-                            <label class="input-label">内容</label>
+                            <label class="input-label">내용</label>
                             <textarea
                                 class="input-field font-mono"
                                 name="content"
-                                placeholder="在此粘贴或输入内容..."
+                                placeholder="여기에 붙여넣거나 입력하세요..."
                                 rows="10"
                                 required
                             ></textarea>
                         </div>
                         <div class="modal-actions">
-                            <button type="button" class="btn-secondary" id="btnCancelText">取消</button>
-                            <button type="submit" class="btn-primary">添加来源</button>
+                            <button type="button" class="btn-secondary" id="btnCancelText">취소</button>
+                            <button type="submit" class="btn-primary">자료 추가</button>
                         </div>
                     </form>
                 </div>
@@ -520,7 +520,7 @@
                 <div class="source-content" id="sourceUrl">
                     <form id="urlSourceForm">
                         <div class="form-group">
-                            <label class="input-label">网址</label>
+                            <label class="input-label">URL</label>
                             <input
                                 type="url"
                                 class="input-field font-mono"
@@ -530,12 +530,12 @@
                             >
                         </div>
                         <div class="form-group">
-                            <label class="input-label">名称 (可选)</label>
-                            <input type="text" class="input-field" name="name" placeholder="文章标题">
+                            <label class="input-label">이름 (선택)</label>
+                            <input type="text" class="input-field" name="name" placeholder="문서 제목">
                         </div>
                         <div class="modal-actions">
-                            <button type="button" class="btn-secondary" id="btnCancelURL">取消</button>
-                            <button type="submit" class="btn-primary">添加来源</button>
+                            <button type="button" class="btn-secondary" id="btnCancelURL">취소</button>
+                            <button type="submit" class="btn-primary">자료 추가</button>
                         </div>
                     </form>
                 </div>
@@ -545,7 +545,7 @@
         <!-- Share Notebook Modal -->
         <div class="modal" id="shareModal">
             <div class="modal-header">
-                <h3>分享笔记本</h3>
+                <h3>노트북 공유</h3>
                 <button class="btn-close" id="btnCloseShareModal">×</button>
             </div>
             <div class="modal-body">
@@ -558,10 +558,10 @@
                     </div>
 
                     <div class="share-link-section" id="shareLinkSection">
-                        <label class="input-label">公开链接</label>
+                        <label class="input-label">공개 링크</label>
                         <div class="share-link-wrapper">
                             <input type="text" class="input-field font-mono share-link-input" id="shareLinkInput" readonly>
-                            <button class="btn-copy-link" id="btnCopyLink" title="复制链接">
+                            <button class="btn-copy-link" id="btnCopyLink" title="링크 복사">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <rect x="3" y="7" width="10" height="8" rx="1"/>
                                     <path d="M7 7V5a3 3 0 0 1 6 0v2"/>
@@ -571,8 +571,8 @@
                     </div>
 
                     <div class="share-actions">
-                        <button type="button" class="btn-secondary" id="btnCancelShare">关闭</button>
-                        <button type="button" class="btn-primary" id="btnToggleShare">公开笔记本</button>
+                        <button type="button" class="btn-secondary" id="btnCancelShare">닫기</button>
+                        <button type="button" class="btn-primary" id="btnToggleShare">노트북 공개</button>
                     </div>
                 </div>
             </div>
@@ -582,7 +582,7 @@
     <!-- Loading Overlay -->
     <div class="loading-overlay" id="loadingOverlay">
         <div class="loading-spinner"></div>
-        <p class="loading-text" id="loadingText">处理中...</p>
+        <p class="loading-text" id="loadingText">처리 중...</p>
     </div>
 
     <!-- Templates -->
@@ -599,10 +599,10 @@
                 <h3 class="notebook-card-name"></h3>
                 <p class="notebook-card-desc"></p>
                 <div class="notebook-card-stats">
-                    <span class="stat-sources">0 来源</span>
-                    <span class="stat-notes">0 笔记</span>
+                    <span class="stat-sources">0 자료</span>
+                    <span class="stat-notes">0 노트</span>
                     <span class="stat-date"></span>
-                    <button class="btn-share-card" title="分享">
+                    <button class="btn-share-card" title="공유">
                         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
                             <circle cx="10" cy="4" r="2"/>
                             <circle cx="4" cy="10" r="2"/>
@@ -613,7 +613,7 @@
                     </button>
                 </div>
             </div>
-            <button class="btn-delete-card" title="删除">
+                    <button class="btn-delete-card" title="삭제">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                     <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5"/>
                 </svg>
@@ -632,10 +632,10 @@
                 <span class="notebook-name"></span>
             </div>
             <div class="notebook-meta">
-                <span class="notebook-sources">0 来源</span>
-                <span class="notebook-notes">0 笔记</span>
+                <span class="notebook-sources">0 자료</span>
+                <span class="notebook-notes">0 노트</span>
             </div>
-            <button class="btn-delete-notebook" title="删除笔记本">
+            <button class="btn-delete-notebook" title="노트북 삭제">
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
                     <path d="M4.5 4.5L9.5 9.5M9.5 4.5L4.5 9.5"/>
                 </svg>
@@ -652,10 +652,10 @@
                 <p class="source-meta"></p>
                 <div class="source-chunks">
                     <span class="chunk-count"></span>
-                    <span> 块</span>
+                    <span> 조각</span>
                 </div>
             </div>
-            <button class="btn-remove-source" title="移除来源">×</button>
+            <button class="btn-remove-source" title="자료 제거">×</button>
         </div>
     </template>
 
@@ -668,7 +668,7 @@
                 <span class="note-date"></span>
                 <span class="note-sources"></span>
             </div>
-            <button class="btn-delete-note" title="删除笔记">
+            <button class="btn-delete-note" title="노트 삭제">
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
                     <path d="M4.5 4.5L9.5 9.5M9.5 4.5L4.5 9.5"/>
                 </svg>
@@ -692,7 +692,7 @@
             <div class="resource-preview-header">
                 <h3 class="resource-title"></h3>
                 <div class="resource-actions">
-                    <button class="btn-resource-action" data-action="close" title="关闭">
+                    <button class="btn-resource-action" data-action="close" title="닫기">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="4" y1="4" x2="12" y2="12"/>
                             <line x1="12" y1="4" x2="4" y2="12"/>
@@ -703,11 +703,11 @@
             <div class="resource-preview-content">
                 <div class="resource-loading">
                     <div class="spinner"></div>
-                    <p>加载中...</p>
+                    <p>불러오는 중...</p>
                 </div>
                 <div class="resource-error" style="display: none;">
                     <p class="error-message"></p>
-                    <button class="btn-retry">重试</button>
+                    <button class="btn-retry">다시 시도</button>
                 </div>
                 <div class="resource-body" style="display: none;"></div>
             </div>
@@ -718,19 +718,19 @@
     <template id="textPreviewTemplate">
         <div class="text-preview">
             <div class="text-search-bar">
-                <input type="text" class="text-search-input" placeholder="搜索文本...">
-                <button class="btn-search-prev" title="上一个">
+                <input type="text" class="text-search-input" placeholder="텍스트 검색...">
+                <button class="btn-search-prev" title="이전">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="10 4 6 8 10 12"/>
                     </svg>
                 </button>
-                <button class="btn-search-next" title="下一个">
+                <button class="btn-search-next" title="다음">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="6 4 10 8 6 12"/>
                     </svg>
                 </button>
                 <span class="search-count"></span>
-                <button class="btn-search-clear" title="清除">
+                <button class="btn-search-clear" title="지우기">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="4" y1="4" x2="12" y2="12"/>
                         <line x1="12" y1="4" x2="4" y2="12"/>
@@ -745,7 +745,7 @@
     <template id="imagePreviewTemplate">
         <div class="image-preview">
             <div class="image-toolbar">
-                <button class="btn-image-zoom-in" title="放大">
+                <button class="btn-image-zoom-in" title="확대">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="11" cy="11" r="8"/>
                         <line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -753,27 +753,27 @@
                         <line x1="8" y1="11" x2="14" y2="11"/>
                     </svg>
                 </button>
-                <button class="btn-image-zoom-out" title="缩小">
+                <button class="btn-image-zoom-out" title="축소">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="11" cy="11" r="8"/>
                         <line x1="21" y1="21" x2="16.65" y2="16.65"/>
                         <line x1="8" y1="11" x2="14" y2="11"/>
                     </svg>
                 </button>
-                <button class="btn-image-reset" title="重置">
+                <button class="btn-image-reset" title="초기화">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
                         <path d="M3 3v5h5"/>
                     </svg>
                 </button>
                 <div class="separator"></div>
-                <button class="btn-image-rotate-left" title="向左旋转">
+                <button class="btn-image-rotate-left" title="왼쪽으로 회전">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
                         <path d="M3 3v5h5"/>
                     </svg>
                 </button>
-                <button class="btn-image-rotate-right" title="向右旋转">
+                <button class="btn-image-rotate-right" title="오른쪽으로 회전">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 12a9 9 0 1 1-9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
                         <path d="M21 3v5h-5"/>
@@ -782,7 +782,7 @@
                 <span class="zoom-level">100%</span>
             </div>
             <div class="image-viewport">
-                <img class="image-preview-img" src="" alt="预览图片" />
+                <img class="image-preview-img" src="" alt="미리보기 이미지" />
             </div>
         </div>
     </template>
@@ -793,7 +793,7 @@
             <div class="audio-player-container">
                 <audio class="audio-player" preload="metadata"></audio>
                 <div class="audio-controls">
-                    <button class="btn-audio-play" title="播放/暂停">
+                    <button class="btn-audio-play" title="재생/일시정지">
                         <svg class="icon-play" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                             <polygon points="5,3 19,12 5,21"/>
                         </svg>
@@ -813,7 +813,7 @@
                         </div>
                     </div>
                     <div class="audio-volume-container">
-                        <button class="btn-audio-mute" title="静音">
+                        <button class="btn-audio-mute" title="음소거">
                             <svg class="icon-volume-high" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
@@ -835,8 +835,8 @@
             </div>
             <div class="audio-transcript">
                 <div class="transcript-header">
-                    <h4>转录文本</h4>
-                    <button class="btn-transcript-toggle">展开</button>
+                    <h4>전사 텍스트</h4>
+                    <button class="btn-transcript-toggle">펼치기</button>
                 </div>
                 <div class="transcript-content">
                     <p class="transcript-text"></p>
@@ -849,7 +849,7 @@
     <template id="pdfPreviewTemplate">
         <div class="pdf-preview">
             <div class="pdf-toolbar">
-                <button class="btn-pdf-prev" title="上一页">
+                <button class="btn-pdf-prev" title="이전 페이지">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="15 18 9 12 15 6"/>
                     </svg>
@@ -857,13 +857,13 @@
                 <span class="pdf-page-info">
                     <span class="current-page">1</span> / <span class="total-pages">-</span>
                 </span>
-                <button class="btn-pdf-next" title="下一页">
+                <button class="btn-pdf-next" title="다음 페이지">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="9 18 15 12 9 6"/>
                     </svg>
                 </button>
                 <div class="separator"></div>
-                <button class="btn-pdf-zoom-out" title="缩小">
+                <button class="btn-pdf-zoom-out" title="축소">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="11" cy="11" r="8"/>
                         <line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -871,7 +871,7 @@
                     </svg>
                 </button>
                 <span class="pdf-zoom-level">100%</span>
-                <button class="btn-pdf-zoom-in" title="放大">
+                <button class="btn-pdf-zoom-in" title="확대">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="11" cy="11" r="8"/>
                         <line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -880,7 +880,7 @@
                     </svg>
                 </button>
                 <div class="separator"></div>
-                <button class="btn-pdf-fit-width" title="适应宽度">
+                <button class="btn-pdf-fit-width" title="너비에 맞춤">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="3" y="3" width="18" height="18" rx="2"/>
                         <line x1="9" y1="3" x2="9" y2="21"/>
@@ -909,23 +909,23 @@
                     </svg>
                     <input type="text" class="url-input" readonly />
                 </div>
-                <button class="btn-url-back" title="后退">
+                <button class="btn-url-back" title="뒤로">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="15 18 9 12 15 6"/>
                     </svg>
                 </button>
-                <button class="btn-url-forward" title="前进">
+                <button class="btn-url-forward" title="앞으로">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="9 18 15 12 9 6"/>
                     </svg>
                 </button>
-                <button class="btn-url-refresh" title="刷新">
+                <button class="btn-url-refresh" title="새로고침">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M23 4v6h-6"/>
                         <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
                     </svg>
                 </button>
-                <a href="" target="_blank" class="btn-url-external" title="在新窗口打开">
+                <a href="" target="_blank" class="btn-url-external" title="새 창에서 열기">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
                         <polyline points="15 3 21 3 21 9"/>
@@ -940,8 +940,8 @@
                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
                         <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                     </svg>
-                    <p>此网站不允许被嵌入</p>
-                    <a href="" target="_blank" class="btn-open-external">在新窗口打开</a>
+                    <p>이 사이트는 임베드할 수 없습니다</p>
+                    <a href="" target="_blank" class="btn-open-external">새 창에서 열기</a>
                 </div>
             </div>
         </div>

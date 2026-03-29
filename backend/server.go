@@ -31,10 +31,11 @@ type Server struct {
 	agent       *Agent
 	http        *gin.Engine
 	auth        *AuthHandler
+	adminUserID string
 	// Track which notebooks have been loaded into vector store
 	loadedNotebooks map[string]bool
 	vectorMutex     sync.RWMutex
-	memoryManager *MemoryManager
+	memoryManager   *MemoryManager
 }
 
 // NewServer creates a new server
@@ -49,6 +50,11 @@ func NewServer(cfg Config) (*Server, error) {
 	baseStore, err := NewStore(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create store: %w", err)
+	}
+
+	adminUser, err := baseStore.EnsureLocalUser(context.Background(), cfg.LocalAdminID, cfg.LocalAdminPassword, cfg.LocalAdminName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to ensure local admin user: %w", err)
 	}
 
 	// Wrap store with cache (5 minute TTL)
@@ -101,11 +107,12 @@ func NewServer(cfg Config) (*Server, error) {
 		agent:           agent,
 		http:            router,
 		auth:            authHandler,
+		adminUserID:     adminUser.ID,
 		loadedNotebooks: make(map[string]bool),
 		memoryManager:   memoryManager,
 	}
 
-	// 延迟加载向量索引，不在启动时加载
+	// 벡터 인덱스는 시작 시가 아니라 필요할 때 로드한다.
 	golog.Infof("✅ server initialized (vector index will load on demand)")
 
 	s.setupRoutes()
@@ -139,11 +146,10 @@ func (s *Server) setupRoutes() {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
 	})
 
-	// Auth routes (OAuth - no auth required)
+	// Auth routes (local id/password login - no auth required)
 	auth := s.http.Group("/auth")
 	{
-		auth.GET("/login/:provider", s.auth.HandleLogin)
-		auth.GET("/callback/:provider", s.auth.HandleCallback)
+		auth.POST("/login", s.auth.HandleLocalLogin)
 		auth.GET("/test-mode", s.auth.HandleTestMode)
 		auth.POST("/test-login", s.auth.HandleTestLogin)
 	}
@@ -367,7 +373,15 @@ func (s *Server) handleListNotebooks(c *gin.Context) {
 	ctx := context.Background()
 	userID := c.GetString("user_id")
 
-	notebooks, err := s.store.ListNotebooks(ctx, userID)
+	var (
+		notebooks []Notebook
+		err       error
+	)
+	if s.isAdminUser(userID) {
+		notebooks, err = s.store.ListAllNotebooks(ctx)
+	} else {
+		notebooks, err = s.store.ListNotebooks(ctx, userID)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list notebooks"})
 		return
@@ -385,7 +399,15 @@ func (s *Server) handleListNotebooksWithStats(c *gin.Context) {
 		return
 	}
 
-	notebooks, err := s.store.ListNotebooksWithStats(ctx, userID)
+	var (
+		notebooks []NotebookWithStats
+		err       error
+	)
+	if s.isAdminUser(userID) {
+		notebooks, err = s.store.ListAllNotebooksWithStats(ctx)
+	} else {
+		notebooks, err = s.store.ListNotebooksWithStats(ctx, userID)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to list notebooks with stats"})
 		return
@@ -444,7 +466,7 @@ func (s *Server) handleGetNotebook(c *gin.Context) {
 	}
 
 	// Check ownership
-	if notebook.UserID != "" && notebook.UserID != userID {
+	if notebook.UserID != "" && notebook.UserID != userID && !s.isAdminUser(userID) {
 		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
 		return
 	}
@@ -463,7 +485,7 @@ func (s *Server) handleUpdateNotebook(c *gin.Context) {
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
 		return
 	}
-	if existing.UserID != "" && existing.UserID != userID {
+	if existing.UserID != "" && existing.UserID != userID && !s.isAdminUser(userID) {
 		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
 		return
 	}
@@ -499,7 +521,7 @@ func (s *Server) handleDeleteNotebook(c *gin.Context) {
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
 		return
 	}
-	if existing.UserID != "" && existing.UserID != userID {
+	if existing.UserID != "" && existing.UserID != userID && !s.isAdminUser(userID) {
 		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
 		return
 	}
@@ -686,10 +708,25 @@ func (s *Server) checkNotebookAccess(ctx context.Context, notebookID, userID str
 	if err != nil {
 		return fmt.Errorf("notebook not found")
 	}
-	if notebook.UserID != "" && notebook.UserID != userID {
+	if notebook.UserID != "" && notebook.UserID != userID && !s.isAdminUser(userID) {
 		return fmt.Errorf("access denied")
 	}
 	return nil
+}
+
+func (s *Server) isAdminUser(userID string) bool {
+	return userID != "" && userID == s.adminUserID
+}
+
+func (s *Server) getNotebookStorageUserID(ctx context.Context, notebookID, fallbackUserID string) (string, error) {
+	notebook, err := s.store.GetNotebook(ctx, notebookID)
+	if err != nil {
+		return "", err
+	}
+	if notebook.UserID != "" {
+		return notebook.UserID, nil
+	}
+	return fallbackUserID, nil
 }
 
 func (s *Server) handleUpload(c *gin.Context) {
@@ -706,6 +743,12 @@ func (s *Server) handleUpload(c *gin.Context) {
 		return
 	}
 
+	storageUserID, err := s.getNotebookStorageUserID(c.Request.Context(), notebookID, userID)
+	if err != nil {
+		c.JSON(404, ErrorResponse{Error: "Notebook not found"})
+		return
+	}
+
 	file, err := c.FormFile("file")
 	if err != nil {
 		c.JSON(400, ErrorResponse{Error: "file required"})
@@ -719,7 +762,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 	extLower := strings.ToLower(ext)
 
 	// Store file
-	userUploadDir := fmt.Sprintf("./data/uploads/%s", userID)
+	userUploadDir := fmt.Sprintf("./data/uploads/%s", storageUserID)
 	tempPath := fmt.Sprintf("%s/%s", userUploadDir, uniqueFileName)
 
 	if err := os.MkdirAll(userUploadDir, 0755); err != nil {
@@ -755,7 +798,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 		FileSize:   file.Size,
 		Status:     "pending",
 		Progress:   0,
-		Metadata:   map[string]interface{}{"path": tempPath, "user_id": userID},
+		Metadata:   map[string]interface{}{"path": tempPath, "user_id": storageUserID},
 	}
 
 	// Save source to database first
@@ -793,7 +836,6 @@ func (s *Server) handleUpload(c *gin.Context) {
 	c.JSON(201, source)
 }
 
-
 // Note handlers
 
 func (s *Server) handleListNotes(c *gin.Context) {
@@ -806,9 +848,9 @@ func (s *Server) handleListNotes(c *gin.Context) {
 		return
 	}
 
-	// Fix titles for notes that have default "笔记" title
+	// 기본 "노트" 제목이 있는 노트의 제목을 보정한다.
 	for i := range notes {
-		if notes[i].Title == "笔记" {
+		if notes[i].Title == "노트" {
 			notes[i].Title = getTitleForType(notes[i].Type)
 		}
 	}
@@ -882,7 +924,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 	notebookID := c.Param("id")
 	userID := c.GetString("user_id")
 
-	// 按需加载向量索引
+	// 필요할 때 벡터 인덱스를 로드한다.
 	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
 		golog.Errorf("failed to load vector index: %v", err)
 	}
@@ -902,7 +944,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 		}
 		for _, note := range existingNotes {
 			if note.Type == req.Type {
-				c.JSON(http.StatusConflict, ErrorResponse{Error: "该笔记本已存在相同类型的笔记，不允许创建重复类型"})
+				c.JSON(http.StatusConflict, ErrorResponse{Error: "이 노트북에는 같은 유형의 노트가 이미 있어 중복 생성을 허용하지 않습니다"})
 				return
 			}
 		}
@@ -953,12 +995,18 @@ func (s *Server) handleTransform(c *gin.Context) {
 		"format": req.Format,
 	}
 
+	assetUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
+		return
+	}
+
 	// If type is infograph, generate the image as well
 	if req.Type == "infograph" {
-		extra := "**注意：无论来源是什么语言，请务必使用中文**"
+		extra := "**주의: 소스 언어와 관계없이 반드시 한국어로 답변하세요**"
 		prompt := response.Content + "\n\n" + extra
 		imageModel := s.getImageModelForProvider()
-		imagePath, err := s.agent.provider.GenerateImage(ctx, imageModel, prompt, userID, "infograph")
+		imagePath, err := s.agent.provider.GenerateImage(ctx, imageModel, prompt, assetUserID, "infograph")
 		if err != nil {
 			golog.Errorf("failed to generate infographic image: %v", err)
 			metadata["image_error"] = err.Error()
@@ -974,7 +1022,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 		slides := s.agent.ParsePPTSlides(response.Content)
 		if len(slides) > 10 {
 			golog.Errorf("ppt contains too many slides (%d), maximum allowed is 20. skipping image generation.", len(slides))
-			metadata["image_error"] = "PPT页数超过20页上限，已停止生成图片"
+			metadata["image_error"] = "PPT 페이지 수가 20페이지 제한을 초과해 이미지 생성을 중단했습니다"
 		} else {
 			var slideURLs []string
 			golog.Infof("generating %d slides for ppt...", len(slides))
@@ -983,9 +1031,9 @@ func (s *Server) handleTransform(c *gin.Context) {
 				golog.Infof("generating image for slide %d/%d...", i+1, len(slides))
 				// Combine style and slide content for the image generator
 				prompt := fmt.Sprintf("Style: %s\n\nSlide Content: %s", slides[0].Style, slide.Content)
-				prompt += "\n\n**注意：无论来源是什么语言，请务必使用中文**\n"
+				prompt += "\n\n**주의: 소스 언어와 관계없이 반드시 한국어로 답변하세요**\n"
 				imageModel := s.getImageModelForProvider()
-				imagePath, err := s.agent.provider.GenerateImage(ctx, imageModel, prompt, userID, fmt.Sprintf("ppt_slide_%d", i+1))
+				imagePath, err := s.agent.provider.GenerateImage(ctx, imageModel, prompt, assetUserID, fmt.Sprintf("ppt_slide_%d", i+1))
 				if err != nil {
 					golog.Errorf("failed to generate slide %d: %v", i+1, err)
 					continue
@@ -1041,7 +1089,7 @@ func (s *Server) handleTransform(c *gin.Context) {
 	if req.Type == "insight" {
 		insightSource := &Source{
 			NotebookID: notebookID,
-			Name:       "洞察报告",
+			Name:       "인사이트 보고서",
 			Type:       "insight",
 			Content:    response.Content,
 			Metadata: map[string]interface{}{
@@ -1067,25 +1115,25 @@ func (s *Server) handleTransform(c *gin.Context) {
 
 func getTitleForType(t string) string {
 	titles := map[string]string{
-		"summary":     "摘要",
-		"faq":         "常见问题解答",
-		"study_guide": "学习指南",
-		"outline":     "大纲",
-		"podcast":     "播客脚本",
-		"timeline":    "时间线",
-		"glossary":    "术语表",
-		"quiz":        "测验",
-		"infograph":   "信息图",
-		"ppt":         "幻灯片",
-		"mindmap":     "思维导图",
-		"insight":     "洞察报告",
-		"data_table":  "数据表格",
-		"data_chart":  "数据图表",
+		"summary":     "요약",
+		"faq":         "자주 묻는 질문",
+		"study_guide": "학습 가이드",
+		"outline":     "개요",
+		"podcast":     "팟캐스트 스크립트",
+		"timeline":    "타임라인",
+		"glossary":    "용어집",
+		"quiz":        "퀴즈",
+		"infograph":   "인포그래픽",
+		"ppt":         "슬라이드",
+		"mindmap":     "마인드맵",
+		"insight":     "인사이트 보고서",
+		"data_table":  "데이터 표",
+		"data_chart":  "데이터 차트",
 	}
 	if title, ok := titles[t]; ok {
 		return title
 	}
-	return "笔记"
+	return "노트"
 }
 
 // Chat handlers
@@ -1156,7 +1204,7 @@ func (s *Server) handleSendMessage(c *gin.Context) {
 	notebookID := c.Param("id")
 	sessionID := c.Param("sessionId")
 
-	// 按需加载向量索引
+	// 필요할 때 벡터 인덱스를 로드한다.
 	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
 		golog.Errorf("failed to load vector index: %v", err)
 	}
@@ -1206,7 +1254,7 @@ func (s *Server) handleChat(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
 
-	// 按需加载向量索引
+	// 필요할 때 벡터 인덱스를 로드한다.
 	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
 		golog.Errorf("failed to load vector index: %v", err)
 	}
@@ -1311,7 +1359,7 @@ func (s *Server) handleNotebookOverview(c *gin.Context) {
 	ctx := context.Background()
 	notebookID := c.Param("id")
 
-	// 按需加载向量索引
+	// 필요할 때 벡터 인덱스를 로드한다.
 	if err := s.loadNotebookVectorIndex(ctx, notebookID); err != nil {
 		golog.Errorf("failed to load vector index: %v", err)
 	}
@@ -1326,7 +1374,7 @@ func (s *Server) handleNotebookOverview(c *gin.Context) {
 
 	if len(sources) == 0 {
 		c.JSON(http.StatusOK, NotebookOverviewResponse{
-			Summary:   "请先为笔记本添加一些来源。",
+			Summary:   "노트북에 먼저 몇 개의 자료를 추가하세요.",
 			Questions: []string{},
 		})
 		return
@@ -1423,7 +1471,7 @@ func (s *Server) handleServeFile(c *gin.Context) {
 			c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "Authorization required"})
 			return
 		}
-		if userID != ownerUserID {
+		if userID != ownerUserID && !s.isAdminUser(userID) {
 			golog.Warnf("Unauthorized access attempt by user %s to file %s owned by %s", userID, decodedFilename, ownerUserID)
 			c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
 			return
@@ -1534,7 +1582,7 @@ func (s *Server) handleSetNotebookPublic(c *gin.Context) {
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
 		return
 	}
-	if existing.UserID != "" && existing.UserID != userID {
+	if existing.UserID != "" && existing.UserID != userID && !s.isAdminUser(userID) {
 		c.JSON(http.StatusForbidden, ErrorResponse{Error: "Access denied"})
 		return
 	}
@@ -1656,9 +1704,9 @@ func (s *Server) handleListPublicNotes(c *gin.Context) {
 		return
 	}
 
-	// Fix titles for notes that have default "笔记" title
+	// 기본 "노트" 제목이 있는 노트의 제목을 보정한다.
 	for i := range notes {
-		if notes[i].Title == "笔记" {
+		if notes[i].Title == "노트" {
 			notes[i].Title = getTitleForType(notes[i].Type)
 		}
 	}
@@ -1707,7 +1755,7 @@ var processingQueueMutex sync.Mutex
 func GetProcessingQueue() *ProcessingQueue {
 	processingQueueMutex.Lock()
 	defer processingQueueMutex.Unlock()
-	
+
 	if processingQueue == nil {
 		processingQueue = &ProcessingQueue{
 			tasks: make(chan ProcessingTask, 100),
@@ -1778,7 +1826,7 @@ func (pq *ProcessingQueue) processTask(task ProcessingTask) {
 			llm := pq.agent.GetLLM()
 
 			// Use LLM to format the text
-			prompt := fmt.Sprintf("请为以下文字添加标点符号和分段：\n\n%s\n\n只输出添加标点符号后的文字，不要添加任何说明、前言或格式。", content)
+			prompt := fmt.Sprintf("다음 문장에 문장 부호와 문단을 추가하세요:\n\n%s\n\n추가 설명, 서문, 형식 없이 문장 부호가 반영된 텍스트만 출력하세요.", content)
 
 			formattedContent, err := llms.GenerateFromSinglePrompt(ctx, llm, prompt)
 			if err != nil {
@@ -1858,11 +1906,11 @@ func (pq *ProcessingQueue) updateFakeProgress(ctx context.Context, sourceID, fil
 			// Update status message based on progress
 			var statusMsg string
 			if progress < 30 {
-				statusMsg = "正在处理音频..."
+				statusMsg = "오디오를 처리하는 중..."
 			} else if progress < 80 {
-				statusMsg = "正在整理文字..."
+				statusMsg = "텍스트를 정리하는 중..."
 			} else {
-				statusMsg = "正在建立索引..."
+				statusMsg = "색인을 만드는 중..."
 			}
 
 			golog.Infof("[Processing] Updating source %s progress to %d%% (%s)", sourceID, progress, statusMsg)

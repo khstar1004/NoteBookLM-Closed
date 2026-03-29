@@ -1,4 +1,4 @@
-// LocalCache - 本地缓存管理类
+﻿// LocalCache - 本地缓存管理类
 class LocalCache {
     constructor(ttlMinutes = 5) {
         this.ttl = ttlMinutes * 60 * 1000; // 转换为毫秒
@@ -47,7 +47,7 @@ class LocalCache {
         }
     }
 
-    // 删除缓存
+    // 삭제缓存
     delete(key) {
         try {
             const fullKey = this._makeKey(key);
@@ -57,7 +57,7 @@ class LocalCache {
         }
     }
 
-    // 按前缀删除缓存
+    // 按前缀삭제缓存
     deletePattern(pattern) {
         try {
             const prefix = this._makeKey(pattern);
@@ -74,7 +74,7 @@ class LocalCache {
         }
     }
 
-    // 清空所有缓存
+    // 비우기所有缓存
     clear() {
         try {
             const keys = [];
@@ -111,7 +111,7 @@ class LocalCache {
                         }
                     }
                 } catch (e) {
-                    // 忽略解析错误，删除无效条目
+                    // 忽略解析오류，삭제无效条目
                     localStorage.removeItem(key);
                 }
             });
@@ -139,7 +139,7 @@ class OpenNotebook {
             document.cookie = `token=${this.token}; path=/; SameSite=Lax`;
         }
 
-        // 初始化本地缓存 (5分钟TTL)
+        // 初始化本地缓存 (5분TTL)
         this.cache = new LocalCache(5);
 
         // Resource Tab Manager
@@ -152,44 +152,44 @@ class OpenNotebook {
 
         // Note type name mapping
         this.noteTypeNameMap = {
-            summary: '摘要',
-            faq: '常见问题',
-            study_guide: '学习指南',
-            outline: '大纲',
-            podcast: '播客',
-            timeline: '时间线',
-            glossary: '术语表',
-            quiz: '测验',
-            mindmap: '思维导图',
-            infograph: '信息图',
-            ppt: '幻灯片',
-            insight: '洞察报告',
-            data_table: '数据表格',
-            data_chart: '数据图表'
+            summary: '요약',
+            faq: '자주 묻는 질문',
+            study_guide: '학습 가이드',
+            outline: '개요',
+            podcast: '팟캐스트',
+            timeline: '타임라인',
+            glossary: '용어집',
+            quiz: '퀴즈',
+            mindmap: '마인드맵',
+            infograph: '인포그래픽',
+            ppt: '슬라이드',
+            insight: '인사이트报告',
+            data_table: '데이터 표',
+            data_chart: '데이터 차트'
         };
 
         // Prompt scenarios data - 预定义提示场景
         this.promptScenarios = [
             { icon: 'search', display_text: '总结核心观点', prompt: '总结这篇文章的核心观点' },
-            { icon: 'question', display_text: '列出3个关键问题', prompt: '列出3个关于本文的关键问题' },
+            { icon: 'question', display_text: '列出3개핵심질문', prompt: '列出3개关于本文的핵심질문' },
             { icon: 'lightbulb', display_text: '概念解释', prompt: '解释文中的重要概念' },
             { icon: 'compare', display_text: '观点对比', prompt: '对比文中的不同观点' },
             { icon: 'action', display_text: '可行建议', prompt: '给出具体可行的建议' },
-            { icon: 'detail', display_text: '深入分析', prompt: '深入分析某个具体部分' },
+            { icon: 'detail', display_text: '深入分析', prompt: '深入分析某개具体部分' },
             { icon: 'example', display_text: '提供更多例子', prompt: '提供更多相关例子' },
             { icon: 'simplify', display_text: '简单解释复杂概念', prompt: '用简单的话解释复杂概念' },
-            { icon: 'extend', display_text: '话题扩展', prompt: '扩展这个话题' },
+            { icon: 'extend', display_text: '话题扩展', prompt: '扩展这개话题' },
             { icon: 'creative', display_text: '从不同角度思考', prompt: '从不同角度思考' },
-            { icon: 'expert', display_text: '专家综合器', prompt: '你是一位拥有 15 年经验的 [领域] 专家。分析这些资料，并找出该领域从业者会立即识别为突破性进展的 3 个核心见解。对于每个见解，解释它为什么重要，以及它挑战了哪些传统观念。' },
-            { icon: 'conflict', display_text: '矛盾猎人', prompt: '比较这些来源，并找出它们相互矛盾的所有点。对于每个矛盾，解释哪个来源有更强的证据以及原因。如果两者都可信，解释可能解释分歧的因素。' },
-            { icon: 'blueprint', display_text: '实施蓝图', prompt: '提取所有来源中提到的可执行步骤、工具、框架和技术。将它们组织成一个包含每个步骤的先决条件、预期结果和潜在陷阱的逐步实施计划。' },
-            { icon: 'generate', display_text: '问题生成器', prompt: '根据这些来源，生成 15 个专家会问但来源未回答的问题。优先考虑那些将推动领域发展或揭示当前理解中关键空白的问题。' },
-            { icon: 'assumption', display_text: '假设挖掘器', prompt: '识别这些来源中每一个未明确说明的假设。对于每个假设，评估其重要性（1-10）以及其错误的可能程度。解释如果该假设是错误的，情况会有何变化。' },
-            { icon: 'framework', display_text: '框架构建器', prompt: '创建一个综合框架，整合这些来源中的所有概念。包括：关键组件、组件之间的关系、应用的决策树以及框架失效的边缘情况。' },
-            { icon: 'evidence', display_text: '证据映射器', prompt: '对于这些来源中的每项主要声明，提取支持证据并评估其强度（轶事性、相关性、实验性、元分析）。标记那些证据薄弱但以高置信度陈述的声明。' },
-            { icon: 'users', display_text: '利益相关者翻译', prompt: '将这些来源的见解翻译给三个不同的受众：[高管、工程师、最终用户]。针对每个受众，关注他们特别关心的内容，并使用他们能立即理解的语言/示例。' },
-            { icon: 'timeline', display_text: '时间线构建器', prompt: '从这些来源中提取所有日期、事件、里程碑和时间参考。构建一个全面的 时间线，展示该领域/主题是如何演变的。识别进度显著加快的加速点。' },
-            { icon: 'weakness', display_text: '弱点探测器', prompt: '扮演一个严厉的同行评审员。识别这些来源中的每一个方法论缺陷、逻辑漏洞、过度主张和不支持的大跃进。对于每一个弱点，建议需要哪些补充证据来加强论点。' }
+            { icon: 'expert', display_text: '专家综合器', prompt: '你是一位拥有 15 年经验的 [领域] 专家。分析这些资料，并找出该领域从业者会立即识别为突破性进展的 3 개核心见解。对于每개见解，解释它为什么重要，以及它挑战了哪些传统观念。' },
+            { icon: 'conflict', display_text: '矛盾猎人', prompt: '比较这些자료，并找出它们相互矛盾的所有点。对于每개矛盾，解释哪개자료有更强的证据以及原因。如果两者都可信，解释可能解释分歧的因素。' },
+            { icon: 'blueprint', display_text: '实施蓝图', prompt: '提取所有자료中提到的可执行步骤、工具、框架和技术。将它们组织成一개包含每개步骤的先决条件、预期结果和潜在陷阱的逐步实施计划。' },
+            { icon: 'generate', display_text: '질문生成器', prompt: '根据这些자료，生成 15 개专家会问但자료未回答的질문。优先考虑那些将推动领域发展或揭示현재理解中핵심空白的질문。' },
+            { icon: 'assumption', display_text: '假设挖掘器', prompt: '识别这些자료中每一개未明确说明的假设。对于每개假设，评估其重要性（1-10）以及其오류的可能程度。解释如果该假设是오류的，情况会有何变化。' },
+            { icon: 'framework', display_text: '框架构建器', prompt: '만들기一개综合框架，整合这些자료中的所有概念。包括：핵심组件、组件之间的关系、应用的决策树以及框架失效的边缘情况。' },
+            { icon: 'evidence', display_text: '证据映射器', prompt: '对于这些자료中的每项主要声明，提取지원证据并评估其强度（轶事性、相关性、实验性、元分析）。标记那些证据薄弱但以高置信度陈述的声明。' },
+            { icon: 'users', display_text: '利益相关者翻译', prompt: '将这些자료的见解翻译给三개不同的受众：[高管、工程师、最终사용자]。针对每개受众，关注他们特别关心的내용，并使用他们能立即理解的语言/示例。' },
+            { icon: 'timeline', display_text: '타임라인构建器', prompt: '从这些자료中提取所有日期、事件、里程碑和时间参考。构建一개全面的 타임라인，展示该领域/主题是如何演变的。识别进度显著加快的加速点。' },
+            { icon: 'weakness', display_text: '弱点探测器', prompt: '扮演一개严厉的同行评审员。识别这些자료中的每一개方法论缺陷、逻辑漏洞、过度主张和不지원的大跃进。对于每一개弱点，建议需要哪些补充证据来加强论点。' }
         ];
 
         this.init();
@@ -232,7 +232,7 @@ class OpenNotebook {
     // Load public notebook by token
     async loadPublicNotebook(token) {
         try {
-            this.setStatus('加载公开笔记本...');
+            this.setStatus('공개 노트북 불러오는 중...');
 
             const [notebook, sources, notes] = await Promise.all([
                 fetch(`/public/notebooks/${token}`).then(r => {
@@ -252,23 +252,23 @@ class OpenNotebook {
             this.currentNotebook = notebook;
             this.currentPublicToken = token;
 
-            // 先显示笔记列表 tab（创建容器）
+            // 先显示노트列表 tab（만들기容器）
             this.showNotesListTab();
 
             // 渲染 sources
             await this.renderSourcesList(sources);
 
-            // 渲染 notes 到紧凑网格视图（容器已创建）
+            // 渲染 notes 到紧凑网格视图（容器已만들기）
             await this.renderNotesCompactGridPublic(notes);
 
             // 设置为只读模式
             this.setReadOnlyMode(true);
 
             this.switchView('workspace');
-            this.setStatus('公开笔记本: ' + notebook.name);
+            this.setStatus('공개 노트북: ' + notebook.name);
         } catch (error) {
             console.error('Failed to load public notebook:', error);
-            this.showError('加载公开笔记本失败');
+            this.showError('공개 노트북을 불러오는 중 오류가 발생했습니다');
             this.switchView('landing');
         }
     }
@@ -286,7 +286,7 @@ class OpenNotebook {
         await this.loadNotebooks();
 
         // Clear status
-        this.setStatus('就绪');
+        this.setStatus('준비 완료');
 
         // Switch to landing view
         this.switchView('landing');
@@ -313,7 +313,7 @@ class OpenNotebook {
             const chatInput = document.querySelector('.chat-input-wrapper');
             if (chatInput) chatInput.style.display = 'none';
 
-            // 显示公开标识
+            // 显示공개标识
             this.showPublicBadge();
         } else {
             workspace.classList.remove('readonly-mode');
@@ -336,7 +336,7 @@ class OpenNotebook {
         }
     }
 
-    // 显示公开标识
+    // 显示공개标识
     showPublicBadge() {
         // 移除已存在的 badge
         const existingBadge = document.querySelector('.public-badge');
@@ -350,7 +350,7 @@ class OpenNotebook {
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M5 9l2-2 2 2m-4 0l2-2 2-2"/>
                 </svg>
-                <span>公开</span>
+                <span>공개</span>
             `;
             nameDisplay.parentNode.appendChild(badge);
         }
@@ -370,7 +370,7 @@ class OpenNotebook {
                 return true;  // Notebook found and loaded
             } else {
                 // Notebook not found or user doesn't have access
-                this.setStatus('笔记本不存在或无权访问', true);
+                this.setStatus('노트북不存在或无权访问', true);
                 return false;  // Notebook not found
             }
         }
@@ -491,7 +491,7 @@ class OpenNotebook {
                 const style = this.infographStyles.find(s => s.id === styleId);
                 stylePickerBtn.title = `风格: ${style ? style.name : styleId}`;
             } else {
-                stylePickerBtn.title = '选择风格';
+                stylePickerBtn.title = '선택风格';
             }
         }
 
@@ -748,7 +748,7 @@ class OpenNotebook {
         } catch (error) {
             clearTimeout(id);
             if (error.name === 'AbortError') {
-                throw new Error('请求超时，请稍后重试');
+                throw new Error('请求超时，请稍后다시 시도');
             }
             throw error;
         }
@@ -771,6 +771,61 @@ class OpenNotebook {
         }
     }
 
+    getUserAvatarSrc(user) {
+        if (user?.avatar_url) {
+            return user.avatar_url;
+        }
+
+        const label = (user?.name || user?.email || 'U').trim();
+        const initial = Array.from(label)[0] || 'U';
+        const svg = `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+                <rect width="64" height="64" rx="32" fill="#1f2937"></rect>
+                <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle"
+                    font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#f9fafb">${initial.toUpperCase()}</text>
+            </svg>
+        `;
+
+        return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+    }
+
+    getLoginProviderName(provider) {
+        const providerNames = {
+            local: 'ID/PW',
+            test: '테스트 계정',
+            github: 'GitHub',
+            google: 'Google'
+        };
+        return providerNames[provider] || provider;
+    }
+
+    setLoginModalError(message = '') {
+        const errorEl = document.getElementById('loginError');
+        if (!errorEl) return;
+
+        errorEl.textContent = message;
+        errorEl.classList.toggle('hidden', !message);
+    }
+
+    async applyLoginState(data, statusMessage) {
+        this.token = data.token;
+        this.currentUser = data.user;
+        localStorage.setItem('token', this.token);
+        document.cookie = `token=${this.token}; path=/; SameSite=Lax`;
+
+        await this.initAuth();
+
+        if (!this.currentPublicToken) {
+            await this.loadNotebooks();
+        }
+
+        this.closeLoginModal();
+
+        if (statusMessage) {
+            this.setStatus(statusMessage);
+        }
+    }
+
     updateAuthUI() {
         // Landing page auth UI
         const authContainer = document.getElementById('authContainer');
@@ -786,20 +841,18 @@ class OpenNotebook {
         const userNameWorkspace = document.getElementById('userNameWorkspace');
 
         if (this.currentUser) {
-            // Get provider display name
-            const providerNames = {
-                'github': 'GitHub',
-                'google': 'Google'
-            };
-            const providerName = providerNames[this.currentUser.provider] || this.currentUser.provider;
-            const hashIdDisplay = this.currentUser.hash_id ? `用户ID: ${this.currentUser.hash_id}\n` : '';
-            const tooltipText = `登录方式: ${providerName}\n${hashIdDisplay}账号: ${this.currentUser.email}`;
+            const providerName = this.getLoginProviderName(this.currentUser.provider);
+            const hashIdDisplay = this.currentUser.hash_id ? `사용자ID: ${this.currentUser.hash_id}\n` : '';
+            const accountLabel = this.currentUser.provider === 'local' ? 'ID' : '계정';
+            const accountValue = this.currentUser.email || this.currentUser.name || '-';
+            const tooltipText = `로그인 방식: ${providerName}\n${hashIdDisplay}${accountLabel}: ${accountValue}`;
+            const avatarSrc = this.getUserAvatarSrc(this.currentUser);
 
             // Update landing page
             if (btnLogin) btnLogin.classList.add('hidden');
             if (userProfile) userProfile.classList.remove('hidden');
             if (userAvatar) {
-                userAvatar.src = this.currentUser.avatar_url;
+                userAvatar.src = avatarSrc;
                 userAvatar.title = tooltipText;
             }
             if (userName) userName.textContent = this.currentUser.name;
@@ -808,7 +861,7 @@ class OpenNotebook {
             if (btnLoginWorkspace) btnLoginWorkspace.classList.add('hidden');
             if (userProfileWorkspace) userProfileWorkspace.classList.remove('hidden');
             if (userAvatarWorkspace) {
-                userAvatarWorkspace.src = this.currentUser.avatar_url;
+                userAvatarWorkspace.src = avatarSrc;
                 userAvatarWorkspace.title = tooltipText;
             }
             if (userNameWorkspace) userNameWorkspace.textContent = this.currentUser.name;
@@ -839,30 +892,28 @@ class OpenNotebook {
             modal.innerHTML = `
                 <div class="login-modal-content">
                     <div class="login-modal-header">
-                        <h3>选择登录方式</h3>
+                        <h3>로그인</h3>
                         <button class="btn-close-login" id="btnCloseLoginModal">×</button>
                     </div>
                     <div class="login-modal-body">
-                        <button class="btn-login-provider" id="btnLoginGithub">
-                            <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
-                            </svg>
-                            使用 GitHub 登录
-                        </button>
-                        <button class="btn-login-provider" id="btnLoginGoogle">
-                            <svg width="20" height="20" viewBox="0 0 16 16">
-                                <path fill="#4285F4" d="M14.9 8.16c0-.95-.08-1.65-.21-2.37H8v4.4h3.83c-.17.96-.69 2.05-1.55 2.68v2.19h2.48c1.46-1.34 2.3-3.31 2.3-5.64z"/>
-                                <path fill="#34A853" d="M8 16c2.07 0 3.83-.69 5.11-1.87l-2.48-2.19c-.69.46-1.57.73-2.63.73-2.02 0-3.74-1.37-4.35-3.19H1.11v2.26C2.38 13.89 4.99 16 8 16z"/>
-                                <path fill="#FBBC05" d="M3.65 9.52c-.16-.46-.25-.95-.25-1.47s.09-1.01.25-1.47V4.48H1.11C.4 5.87 0 7.39 0 8s.4 2.13 1.11 3.52l2.54-2z"/>
-                                <path fill="#EA4335" d="M8 3.24c1.14 0 2.17.39 2.98 1.15l2.2-2.2C11.83.87 10.07 0 8 0 4.99 0 2.38 2.11 1.11 4.48l2.54 2.26c.61-1.82 2.33-3.5 4.35-3.5z"/>
-                            </svg>
-                            使用 Google 登录
-                        </button>
+                        <p class="login-modal-copy">등록된 로컬 계정의 아이디와 비밀번호를 입력하세요.</p>
+                        <form id="loginForm" class="login-form">
+                            <label class="login-field">
+                                <span>아이디</span>
+                                <input id="loginId" type="text" autocomplete="username" placeholder="아이디" />
+                            </label>
+                            <label class="login-field">
+                                <span>비밀번호</span>
+                                <input id="loginPassword" type="password" autocomplete="current-password" placeholder="비밀번호" />
+                            </label>
+                            <div id="loginError" class="login-error hidden"></div>
+                            <button type="submit" class="btn-login-submit" id="btnSubmitLogin">로그인</button>
+                        </form>
                         <button class="btn-login-provider btn-test-login" id="btnLoginTest" style="display: none;">
                             <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor">
                                 <path d="M8 0C3.58 0 0 3.58 0 8s3.58 8 8 8 8-3.58 8-8-3.58-8-8-8zm1 12H7V7h2v5zm0-6H7V4h2v2z"/>
                             </svg>
-                            使用测试账号登录
+                            테스트 계정 로그인
                         </button>
                     </div>
                 </div>
@@ -873,26 +924,36 @@ class OpenNotebook {
             document.getElementById('btnCloseLoginModal').addEventListener('click', () => {
                 this.closeLoginModal();
             });
-            document.getElementById('btnLoginGithub').addEventListener('click', () => {
-                this.loginWithProvider('github');
-            });
-            document.getElementById('btnLoginGoogle').addEventListener('click', () => {
-                this.loginWithProvider('google');
+            document.getElementById('loginForm').addEventListener('submit', (event) => {
+                event.preventDefault();
+                this.loginWithCredentials();
             });
             document.getElementById('btnLoginTest').addEventListener('click', () => {
                 this.loginWithTestAccount();
             });
+            modal.addEventListener('click', (event) => {
+                if (event.target === modal) {
+                    this.closeLoginModal();
+                }
+            });
         }
+
+        const loginIdInput = document.getElementById('loginId');
+        const passwordInput = document.getElementById('loginPassword');
+        if (loginIdInput) loginIdInput.value = '';
+        if (passwordInput) passwordInput.value = '';
+        this.setLoginModalError('');
 
         // Check if test mode is enabled and show test login button
         this.checkTestMode().then(enabled => {
             const testBtn = document.getElementById('btnLoginTest');
-            if (testBtn && enabled) {
-                testBtn.style.display = 'flex';
+            if (testBtn) {
+                testBtn.style.display = enabled ? 'flex' : 'none';
             }
         });
 
         modal.classList.add('active');
+        requestAnimationFrame(() => loginIdInput?.focus());
     }
 
     async checkTestMode() {
@@ -908,8 +969,63 @@ class OpenNotebook {
         return false;
     }
 
+    async loginWithCredentials() {
+        const loginIdInput = document.getElementById('loginId');
+        const passwordInput = document.getElementById('loginPassword');
+        const submitButton = document.getElementById('btnSubmitLogin');
+
+        const loginId = loginIdInput?.value?.trim() || '';
+        const password = passwordInput?.value || '';
+
+        if (!loginId || !password) {
+            this.setLoginModalError('아이디와 비밀번호를 모두 입력하세요.');
+            return;
+        }
+
+        this.setLoginModalError('');
+
+        if (submitButton) {
+            submitButton.disabled = true;
+            submitButton.textContent = '로그인 중...';
+        }
+
+        try {
+            const response = await fetch('/auth/login', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    id: loginId,
+                    password
+                })
+            });
+
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                throw new Error(error.error || '로그인에 실패했습니다.');
+            }
+
+            const data = await response.json();
+            await this.applyLoginState(data, '로그인되었습니다');
+        } catch (error) {
+            console.error('Local login failed:', error);
+            this.setLoginModalError(error.message);
+        } finally {
+            if (submitButton) {
+                submitButton.disabled = false;
+                submitButton.textContent = '로그인';
+            }
+        }
+    }
+
     async loginWithTestAccount() {
-        this.closeLoginModal();
+        const testButton = document.getElementById('btnLoginTest');
+        this.setLoginModalError('');
+
+        if (testButton) {
+            testButton.disabled = true;
+        }
 
         try {
             const response = await fetch('/auth/test-login', {
@@ -925,16 +1041,14 @@ class OpenNotebook {
             }
 
             const data = await response.json();
-            this.token = data.token;
-            this.currentUser = data.user;
-            localStorage.setItem('token', this.token);
-            document.cookie = `token=${this.token}; path=/; SameSite=Lax`;
-
-            await this.initAuth();
-            this.setStatus('测试账号登录成功');
+            await this.applyLoginState(data, '테스트 계정으로 로그인되었습니다');
         } catch (error) {
             console.error('Test login failed:', error);
-            this.showError('测试登录失败: ' + error.message);
+            this.setLoginModalError('테스트 로그인 실패: ' + error.message);
+        } finally {
+            if (testButton) {
+                testButton.disabled = false;
+            }
         }
     }
 
@@ -943,47 +1057,11 @@ class OpenNotebook {
         if (modal) {
             modal.classList.remove('active');
         }
-    }
-
-    loginWithProvider(provider) {
-        this.closeLoginModal();
-
-        // Open popup
-        const width = 600;
-        const height = 700;
-        const left = (screen.width - width) / 2;
-        const top = (screen.height - height) / 2;
-
-        window.open(
-            `/auth/login/${provider}`,
-            'NotexLogin',
-            `width=${width},height=${height},top=${top},left=${left}`
-        );
-
-        // Listen for message with origin validation
-        const messageHandler = (event) => {
-            // Validate origin for security
-            if (event.origin !== window.location.origin) {
-                console.warn('Received message from untrusted origin:', event.origin);
-                return;
-            }
-
-            if (event.data.token && event.data.user) {
-                this.token = event.data.token;
-                this.currentUser = event.data.user;
-                localStorage.setItem('token', this.token);
-
-                // Also set token as cookie for image loading
-                document.cookie = `token=${this.token}; path=/; SameSite=Lax`;
-
-                this.updateAuthUI();
-
-                // Reload data
-                this.loadNotebooks();
-            }
-        };
-
-        window.addEventListener('message', messageHandler, { once: true });
+        const passwordInput = document.getElementById('loginPassword');
+        if (passwordInput) {
+            passwordInput.value = '';
+        }
+        this.setLoginModalError('');
     }
 
     handleLogout() {
@@ -1005,7 +1083,7 @@ class OpenNotebook {
         this.switchView('landing');
     }
 
-    // 笔记本方法
+    // 노트북方法
     async loadNotebooks() {
         // Always load public notebooks showcase (regardless of private notebooks)
         await this.loadPublicNotebooksShowcase();
@@ -1031,9 +1109,9 @@ class OpenNotebook {
         } catch (error) {
             // 401 Unauthorized is expected for non-logged-in users, don't show error
             if (error.message && !error.message.includes('401')) {
-                console.warn('用户未登录，跳过私有笔记本加载');
+                console.warn('사용자未로그인，跳过私有노트북불러오는 중');
             } else {
-                this.showError('加载笔记本失败');
+                this.showError('불러오는 중노트북失败');
             }
         }
     }
@@ -1057,8 +1135,8 @@ class OpenNotebook {
                         <line x1="20" y1="24" x2="44" y2="24"/>
                         <line x1="20" y1="32" x2="40" y2="32"/>
                     </svg>
-                    <p>开启你的知识之旅</p>
-                    <button class="btn-primary" onclick="app.showNewNotebookModal()">创建第一个笔记本</button>
+                    <p>새 노트북으로 지식 여정을 시작하세요</p>
+                    <button class="btn-primary" onclick="app.showNewNotebookModal()">첫 노트북 만들기</button>
                 </div>
             `;
             return;
@@ -1070,22 +1148,22 @@ class OpenNotebook {
 
             card.dataset.id = nb.id;
             card.querySelector('.notebook-card-name').textContent = nb.name;
-            card.querySelector('.notebook-card-desc').textContent = nb.description || '暂无描述';
+            card.querySelector('.notebook-card-desc').textContent = nb.description || '없음설명';
 
             // 直接使用从 API 获取的统计信息
-            card.querySelector('.stat-sources').textContent = `${nb.source_count || 0} 来源`;
-            card.querySelector('.stat-notes').textContent = `${nb.note_count || 0} 笔记`;
+            card.querySelector('.stat-sources').textContent = `${nb.source_count || 0} 자료`;
+            card.querySelector('.stat-notes').textContent = `${nb.note_count || 0} 노트`;
             card.querySelector('.stat-date').textContent = this.formatDate(nb.created_at);
 
-            // 更新分享按钮状态
+            // 更新공유按钮状态
             const shareCardBtn = clone.querySelector('.btn-share-card');
             if (shareCardBtn) {
                 if (nb.is_public) {
                     shareCardBtn.classList.add('active');
-                    shareCardBtn.setAttribute('title', '已公开');
+                    shareCardBtn.setAttribute('title', '공개됨');
                 } else {
                     shareCardBtn.classList.remove('active');
-                    shareCardBtn.setAttribute('title', '分享');
+                    shareCardBtn.setAttribute('title', '공유');
                 }
 
                 // Share button event
@@ -1104,7 +1182,7 @@ class OpenNotebook {
             const deleteCardBtn = card.querySelector('.btn-delete-card');
             deleteCardBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                if (confirm('确定要删除此笔记本吗？')) {
+                if (confirm('이 노트북을 삭제하시겠습니까?')) {
                     this.deleteNotebook(nb.id);
                 }
             });
@@ -1166,8 +1244,8 @@ class OpenNotebook {
                     <h3 class="public-showcase-card-title">${this.escapeHtml(nb.name)}</h3>
                     <div class="public-showcase-card-footer">
                         <div class="public-showcase-card-stats">
-                            <span>${nb.source_count || 0} 来源</span>
-                            <span>${nb.note_count || 0} 笔记</span>
+                            <span>${nb.source_count || 0} 자료</span>
+                            <span>${nb.note_count || 0} 노트</span>
                         </div>
                         <span class="public-showcase-card-date">${this.formatDate(nb.created_at)}</span>
                     </div>
@@ -1343,7 +1421,7 @@ class OpenNotebook {
                     .trim();
 
                 card.innerHTML = `
-                    <button class="btn-delete-compact-note" title="删除笔记">
+                    <button class="btn-delete-compact-note" title="삭제노트">
                         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
                             <path d="M4.5 4.5L9.5 9.5M9.5 4.5L4.5 9.5"/>
                         </svg>
@@ -1353,7 +1431,7 @@ class OpenNotebook {
                     <p class="note-preview">${plainText}</p>
                     <div class="note-footer">
                         <span>${this.formatDate(note.created_at)}</span>
-                        <span>${note.source_ids?.length || 0} 来源</span>
+                        <span>${note.source_ids?.length || 0} 자료</span>
                     </div>
                 `;
 
@@ -1361,7 +1439,7 @@ class OpenNotebook {
                 const deleteBtn = card.querySelector('.btn-delete-compact-note');
                 deleteBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    if (confirm('确定要删除此笔记吗？')) {
+                    if (confirm('이 노트를 삭제하시겠습니까?')) {
                         this.deleteNote(note.id);
                     }
                 });
@@ -1399,7 +1477,7 @@ class OpenNotebook {
                 <p class="note-preview">${plainText}</p>
                 <div class="note-footer">
                     <span>${this.formatDate(note.created_at)}</span>
-                    <span>${note.source_ids?.length || 0} 来源</span>
+                    <span>${note.source_ids?.length || 0} 자료</span>
                 </div>
             `;
 
@@ -1419,7 +1497,7 @@ class OpenNotebook {
         // Update URL to /notes/:id for shareable links
         this.updateURL(id);
 
-        // 更新分享按钮状态
+        // 更新공유按钮状态
         this.updateShareButtonState();
 
         // Exit readonly mode when switching to private notebook
@@ -1438,31 +1516,31 @@ class OpenNotebook {
             this.loadChatSessions()
         ]);
 
-        this.setStatus(`当前选择: ${this.currentNotebook.name}`);
+        this.setStatus(`현재선택: ${this.currentNotebook.name}`);
     }
 
-    // 更新分享按钮状态
+    // 更新공유按钮状态
     updateShareButtonState() {
         const shareBtn = document.getElementById('btnShareNotebook');
         const shareText = document.getElementById('shareButtonText');
         if (!shareBtn || !this.currentNotebook) return;
 
         if (this.currentNotebook.is_public) {
-            shareText.textContent = '已公开';
+            shareText.textContent = '공개됨';
             shareBtn.classList.add('active');
         } else {
-            shareText.textContent = '分享';
+            shareText.textContent = '공유';
             shareBtn.classList.remove('active');
         }
     }
 
-    // 显示分享对话框
+    // 显示공유대화框
     showShareDialog(notebook) {
         this.currentShareNotebook = notebook;
         const modal = document.getElementById('shareModal');
         const overlay = document.getElementById('modalOverlay');
 
-        // 设置笔记本名称
+        // 设置노트북이름
         document.getElementById('shareNotebookName').textContent = notebook.name;
 
         // 更新状态显示
@@ -1473,7 +1551,7 @@ class OpenNotebook {
         overlay.classList.add('active');
     }
 
-    // 更新分享对话框状态
+    // 更新공유대화框状态
     updateShareModalState(notebook) {
         const statusIcon = document.getElementById('shareStatusIcon');
         const statusText = document.getElementById('shareStatusText');
@@ -1484,22 +1562,22 @@ class OpenNotebook {
         if (notebook.is_public) {
             statusIcon.className = 'status-icon public';
             statusIcon.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l2-2 2 2m-4 0l2-2 2-2"/></svg>';
-            statusText.textContent = '笔记本已公开';
+            statusText.textContent = '노트북 공개됨';
             linkSection.style.display = 'flex';
             linkInput.value = `${window.location.origin}/public/${notebook.public_token}`;
-            toggleBtn.textContent = '取消公开';
+            toggleBtn.textContent = '공개 취소';
             toggleBtn.className = 'btn-secondary';
         } else {
             statusIcon.className = 'status-icon private';
             statusIcon.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="8" height="4" rx="1"/></svg>';
-            statusText.textContent = '笔记本未公开';
+            statusText.textContent = '노트북 비공개';
             linkSection.style.display = 'none';
-            toggleBtn.textContent = '公开笔记本';
+            toggleBtn.textContent = '공개하기';
             toggleBtn.className = 'btn-primary';
         }
     }
 
-    // 关闭分享对话框
+    // 닫기공유대화框
     closeShareModal() {
         const modal = document.getElementById('shareModal');
         const overlay = document.getElementById('modalOverlay');
@@ -1508,26 +1586,26 @@ class OpenNotebook {
         this.currentShareNotebook = null;
     }
 
-    // 复制分享链接
+    // 复制공유链接
     copyShareLink() {
         const linkInput = document.getElementById('shareLinkInput');
         linkInput.select();
         linkInput.setSelectionRange(0, 99999); // For mobile devices
 
         navigator.clipboard.writeText(linkInput.value).then(() => {
-            this.showToast('链接已复制到剪贴板', 'success');
+            this.showToast('링크를 클립보드에 복사했습니다', 'success');
         }).catch(() => {
             // Fallback
             try {
                 document.execCommand('copy');
-                this.showToast('链接已复制到剪贴板', 'success');
+                this.showToast('링크를 클립보드에 복사했습니다', 'success');
             } catch (err) {
-                this.showError('复制失败，请手动复制');
+                this.showError('복사에 실패했습니다. 직접 복사해주세요');
             }
         });
     }
 
-    // 切换笔记本公开状态（从对话框调用）
+    // 切换노트북공개状态（从대화框调用）
     async toggleShareFromModal() {
         if (!this.currentShareNotebook) return;
 
@@ -1538,27 +1616,27 @@ class OpenNotebook {
                 body: JSON.stringify({ is_public: newPublicState })
             });
 
-            // 更新当前笔记本
+            // 更新현재노트북
             if (this.currentNotebook && this.currentNotebook.id === this.currentShareNotebook.id) {
                 this.currentNotebook = result;
                 this.updateShareButtonState();
             }
 
-            // 更新笔记本列表中的数据
+            // 更新노트북列表中的数据
             const nb = this.notebooks.find(n => n.id === this.currentShareNotebook.id);
             if (nb) {
                 nb.is_public = result.is_public;
                 nb.public_token = result.public_token;
             }
 
-            // 更新对话框状态
+            // 更新대화框状态
             this.currentShareNotebook = result;
             this.updateShareModalState(result);
 
-            // 刷新笔记本列表
+            // 새로고침노트북列表
             this.renderNotebooks();
 
-            this.showToast(newPublicState ? '笔记本已公开' : '笔记本已取消公开', 'success');
+            this.showToast(newPublicState ? '노트북이 공개되었습니다' : '노트북 공개를 취소했습니다', 'success');
         } catch (error) {
             this.showError(`操作失败: ${error.message}`);
         }
@@ -1576,17 +1654,17 @@ class OpenNotebook {
             this.startEditingNotebookName();
         });
 
-        // 点击保存按钮
+        // 点击저장按钮
         saveBtn.addEventListener('click', () => {
             this.saveNotebookName();
         });
 
-        // 点击取消按钮
+        // 点击취소按钮
         cancelBtn.addEventListener('click', () => {
             this.cancelEditNotebookName();
         });
 
-        // 输入框回车保存
+        // 입력框回车저장
         nameInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 this.saveNotebookName();
@@ -1613,7 +1691,7 @@ class OpenNotebook {
         const newName = nameInput.value.trim();
 
         if (!newName) {
-            this.showError('笔记本名称不能为空');
+            this.showError('노트북이름不能为空');
             return;
         }
 
@@ -1623,7 +1701,7 @@ class OpenNotebook {
         }
 
         try {
-            this.showLoading('保存中...');
+            this.showLoading('저장中...');
 
             const updated = await this.api(`/notebooks/${this.currentNotebook.id}`, {
                 method: 'PUT',
@@ -1651,7 +1729,7 @@ class OpenNotebook {
             document.getElementById('currentNotebookName').textContent = newName;
             this.cancelEditNotebookName();
             this.hideLoading();
-            this.setStatus('笔记本名称已更新');
+            this.setStatus('노트북이름已更新');
 
         } catch (error) {
             this.hideLoading();
@@ -1702,7 +1780,7 @@ class OpenNotebook {
         if (chatInput) {
             chatInput.value = prompt;
             chatInput.focus();
-            // 触发输入事件以便可以开始输入
+            // 触发입력事件以便可以开始입력
             chatInput.dispatchEvent(new Event('input'));
         }
     }
@@ -1760,7 +1838,7 @@ class OpenNotebook {
         const form = e.target;
         const data = new FormData(form);
 
-        this.showLoading('处理中...');
+        this.showLoading('처리中...');
 
         try {
             const notebook = await this.api('/notebooks', {
@@ -1807,7 +1885,7 @@ class OpenNotebook {
             this.renderNotebooks();
             this.updateFooter();
         } catch (error) {
-            this.showError('删除笔记本失败: ' + error.message);
+            this.showError('삭제노트북失败: ' + error.message);
         }
     }
 
@@ -1822,8 +1900,8 @@ class OpenNotebook {
                     <line x1="28" y1="32" x2="40" y2="32"/>
                     <line x1="28" y1="40" x2="36" y2="40"/>
                 </svg>
-                <p>添加来源以开始</p>
-                <p class="empty-hint">支持 PDF, TXT, MD, DOCX, HTML</p>
+                <p>추가자료以开始</p>
+                <p class="empty-hint">지원 PDF, TXT, MD, DOCX, HTML</p>
             </div>
         `;
 
@@ -1834,8 +1912,8 @@ class OpenNotebook {
                     <path d="M12 4 L36 4 L40 8 L40 44 L12 44 Z"/>
                     <polyline points="36,4 36,8 40,8"/>
                 </svg>
-                <p>暂无笔记</p>
-                <p class="empty-hint">使用转换从来源生成笔记</p>
+                <p>없음노트</p>
+                <p class="empty-hint">使用转换从자료生成노트</p>
             </div>
         `;
 
@@ -1846,15 +1924,15 @@ class OpenNotebook {
                     <circle cx="20" cy="12" r="6"/>
                     <path d="M8 38 C8 28 14 22 20 22 C26 22 32 28 32 38"/>
                 </svg>
-                <h3>与来源对话</h3>
-                <p>询问关于笔记本内容的问题</p>
+                <h3>与자료대화</h3>
+                <p>询问关于노트북내용的질문</p>
             </div>
         `;
 
         this.currentChatSession = null;
     }
 
-    // 来源方法
+    // 자료方法
     async loadSources() {
         if (!this.currentNotebook) return;
 
@@ -1887,7 +1965,7 @@ class OpenNotebook {
                 card.dataset.status = source.status || 'completed';
                 card.querySelector('.source-type-badge').textContent = source.type;
                 card.querySelector('.source-name').textContent = source.name;
-                card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '文本来源';
+                card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '텍스트자료';
                 card.querySelector('.chunk-count').textContent = source.chunk_count || 0;
 
                 // Add progress indicator for processing sources
@@ -1907,7 +1985,7 @@ class OpenNotebook {
                 if (source.status === 'error') {
                     const errorIndicator = document.createElement('div');
                     errorIndicator.className = 'source-error';
-                    errorIndicator.textContent = source.error_msg || '处理失败';
+                    errorIndicator.textContent = source.error_msg || '처리失败';
                     card.appendChild(errorIndicator);
                 }
 
@@ -1933,7 +2011,7 @@ class OpenNotebook {
 
             this.updateFooter();
         } catch (error) {
-            console.error('加载来源失败:', error);
+            console.error('불러오는 중자료失败:', error);
         }
     }
 
@@ -2004,7 +2082,7 @@ class OpenNotebook {
             card.dataset.id = source.id;
             card.querySelector('.source-type-badge').textContent = source.type;
             card.querySelector('.source-name').textContent = source.name;
-            card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '文本来源';
+            card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '텍스트자료';
             card.querySelector('.chunk-count').textContent = source.chunk_count || 0;
 
             const icon = this.getSourceIcon(source.type);
@@ -2059,7 +2137,7 @@ class OpenNotebook {
 
             item.querySelector('.note-preview').textContent = plainText;
             item.querySelector('.note-date').textContent = this.formatDate(note.created_at);
-            item.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 来源`;
+            item.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 자료`;
 
             // Remove delete button for public notebooks
             const deleteBtn = item.querySelector('.btn-delete-note');
@@ -2081,7 +2159,7 @@ class OpenNotebook {
 
     showAddSourceModal() {
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
         document.getElementById('addSourceModal').classList.add('active');
@@ -2093,7 +2171,7 @@ class OpenNotebook {
         if (!files.length) return;
 
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
@@ -2148,7 +2226,7 @@ class OpenNotebook {
         card.dataset.status = source.status || 'pending';
         card.querySelector('.source-type-badge').textContent = source.type;
         card.querySelector('.source-name').textContent = source.name;
-        card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '等待中...';
+        card.querySelector('.source-meta').textContent = this.formatFileSize(source.file_size) || '대기中...';
         card.querySelector('.chunk-count').textContent = '0';
         
         const icon = this.getSourceIcon(source.type);
@@ -2300,13 +2378,13 @@ class OpenNotebook {
     getStatusText(status, progress) {
         switch (status) {
             case 'pending':
-                return '等待处理...';
+                return '대기처리...';
             case 'processing':
-                return `处理中... ${progress}%`;
+                return `처리中... ${progress}%`;
             case 'completed':
-                return '完成 ✓';
+                return '완료 ✓';
             case 'error':
-                return '处理失败';
+                return '처리失败';
             default:
                 return `${progress}%`;
         }
@@ -2391,7 +2469,7 @@ class OpenNotebook {
         const form = e.target;
         const data = new FormData(form);
 
-        this.showLoading('处理中...');
+        this.showLoading('처리中...');
 
         try {
             await this.api(`/notebooks/${this.currentNotebook.id}/sources`, {
@@ -2419,7 +2497,7 @@ class OpenNotebook {
         const form = e.target;
         const data = new FormData(form);
 
-        this.showLoading('获取网址内容中...');
+        this.showLoading('获取URL내용中...');
 
         try {
             await this.api(`/notebooks/${this.currentNotebook.id}/sources`, {
@@ -2461,11 +2539,11 @@ class OpenNotebook {
             await this.loadSources();
             await this.updateCurrentNotebookCounts();
         } catch (error) {
-            this.showError('移除来源失败');
+            this.showError('移除자료失败');
         }
     }
 
-    // 笔记方法
+    // 노트方法
     async loadNotes() {
         if (!this.currentNotebook) return;
 
@@ -2485,7 +2563,7 @@ class OpenNotebook {
             this.cache.set(cacheKey, notes);
             
             if (countHeader) {
-                countHeader.textContent = `笔记 (${notes.length})`;
+                countHeader.textContent = `노트 (${notes.length})`;
             }
 
             if (notes.length === 0) {
@@ -2495,8 +2573,8 @@ class OpenNotebook {
                             <path d="M12 4 L36 4 L40 8 L40 44 L12 44 Z"/>
                             <polyline points="36,4 36,8 40,8"/>
                         </svg>
-                        <p>暂无笔记</p>
-                        <p class="empty-hint">使用转换从来源生成笔记</p>
+                        <p>없음노트</p>
+                        <p class="empty-hint">使用转换从자료生成노트</p>
                     </div>
                 `;
                 return;
@@ -2523,7 +2601,7 @@ class OpenNotebook {
 
                 item.querySelector('.note-preview').textContent = plainText;
                 item.querySelector('.note-date').textContent = this.formatDate(note.created_at);
-                item.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 来源`;
+                item.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 자료`;
 
                 const deleteBtn = item.querySelector('.btn-delete-note');
                 deleteBtn.addEventListener('click', () => {
@@ -2541,7 +2619,7 @@ class OpenNotebook {
 
             this.updateFooter();
         } catch (error) {
-            console.error('加载笔记失败:', error);
+            console.error('불러오는 중노트失败:', error);
         }
     }
 
@@ -2555,10 +2633,10 @@ class OpenNotebook {
         const content = this.rewriteImageUrlsForPublic(note.content);
         const renderedContent = marked.parse(content);
 
-        // 信息图错误提示 HTML
+        // 인포그래픽오류提示 HTML
         let infographicErrorHTML = '';
         if (note.type === 'infograph' && note.metadata?.image_error) {
-            const fullPrompt = note.content + '\n\n**注意：无论来源是什么语言，请务必使用中文**';
+            const fullPrompt = note.content + '\n\n**注意：无论자료是什么语言，请务必使用中文**';
             const escapedPrompt = this.escapeHtml(fullPrompt);
             const escapedError = this.escapeHtml(note.metadata.image_error);
 
@@ -2571,7 +2649,7 @@ class OpenNotebook {
                             <line x1="10" y1="16" x2="10" y2="16"/>
                         </svg>
                         <div>
-                            <strong>图片生成失败</strong>
+                            <strong>이미지生成失败</strong>
                             <p>${escapedError}</p>
                         </div>
                     </div>
@@ -2989,7 +3067,7 @@ class OpenNotebook {
                 this.renderNotesCompactGrid();
             }
         } catch (error) {
-            this.showError('删除笔记失败');
+            this.showError('삭제노트失败');
             // Reload to restore if deletion failed
             await this.loadNotes();
             this.renderNotesCompactGrid();
@@ -2999,11 +3077,11 @@ class OpenNotebook {
     // 转换方法
     async handleTransform(type, element) {
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
-        // 洞察按钮：在新窗口打开 insight.rpcx.io
+        // 인사이트按钮：새 창에서 열기 insight.rpcx.io
         if (type === 'insight') {
             window.open('https://insight.rpcx.io', '_blank');
             return;
@@ -3011,34 +3089,34 @@ class OpenNotebook {
 
         const sources = await this.api(`/notebooks/${this.currentNotebook.id}/sources`);
         if (sources.length === 0) {
-            this.showError('请先添加来源');
+            this.showError('먼저추가자료');
             return;
         }
 
         const customPrompt = document.getElementById('customPrompt').value;
-        const typeName = this.noteTypeNameMap[type] || '内容';
+        const typeName = this.noteTypeNameMap[type] || '내용';
 
         // 1. 开始动画
         if (element) {
             element.classList.add('loading');
         }
 
-        // 2. 添加占位笔记
+        // 2. 추가占位노트
         const notesContainer = document.getElementById('notesList');
         const template = document.getElementById('noteTemplate');
         const placeholder = template.content.cloneNode(true).querySelector('.note-item');
         
         placeholder.classList.add('placeholder');
         placeholder.querySelector('.note-title').textContent = `正在生成${typeName}...`;
-        placeholder.querySelector('.note-preview').textContent = 'AI 正在分析您的来源并撰写笔记，请稍候...';
-        placeholder.querySelector('.note-date').textContent = '刚刚';
+        placeholder.querySelector('.note-preview').textContent = 'AI 正在分析您的자료并撰写노트，请稍候...';
+        placeholder.querySelector('.note-date').textContent = '방금';
         placeholder.querySelector('.note-type-badge').textContent = type.toUpperCase();
         
-        // 占位符暂不显示删除按钮
+        // 占位符暂不显示삭제按钮
         const delBtn = placeholder.querySelector('.btn-delete-note');
         if (delBtn) delBtn.style.display = 'none';
         
-        // 如果有“暂无笔记”状态，先清空
+        // 如果有“없음노트”状态，先비우기
         const emptyState = notesContainer.querySelector('.empty-state');
         if (emptyState) emptyState.remove();
         
@@ -3068,7 +3146,7 @@ class OpenNotebook {
             // 3. 停止动画并更新占位符
             if (element) element.classList.remove('loading');
 
-            // 替换占位符内容
+            // 替换占位符내용
             placeholder.classList.remove('placeholder');
             placeholder.dataset.id = note.id;
             placeholder.querySelector('.note-title').textContent = note.title;
@@ -3083,9 +3161,9 @@ class OpenNotebook {
                 .trim();
             
             placeholder.querySelector('.note-preview').textContent = plainText;
-            placeholder.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 来源`;
+            placeholder.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 자료`;
 
-            // 恢复删除按钮并绑定事件
+            // 恢复삭제按钮并绑定事件
             if (delBtn) {
                 delBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -3104,9 +3182,9 @@ class OpenNotebook {
             this.updateFooter();
             document.getElementById('customPrompt').value = '';
 
-            // 检查信息图生成是否失败
+            // 检查인포그래픽生成是否失败
             if (type === 'infograph' && note.metadata?.image_error) {
-                this.showWarn(`信息图图片生成失败: ${note.metadata.image_error}\n\n生成的 prompt 可在笔记中查看`);
+                this.showWarn(`인포그래픽이미지生成失败: ${note.metadata.image_error}\n\n生成的 prompt 可在노트中查看`);
             } else {
                 this.setStatus(`成功生成 ${typeName}`);
             }
@@ -3141,16 +3219,16 @@ class OpenNotebook {
 
             if (sessionList) {
                 if (this.chatSessions.length === 0) {
-                    sessionList.innerHTML = '<p class="text-muted">暂无对话历史</p>';
+                    sessionList.innerHTML = '<p class="text-muted">없음대화기록</p>';
                 } else {
                     sessionList.innerHTML = sessions.map(session => `
                         <div class="chat-session-item ${session.id === this.currentChatSession ? 'active' : ''}"
                              data-session-id="${session.id}">
                             <div class="session-content">
-                                <div class="session-title">${session.title || '新对话'}</div>
+                                <div class="session-title">${session.title || '新대화'}</div>
                                 <div class="session-time">${this.formatTime(session.updated_at)}</div>
                             </div>
-                            <button class="btn-delete-session" data-session-id="${session.id}" title="删除对话">
+                            <button class="btn-delete-session" data-session-id="${session.id}" title="삭제대화">
                                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M2 4h10M5 4v8M9 4v8M3 4l1 9M11 4l-1 9"/>
                                 </svg>
@@ -3184,14 +3262,14 @@ class OpenNotebook {
                 await this.loadNotebookOverview();
             }
         } catch (error) {
-            console.error('加载对话失败:', error);
+            console.error('불러오는 중대화失败:', error);
         }
     }
 
     // Handle new chat session
     async handleNewChatSession() {
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
@@ -3204,7 +3282,7 @@ class OpenNotebook {
                 this.currentChatSession = null;
                 this.switchPanelTab('chat');
                 this.showWelcomeMessage();
-                this.setStatus('已开始新对话');
+                this.setStatus('已开始新대화');
                 return;
             }
         }
@@ -3213,7 +3291,7 @@ class OpenNotebook {
         this.currentChatSession = null;
         this.switchPanelTab('chat');
         this.showWelcomeMessage();
-        this.setStatus('已开始新对话');
+        this.setStatus('已开始新대화');
     }
 
     // Show welcome message
@@ -3225,8 +3303,8 @@ class OpenNotebook {
                     <circle cx="20" cy="12" r="6"/>
                     <path d="M8 38 C8 28 14 22 20 22 C26 22 32 28 32 38"/>
                 </svg>
-                <h3>与来源对话</h3>
-                <p>询问关于笔记本内容的问题</p>
+                <h3>与자료대화</h3>
+                <p>询问关于노트북내용的질문</p>
             </div>
         `;
     }
@@ -3234,7 +3312,7 @@ class OpenNotebook {
     // Save current session
     async saveCurrentSession() {
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
@@ -3244,19 +3322,19 @@ class OpenNotebook {
                 const chatMessages = document.getElementById('chatMessages');
                 const messages = chatMessages.querySelectorAll('.chat-message');
                 if (messages.length === 0) {
-                    this.setStatus('当前会话为空，无需保存');
+                    this.setStatus('현재会话为空，无需저장');
                     return;
                 }
                 await this.loadChatSessions();
-                this.setStatus('会话已保存');
+                this.setStatus('会话已저장');
                 return;
             }
 
             // No current session - show message that empty session doesn't need saving
-            this.setStatus('当前会话为空，无需保存');
+            this.setStatus('현재会话为空，无需저장');
         } catch (error) {
             console.error('Failed to save session:', error);
-            this.showError(`保存失败: ${error.message}`);
+            this.showError(`저장失败: ${error.message}`);
         }
     }
 
@@ -3293,19 +3371,19 @@ class OpenNotebook {
             // Scroll to bottom
             container.scrollTop = container.scrollHeight;
         } catch (error) {
-            console.error('加载对话消息失败:', error);
-            this.showError('加载对话消息失败');
+            console.error('불러오는 중대화메시지失败:', error);
+            this.showError('불러오는 중대화메시지失败');
         }
     }
 
     // Handle delete session
     async handleDeleteSession(sessionId) {
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
-        if (!confirm('确定要删除这个对话吗？')) {
+        if (!confirm('确定要삭제这개대화吗？')) {
             return;
         }
 
@@ -3322,27 +3400,27 @@ class OpenNotebook {
 
             // Refresh session list
             this.loadChatSessions();
-            this.setStatus('对话已删除');
+            this.setStatus('대화已삭제');
         } catch (error) {
             console.error('Failed to delete session:', error);
-            this.showError(`删除失败: ${error.message}`);
+            this.showError(`삭제失败: ${error.message}`);
         }
     }
 
     // Handle clear all sessions
     async handleClearSessions() {
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
         const sessions = this.chatSessions || [];
         if (sessions.length === 0) {
-            this.showError('暂无对话历史');
+            this.showError('없음대화기록');
             return;
         }
 
-        if (!confirm(`确定要清空所有对话历史吗？这将删除 ${sessions.length} 个对话。`)) {
+        if (!confirm(`确定要비우기所有대화기록吗？这将삭제 ${sessions.length} 개대화。`)) {
             return;
         }
 
@@ -3357,10 +3435,10 @@ class OpenNotebook {
 
             // Refresh session list
             this.loadChatSessions();
-            this.setStatus('对话历史已清空');
+            this.setStatus('대화기록已비우기');
         } catch (error) {
             console.error('Failed to clear sessions:', error);
-            this.showError(`清空失败: ${error.message}`);
+            this.showError(`비우기失败: ${error.message}`);
         }
     }
 
@@ -3374,22 +3452,22 @@ class OpenNotebook {
 
         // Less than 1 minute
         if (diff < 60000) {
-            return '刚刚';
+            return '방금';
         }
 
         // Less than 1 hour
         if (diff < 3600000) {
-            return `${Math.floor(diff / 60000)}分钟前`;
+            return `${Math.floor(diff / 60000)}분前`;
         }
 
         // Less than 1 day
         if (diff < 86400000) {
-            return `${Math.floor(diff / 3600000)}小时前`;
+            return `${Math.floor(diff / 3600000)}시간前`;
         }
 
         // Less than 7 days
         if (diff < 604800000) {
-            return `${Math.floor(diff / 86400000)}天前`;
+            return `${Math.floor(diff / 86400000)}일 전`;
         }
 
         // Otherwise show date
@@ -3421,7 +3499,7 @@ class OpenNotebook {
                 this.showWelcomeMessage();
             }
         } catch (error) {
-            console.error('加载会话摘要失败:', error);
+            console.error('불러오는 중会话요약失败:', error);
             this.showWelcomeMessage();
         }
     }
@@ -3430,11 +3508,11 @@ class OpenNotebook {
         const container = document.getElementById('chatMessages');
         container.innerHTML = '';
 
-        // 创建概览卡片
+        // 만들기개요卡片
         const overviewCard = document.createElement('div');
         overviewCard.className = 'chat-overview';
 
-        // 摘要部分
+        // 요약部分
         if (overview.summary && overview.summary.trim()) {
             const summaryDiv = document.createElement('div');
             summaryDiv.className = 'overview-summary';
@@ -3447,14 +3525,14 @@ class OpenNotebook {
                         <line x1="16" y1="17" x2="8" y2="17"></line>
                         <polyline points="10 9 9 9 8 9"></polyline>
                     </svg>
-                    <span>笔记本概览</span>
+                    <span>노트북개요</span>
                 </div>
                 <div class="overview-content">${overview.summary}</div>
             `;
             overviewCard.appendChild(summaryDiv);
         }
 
-        // 问题部分
+        // 질문部分
         if (overview.questions && overview.questions.length > 0) {
             const questionsDiv = document.createElement('div');
             questionsDiv.className = 'overview-questions';
@@ -3465,7 +3543,7 @@ class OpenNotebook {
                         <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
                         <path d="M12 17h.01"></path>
                     </svg>
-                    <span>探索问题</span>
+                    <span>探索질문</span>
                 </div>
             `;
 
@@ -3494,7 +3572,7 @@ class OpenNotebook {
         e.preventDefault();
 
         if (!this.currentNotebook) {
-            this.showError('请先选择一个笔记本');
+            this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
@@ -3508,7 +3586,7 @@ class OpenNotebook {
 
         const sources = await this.api(`/notebooks/${this.currentNotebook.id}/sources`);
         if (sources.length === 0) {
-            this.addMessage('assistant', '请先为笔记本添加一些来源。');
+            this.addMessage('assistant', '먼저为노트북추가一些자료。');
             return;
         }
 
@@ -3525,10 +3603,10 @@ class OpenNotebook {
 
             this.addMessage('assistant', response.message, response.sources, response.metadata);
             this.currentChatSession = response.session_id;
-            this.setStatus('就绪');
+            this.setStatus('준비 완료');
         } catch (error) {
-            this.addMessage('assistant', `错误: ${error.message}`);
-            this.setStatus('错误');
+            this.addMessage('assistant', `오류: ${error.message}`);
+            this.setStatus('오류');
         }
     }
 
@@ -3567,7 +3645,7 @@ class OpenNotebook {
                         <line x1="16" y1="17" x2="8" y2="17"></line>
                         <polyline points="10 9 9 9 8 9"></polyline>
                     </svg>
-                    <span>对话摘要</span>
+                    <span>대화요약</span>
                 </div>
                 <div class="summary-content">${metadata.conversation_summary}</div>
             `;
@@ -3604,7 +3682,7 @@ class OpenNotebook {
     }
 
     showLoading(text) {
-        document.getElementById('loadingText').textContent = text || '处理中...';
+        document.getElementById('loadingText').textContent = text || '처리中...';
         document.getElementById('loadingOverlay').classList.add('active');
     }
 
@@ -3656,7 +3734,7 @@ class OpenNotebook {
     }
 
     showError(message) {
-        this.setStatus(`错误: ${message}`);
+        this.setStatus(`오류: ${message}`);
         this.showToast(message, 'error');
     }
 
@@ -3667,7 +3745,7 @@ class OpenNotebook {
     updateFooter() {
         const sourceCount = document.querySelectorAll('.source-card').length;
         const noteCount = document.querySelectorAll('.note-item').length;
-        document.getElementById('footerStats').textContent = `${sourceCount} 来源 · ${noteCount} 笔记`;
+        document.getElementById('footerStats').textContent = `${sourceCount} 자료 · ${noteCount} 노트`;
     }
 
     formatDate(dateString) {
@@ -3675,9 +3753,9 @@ class OpenNotebook {
         const now = new Date();
         const diff = now - date;
 
-        if (diff < 60000) return '刚刚';
-        if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`;
-        if (diff < 86400000) return `${Math.floor(diff / 3600000)}小时前`;
+        if (diff < 60000) return '방금';
+        if (diff < 3600000) return `${Math.floor(diff / 60000)}분前`;
+        if (diff < 86400000) return `${Math.floor(diff / 3600000)}시간前`;
 
         return date.toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' });
     }
@@ -3692,8 +3770,8 @@ class OpenNotebook {
 
         const notebookCard = document.querySelector(`.notebook-card[data-id="${this.currentNotebook.id}"]`);
         if (notebookCard) {
-            notebookCard.querySelector('.stat-sources').textContent = `${sources.length} 来源`;
-            notebookCard.querySelector('.stat-notes').textContent = `${notes.length} 笔记`;
+            notebookCard.querySelector('.stat-sources').textContent = `${sources.length} 자료`;
+            notebookCard.querySelector('.stat-notes').textContent = `${notes.length} 노트`;
         }
     }
 }
@@ -3821,7 +3899,7 @@ class ResourceTabManager {
             this.switchTab(tabData.tabId);
         });
 
-        // Insert after notes_list tab (笔记列表 tab), or at the end if not found
+        // Insert after notes_list tab (노트列表 tab), or at the end if not found
         const notesListTab = tabsContainer.querySelector('.tab-btn[data-tab="notes_list"]');
         if (notesListTab && !notesListTab.classList.contains('hidden')) {
             notesListTab.insertAdjacentElement('afterend', tabBtn);
@@ -4066,10 +4144,10 @@ class TextPreviewer extends BasePreviewer {
                 this.contentEl.innerHTML = marked.parse(text);
                 this.showContent();
             } else {
-                this.showError('该资源没有可显示的文本内容');
+                this.showError('该资源没有可显示的텍스트내용');
             }
         } catch (error) {
-            this.showError('加载文本失败: ' + error.message);
+            this.showError('불러오는 중텍스트失败: ' + error.message);
         }
     }
 
@@ -4291,14 +4369,14 @@ class ImagePreviewer extends BasePreviewer {
                 }, { once: true });
 
                 this.img.addEventListener('error', () => {
-                    this.showError('加载图片失败');
+                    this.showError('불러오는 중이미지失败');
                 }, { once: true });
             } else {
-                this.showError('该资源没有可显示的图片');
+                this.showError('该资源没有可显示的이미지');
             }
         } catch (error) {
             console.error('Image loading error:', error);
-            this.showError('加载图片失败: ' + error.message);
+            this.showError('불러오는 중이미지失败: ' + error.message);
         }
     }
 
@@ -4409,7 +4487,7 @@ class AudioPreviewer extends BasePreviewer {
 
         this.transcriptToggle.addEventListener('click', () => {
             this.transcriptContent.classList.toggle('collapsed');
-            this.transcriptToggle.textContent = this.transcriptContent.classList.contains('collapsed') ? '展开' : '收起';
+            this.transcriptToggle.textContent = this.transcriptContent.classList.contains('collapsed') ? '펼치기' : '접기';
         });
 
         // Keyboard shortcut - save handler reference for cleanup
@@ -4451,10 +4529,10 @@ class AudioPreviewer extends BasePreviewer {
                 }, { once: true });
 
                 this.audio.addEventListener('error', () => {
-                    this.showError('加载音频失败');
+                    this.showError('불러오는 중오디오失败');
                 }, { once: true });
             } else {
-                this.showError('该资源没有可播放的音频');
+                this.showError('该资源没有可播放的오디오');
             }
 
             // Load transcript
@@ -4465,14 +4543,14 @@ class AudioPreviewer extends BasePreviewer {
                 // Don't add collapsed class - keep transcript visible by default
                 // User can click the toggle button to collapse/expand
                 this.transcriptContent.classList.remove('collapsed');
-                this.transcriptToggle.textContent = '收起';
+                this.transcriptToggle.textContent = '접기';
             } else {
                 this.transcriptContent.style.display = 'none';
                 this.transcriptToggle.parentElement.style.display = 'none';
             }
         } catch (error) {
             console.error('Audio loading error:', error);
-            this.showError('加载音频失败: ' + error.message);
+            this.showError('불러오는 중오디오失败: ' + error.message);
         }
     }
 
@@ -4637,7 +4715,7 @@ class PdfPreviewer extends BasePreviewer {
             this.renderPage(this.currentPage);
         } catch (error) {
             console.error('PDF loading error:', error);
-            this.showError('加载 PDF 失败: ' + error.message);
+            this.showError('불러오는 중 PDF 失败: ' + error.message);
         }
     }
 
@@ -4812,7 +4890,7 @@ class UrlPreviewer extends BasePreviewer {
                 this.showError('该资源没有 URL');
             }
         } catch (error) {
-            this.showError('加载 URL 失败: ' + error.message);
+            this.showError('불러오는 중 URL 失败: ' + error.message);
         }
     }
 

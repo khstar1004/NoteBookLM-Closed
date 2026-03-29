@@ -11,8 +11,8 @@ import (
 // Config holds the application configuration
 type Config struct {
 	// Server settings
-	ServerHost string
-	ServerPort string
+	ServerHost    string
+	ServerPort    string
 	MaxUploadSize int64 // Maximum upload file size in bytes (default: 100MB)
 
 	// LLM settings
@@ -61,7 +61,7 @@ type Config struct {
 
 	// Audio transcription
 	EnableVoskTranscriber bool
-	VoskModelPath        string // Path to vosk model directory
+	VoskModelPath         string // Path to vosk model directory
 
 	// Demo settings
 	AllowMultipleNotesOfSameType bool
@@ -73,22 +73,17 @@ type Config struct {
 	// Auth settings
 	JWTSecret string
 
-	// GitHub OAuth
-	GithubClientID     string
-	GithubClientSecret string
-	GithubRedirectURL  string
-
-	// Google OAuth
-	GoogleClientID     string
-	GoogleClientSecret string
-	GoogleRedirectURL  string
+	// Local admin account
+	LocalAdminID       string
+	LocalAdminPassword string
+	LocalAdminName     string
 
 	// Test Mode
-	EnableTestMode     bool
-	TestUserID         string
-	TestUserName       string
-	TestUserEmail      string
-	TestUserAvatar     string
+	EnableTestMode bool
+	TestUserID     string
+	TestUserName   string
+	TestUserEmail  string
+	TestUserAvatar string
 }
 
 // loadEnv loads .env file if it exists (ignoring errors if file not found)
@@ -147,19 +142,15 @@ func LoadConfig() Config {
 
 		JWTSecret: getEnv("JWT_SECRET", "your-secret-key-change-me"),
 
-		GithubClientID:     getEnv("GITHUB_CLIENT_ID", ""),
-		GithubClientSecret: getEnv("GITHUB_CLIENT_SECRET", ""),
-		GithubRedirectURL:  getEnv("GITHUB_REDIRECT_URL", ""),
+		LocalAdminID:       getEnv("LOCAL_ADMIN_ID", "admin"),
+		LocalAdminPassword: getEnv("LOCAL_ADMIN_PASSWORD", "dlsrhdwlsmd"),
+		LocalAdminName:     getEnv("LOCAL_ADMIN_NAME", "admin"),
 
-		GoogleClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
-		GoogleClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
-		GoogleRedirectURL:  getEnv("GOOGLE_REDIRECT_URL", ""),
-
-		EnableTestMode:     getEnvBool("ENABLE_TEST_MODE", false),
-		TestUserID:         getEnv("TEST_USER_ID", "test-user-123"),
-		TestUserName:       getEnv("TEST_USER_NAME", "测试用户"),
-		TestUserEmail:      getEnv("TEST_USER_EMAIL", "test@example.com"),
-		TestUserAvatar:     getEnv("TEST_USER_AVATAR", ""),
+		EnableTestMode: getEnvBool("ENABLE_TEST_MODE", false),
+		TestUserID:     getEnv("TEST_USER_ID", "test-user-123"),
+		TestUserName:   getEnv("TEST_USER_NAME", "테스트 사용자"),
+		TestUserEmail:  getEnv("TEST_USER_EMAIL", "test@example.com"),
+		TestUserAvatar: getEnv("TEST_USER_AVATAR", ""),
 	}
 
 	// Auto-detect provider from base URL or model name
@@ -176,7 +167,7 @@ func LoadConfig() Config {
 func ValidateConfig(cfg Config) error {
 	// Check if at least one LLM provider is configured
 	hasOpenAI := cfg.OpenAIAPIKey != ""
-	hasOllama := cfg.OpenAIBaseURL != "" && contains(cfg.OpenAIBaseURL, "11434")
+	hasOllama := cfg.OllamaBaseURL != ""
 
 	if !hasOpenAI && !hasOllama {
 		return fmt.Errorf("either OPENAI_API_KEY or OLLAMA_BASE_URL must be set")
@@ -259,6 +250,9 @@ func containsMiddle(s, substr string) bool {
 
 // GetBaseURL returns the appropriate base URL for the LLM provider
 func (c *Config) GetBaseURL() string {
+	if c.IsOllama() {
+		return c.OllamaBaseURL
+	}
 	if c.OpenAIBaseURL != "" {
 		return c.OpenAIBaseURL
 	}
@@ -267,7 +261,15 @@ func (c *Config) GetBaseURL() string {
 
 // IsOllama returns true if using Ollama as the LLM provider
 func (c *Config) IsOllama() bool {
-	return c.OpenAIBaseURL != "" && contains(c.OpenAIBaseURL, "11434")
+	if c.OpenAIAPIKey != "" {
+		return c.OpenAIBaseURL != "" && contains(c.OpenAIBaseURL, "11434")
+	}
+
+	if c.OpenAIBaseURL != "" {
+		return contains(c.OpenAIBaseURL, "11434")
+	}
+
+	return c.OllamaBaseURL != ""
 }
 
 // SupportsFunctionCalling returns true if the configured model supports function calling
