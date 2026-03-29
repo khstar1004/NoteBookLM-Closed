@@ -2,7 +2,7 @@
 
 [English](./README.md) | 한국어(번체 기반)
 
-**프라이버시를 우선하는 오픈소스 NotebookLM 대안**
+**面向文件的本地 AI 筆記應用**
 
 문서로부터 지능형 노트북을 만드는 AI 지식 관리 애플리케이션입니다.
 
@@ -24,7 +24,7 @@
 ### 실행
 
 ```bash
-git clone https://github.com/smallnest/notex.git
+git clone https://github.com/khstar1004/NoteBookLM-Closed.git
 cd notex
 go mod tidy
 go run . -server
@@ -55,7 +55,3 @@ go fmt ./...
 go vet ./...
 golangci-lint run
 ```
-
-## 기여
-
-PR을 환영합니다. 변경 사항, 설정 영향, 검증 방법을 함께 적어주세요.

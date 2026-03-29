@@ -1,8 +1,8 @@
 # Notex
 
-[English](./README.md) | 한국어(간체 기반)
+[English](./README.md) | 한국어
 
-**프라이버시 우선의 오픈소스 NotebookLM 대안**
+**문서용 로컬 AI 노트 앱**
 
 문서를 기반으로 지능형 노트북을 만드는 AI 지식 관리 애플리케이션입니다.
 
@@ -24,7 +24,7 @@
 ### 실행
 
 ```bash
-git clone https://github.com/smallnest/notex.git
+git clone https://github.com/khstar1004/NoteBookLM-Closed.git
 cd notex
 go mod tidy
 go run . -server
@@ -55,7 +55,3 @@ go fmt ./...
 go vet ./...
 golangci-lint run
 ```
-
-## 기여
-
-PR은 언제나 환영합니다. 변경 내용, 설정 영향, 검증 방법을 함께 적어주세요.

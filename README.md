@@ -1,23 +1,18 @@
 # Notex
 
-English | [한국어(간체)](./README_CN.md) | [한국어(번체)](./README_zh-tw.md)
+English | [한국어](./README_KR.md) | [한국어(번체)](./README_zh-tw.md)
 
 <div align="center">
 
-**A privacy-first, open-source alternative to NotebookLM**
+**A local AI notebook app for your documents**
 
 [![Go](https://img.shields.io/badge/Go-1.23+-00ADD8?style=flat&logo=go)](https://golang.org/)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](./LICENSE)
 
-An AI-powered knowledge management application that lets you create intelligent notebooks from your documents.
-
-**Project URL:** https://github.com/smallnest/notex
+An AI-powered knowledge management application that lets you create notebooks from your documents.
 
 ![](docs/note2.png)
 
 </div>
-
-- Python clone: [pynotex](https://github.com/Beeta/pynotex)
 
 ## ✨ Features
 
@@ -44,7 +39,7 @@ An AI-powered knowledge management application that lets you create intelligent 
 
 ```bash
 # Clone the repository
-git clone https://github.com/smallnest/notex.git
+git clone https://github.com/khstar1004/NoteBookLM-Closed.git
 cd notex
 
 # Install dependencies
@@ -271,27 +266,3 @@ golangci-lint run
 # Vet
 go vet ./...
 ```
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## 📄 License
-
-Apache License 2.0 - see [LICENSE](./LICENSE) for details.
-
-## 🙏 Acknowledgments
-
-- Inspired by [Google's NotebookLM](https://notebooklm.google.com/)
-- Built with [LangGraphGo](https://github.com/smallnest/langgraphgo)
-- Inspired by [notex](https://github.com/lfnovo/notex)
-
-## 📞 Support
-
-- Report issues on [GitHub](https://github.com/smallnest/notex/issues)
-- Join discussions in the [Notex community](https://github.com/smallnest/notex/discussions)
-
----
-
-**Notex** - A privacy-first, open-source alternative to NotebookLM
-https://github.com/smallnest/notex
