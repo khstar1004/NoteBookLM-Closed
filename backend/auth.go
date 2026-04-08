@@ -64,7 +64,7 @@ func (h *AuthHandler) HandleMe(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, user)
+	c.JSON(http.StatusOK, h.userForClient(user))
 }
 
 // HandleTestLogin handles test mode login.
@@ -113,12 +113,34 @@ func (h *AuthHandler) HandleTestMode(c *gin.Context) {
 	})
 }
 
+func (h *AuthHandler) userForClient(user *User) *User {
+	if user == nil {
+		return nil
+	}
+
+	copyUser := *user
+	if !h.config.EnableHashIDAPI {
+		copyUser.HashID = ""
+	}
+
+	return &copyUser
+}
+
+func (h *AuthHandler) HandleLogout(c *gin.Context) {
+	clearAuthCookie(c)
+	clearLegacyAuthCookie(c)
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
 func (h *AuthHandler) handleSuccessfulLogin(c *gin.Context, user *User, resourceName, details string) {
 	tokenString, err := GenerateJWT(user.ID, h.config.JWTSecret)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
 		return
 	}
+
+	setAuthCookie(c, tokenString)
+	clearLegacyAuthCookie(c)
 
 	activityLog := &ActivityLog{
 		UserID:       user.ID,
@@ -134,7 +156,7 @@ func (h *AuthHandler) handleSuccessfulLogin(c *gin.Context, user *User, resource
 
 	c.JSON(http.StatusOK, gin.H{
 		"token": tokenString,
-		"user":  user,
+		"user":  h.userForClient(user),
 	})
 }
 

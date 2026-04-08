@@ -328,6 +328,22 @@ func (cs *CachedStore) CreateNote(ctx context.Context, note *Note) error {
 	return nil
 }
 
+// UpdateNote updates a note and invalidates cache
+func (cs *CachedStore) UpdateNote(ctx context.Context, id, title, content string, metadata map[string]interface{}) (*Note, error) {
+	note, err := cs.Store.GetNote(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	updated, err := cs.Store.UpdateNote(ctx, id, title, content, metadata)
+	if err != nil {
+		return nil, err
+	}
+
+	cs.cache.Delete(notesListKey(note.NotebookID))
+	return updated, nil
+}
+
 // DeleteNote deletes a note and invalidates cache
 func (cs *CachedStore) DeleteNote(ctx context.Context, id string) error {
 	// Get the note first to find its notebook ID
@@ -395,6 +411,51 @@ func (cs *CachedStore) DeleteSource(ctx context.Context, id string) error {
 	// Invalidate sources list cache for this notebook
 	cs.cache.Delete(sourcesListKey(source.NotebookID))
 
+	return nil
+}
+
+// UpdateSourceStatus updates a source status and invalidates source list cache.
+func (cs *CachedStore) UpdateSourceStatus(ctx context.Context, id, status string, progress int, errorMsg string) error {
+	source, err := cs.Store.GetSource(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if err := cs.Store.UpdateSourceStatus(ctx, id, status, progress, errorMsg); err != nil {
+		return err
+	}
+
+	cs.cache.Delete(sourcesListKey(source.NotebookID))
+	return nil
+}
+
+// UpdateSourceContent updates source content/chunks and invalidates source list cache.
+func (cs *CachedStore) UpdateSourceContent(ctx context.Context, id string, content string, chunkCount int) error {
+	source, err := cs.Store.GetSource(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if err := cs.Store.UpdateSourceContent(ctx, id, content, chunkCount); err != nil {
+		return err
+	}
+
+	cs.cache.Delete(sourcesListKey(source.NotebookID))
+	return nil
+}
+
+// UpdateSourceChunkCount updates source chunk count and invalidates source list cache.
+func (cs *CachedStore) UpdateSourceChunkCount(ctx context.Context, id string, chunkCount int) error {
+	source, err := cs.Store.GetSource(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if err := cs.Store.UpdateSourceChunkCount(ctx, id, chunkCount); err != nil {
+		return err
+	}
+
+	cs.cache.Delete(sourcesListKey(source.NotebookID))
 	return nil
 }
 

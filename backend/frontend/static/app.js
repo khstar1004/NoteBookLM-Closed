@@ -1,157 +1,4 @@
-﻿// LocalCache - 로컬 캐시 관리 클래스
-const DEBUG_UI = (() => {
-    try {
-        return localStorage.getItem('notex_debug') === '1';
-    } catch (e) {
-        return false;
-    }
-})();
-
-function debugLog(...args) {
-    if (DEBUG_UI) {
-        console.log(...args);
-    }
-}
-
-class LocalCache {
-    constructor(ttlMinutes = 5) {
-        this.ttl = ttlMinutes * 60 * 1000; // 밀리초로 변환
-        this.prefix = 'armynotebook_cache_';
-        this.legacyPrefix = 'notex_cache_';
-    }
-
-    // 캐시 키 생성
-    _makeKey(key) {
-        return `${this.prefix}${key}`;
-    }
-
-    _makeLegacyKey(key) {
-        return `${this.legacyPrefix}${key}`;
-    }
-
-    // 캐시 조회
-    get(key) {
-        try {
-            const fullKey = this._makeKey(key);
-            let item = localStorage.getItem(fullKey);
-            if (!item) {
-                const legacyKey = this._makeLegacyKey(key);
-                item = localStorage.getItem(legacyKey);
-                if (item) {
-                    localStorage.setItem(fullKey, item);
-                    localStorage.removeItem(legacyKey);
-                }
-            }
-            if (!item) return null;
-
-            const data = JSON.parse(item);
-
-            // 만료 여부 확인
-            if (Date.now() > data.expiresAt) {
-                localStorage.removeItem(fullKey);
-                return null;
-            }
-
-            return data.value;
-        } catch (e) {
-            console.warn('Cache get error:', e);
-            return null;
-        }
-    }
-
-    // 캐시 설정
-    set(key, value, customTTL = null) {
-        try {
-            const fullKey = this._makeKey(key);
-            const ttl = customTTL || this.ttl;
-            const data = {
-                value,
-                expiresAt: Date.now() + ttl
-            };
-            localStorage.setItem(fullKey, JSON.stringify(data));
-        } catch (e) {
-            console.warn('Cache set error:', e);
-        }
-    }
-
-    // 캐시 삭제
-    delete(key) {
-        try {
-            const fullKey = this._makeKey(key);
-            localStorage.removeItem(fullKey);
-            localStorage.removeItem(this._makeLegacyKey(key));
-        } catch (e) {
-            console.warn('Cache delete error:', e);
-        }
-    }
-
-    // 접두사 기준 캐시 삭제
-    deletePattern(pattern) {
-        try {
-            const prefixes = [this._makeKey(pattern), this._makeLegacyKey(pattern)];
-            const keys = [];
-            for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && prefixes.some(prefix => key.startsWith(prefix))) {
-                    keys.push(key);
-                }
-            }
-            keys.forEach(key => localStorage.removeItem(key));
-        } catch (e) {
-            console.warn('Cache deletePattern error:', e);
-        }
-    }
-
-    // 모든 캐시 비우기
-    clear() {
-        try {
-            const prefixes = [this.prefix, this.legacyPrefix];
-            const keys = [];
-            for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && prefixes.some(prefix => key.startsWith(prefix))) {
-                    keys.push(key);
-                }
-            }
-            keys.forEach(key => localStorage.removeItem(key));
-        } catch (e) {
-            console.warn('Cache clear error:', e);
-        }
-    }
-
-    // 만료된 캐시 정리
-    cleanup() {
-        try {
-            const now = Date.now();
-            const prefixes = [this.prefix, this.legacyPrefix];
-            const keys = [];
-            for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && prefixes.some(prefix => key.startsWith(prefix))) {
-                    keys.push(key);
-                }
-            }
-            keys.forEach(key => {
-                try {
-                    const item = localStorage.getItem(key);
-                    if (item) {
-                        const data = JSON.parse(item);
-                        if (now > data.expiresAt) {
-                            localStorage.removeItem(key);
-                        }
-                    }
-                } catch (e) {
-                    // 파싱 오류를 무시하고 유효하지 않은 항목 삭제
-                    localStorage.removeItem(key);
-                }
-            });
-        } catch (e) {
-            console.warn('Cache cleanup error:', e);
-        }
-    }
-}
-
-class OpenNotebook {
+﻿class OpenNotebook {
     constructor() {
         this.notebooks = [];
         this.currentNotebook = null;
@@ -159,15 +6,24 @@ class OpenNotebook {
         this.currentChatSession = null;
         this.chatSessions = []; // 세션 목록 저장
         this.currentPublicToken = null;
+        this.notes = [];
+        this.currentSources = [];
+        this.currentNote = null;
+        this.notePollingIntervals = new Map();
+        this.notePollingInFlight = new Set();
+        this.pptCompletionNotified = new Map();
+        this.pptNotificationPermissionRequested = false;
+        this.pptStageScaleObserver = null;
+        this.secondaryTransformsExpanded = false;
+        this.noteFilters = {
+            query: '',
+            type: 'all',
+            sort: 'updated_desc'
+        };
 
         // Auth state
-        this.token = localStorage.getItem('token');
+        this.token = readLegacyToken();
         this.currentUser = null;
-
-        // Sync token from localStorage to cookie for image loading
-        if (this.token) {
-            document.cookie = `token=${this.token}; path=/; SameSite=Lax`;
-        }
 
         // 로컬 캐시 초기화 (5분TTL)
         this.cache = new LocalCache(5);
@@ -179,6 +35,12 @@ class OpenNotebook {
         this.infographStyles = [];
         this.selectedInfographStyle = null; // null means default
         this.infographStylesLoaded = false;
+        this.pptTemplates = PPT_TEMPLATE_OPTIONS.map(template => ({
+            ...template,
+            preview: { ...template.preview },
+        }));
+        this.transformSetupState = null;
+        this.transformSetupDrafts = {};
 
         // Note type name mapping
         this.noteTypeNameMap = {
@@ -293,6 +155,7 @@ class OpenNotebook {
     async loadPublicNotebook(token) {
         try {
             this.setStatus('공개 노트북 불러오는 중...');
+            this.clearAllNotePolling();
 
             const [notebook, sources, notes] = await Promise.all([
                 fetch(`/public/notebooks/${token}`).then(r => {
@@ -311,6 +174,10 @@ class OpenNotebook {
 
             this.currentNotebook = notebook;
             this.currentPublicToken = token;
+            this.currentNote = null;
+            this.currentSources = sources;
+            this.notes = notes.map(note => this.normalizeNote(note));
+            this.secondaryTransformsExpanded = false;
 
             // 먼저 노트 목록 탭을 표시합니다 (컨테이너 생성)
             this.showNotesListTab();
@@ -323,6 +190,8 @@ class OpenNotebook {
 
             // 읽기 전용 모드로 설정
             this.setReadOnlyMode(true);
+            this.syncSecondaryTransformLane();
+            this.updateStudioFocus();
 
             this.switchView('workspace');
             this.setStatus('공개 노트북: ' + notebook.name);
@@ -336,8 +205,12 @@ class OpenNotebook {
     // Handle back to list button click
     async handleBackToList() {
         // Clear public notebook state
+        this.clearAllNotePolling();
         this.currentPublicToken = null;
         this.currentNotebook = null;
+        this.currentSources = [];
+        this.notes = [];
+        this.currentNote = null;
 
         // Reset public notebooks cache to ensure fresh load
         this._publicNotebooksLoaded = false;
@@ -360,6 +233,8 @@ class OpenNotebook {
             // 편집 기능 비활성화
             const addSourceBtn = document.getElementById('btnAddSource');
             if (addSourceBtn) addSourceBtn.style.display = 'none';
+            const deleteNotebookBtn = document.getElementById('btnDeleteNotebook');
+            if (deleteNotebookBtn) deleteNotebookBtn.style.display = 'none';
 
             // 편집 버튼 숨기기
             document.querySelectorAll('.transform-card').forEach(btn => {
@@ -379,6 +254,8 @@ class OpenNotebook {
             workspace.classList.remove('readonly-mode');
             const addSourceBtn = document.getElementById('btnAddSource');
             if (addSourceBtn) addSourceBtn.style.display = '';
+            const deleteNotebookBtn = document.getElementById('btnDeleteNotebook');
+            if (deleteNotebookBtn) deleteNotebookBtn.style.display = '';
 
             document.querySelectorAll('.transform-card').forEach(btn => {
                 btn.style.pointerEvents = '';
@@ -394,6 +271,8 @@ class OpenNotebook {
             const badge = document.querySelector('.public-badge');
             if (badge) badge.remove();
         }
+
+        this.updateStudioFocus();
     }
 
     // 공개 배지 표시
@@ -413,6 +292,136 @@ class OpenNotebook {
                 <span>공개</span>
             `;
             nameDisplay.parentNode.appendChild(badge);
+        }
+    }
+
+    toggleSecondaryTransforms(forceExpanded = null) {
+        const nextState = typeof forceExpanded === 'boolean'
+            ? forceExpanded
+            : !this.secondaryTransformsExpanded;
+
+        this.secondaryTransformsExpanded = nextState;
+        this.syncSecondaryTransformLane();
+    }
+
+    syncSecondaryTransformLane() {
+        const lane = document.getElementById('secondaryTransformLane');
+        const toggleBtn = document.getElementById('btnToggleSecondaryTransforms');
+        if (!lane || !toggleBtn) return;
+
+        lane.classList.toggle('is-collapsed', !this.secondaryTransformsExpanded);
+        lane.classList.toggle('is-expanded', this.secondaryTransformsExpanded);
+        toggleBtn.textContent = this.secondaryTransformsExpanded ? '보조 포맷 접기' : '보조 포맷 펼치기';
+        toggleBtn.setAttribute('aria-expanded', this.secondaryTransformsExpanded ? 'true' : 'false');
+    }
+
+    getStudioFocusState() {
+        const sourceCount = Array.isArray(this.currentSources) ? this.currentSources.length : 0;
+        const noteCount = Array.isArray(this.notes) ? this.notes.length : 0;
+        const noteTypes = new Set((this.notes || []).map(note => note?.type).filter(Boolean));
+        const hasStructure = noteTypes.has('summary') || noteTypes.has('outline') || noteTypes.has('insight');
+        const hasVisual = noteTypes.has('infograph') || noteTypes.has('ppt');
+        const hasDataView = noteTypes.has('data_table') || noteTypes.has('data_chart');
+
+        if (this.currentPublicToken) {
+            return {
+                title: '공개 아카이브 탐색 모드',
+                description: '이 노트북은 참고용으로 열려 있습니다. 결과물 흐름을 살펴보고 필요한 포맷만 읽어보세요.',
+                actionType: '',
+                actionLabel: '',
+                metrics: [
+                    { label: `자료 ${sourceCount}개`, state: sourceCount > 0 ? 'ready' : 'pending' },
+                    { label: `노트 ${noteCount}개`, state: noteCount > 0 ? 'ready' : 'pending' },
+                    { label: '읽기 전용', state: 'muted' }
+                ]
+            };
+        }
+
+        if (sourceCount === 0) {
+            return {
+                title: '1단계. 자료를 먼저 쌓으세요',
+                description: '지금 스튜디오는 너무 많은 버튼부터 보여줍니다. 실제로는 자료가 없으면 어떤 변환도 의미가 없습니다.',
+                actionType: '',
+                actionLabel: '',
+                metrics: [
+                    { label: '자료 없음', state: 'pending' },
+                    { label: '구조화 대기', state: 'muted' },
+                    { label: '결과물 대기', state: 'muted' }
+                ]
+            };
+        }
+
+        if (!hasStructure) {
+            return {
+                title: '2단계. 요약이나 개요로 뼈대를 만드세요',
+                description: 'FAQ, 퀴즈, 팟캐스트보다 먼저 핵심 구조를 고정해야 이후 결과물 품질이 안정됩니다.',
+                actionType: 'summary',
+                actionLabel: '요약부터 시작',
+                metrics: [
+                    { label: `자료 ${sourceCount}개`, state: 'ready' },
+                    { label: '핵심 구조 미완료', state: 'pending' },
+                    { label: `노트 ${noteCount}개`, state: noteCount > 0 ? 'ready' : 'muted' }
+                ]
+            };
+        }
+
+        if (!hasVisual) {
+            return {
+                title: '3단계. 공유 가능한 결과물로 고정하세요',
+                description: '핵심 구조는 잡혔습니다. 이제 슬라이드나 인포그래픽으로 결론을 빠르게 재사용 가능한 형태로 바꾸는 편이 낫습니다.',
+                actionType: hasDataView ? 'ppt' : 'infograph',
+                actionLabel: hasDataView ? '슬라이드 초안 만들기' : '인포그래픽 만들기',
+                metrics: [
+                    { label: `자료 ${sourceCount}개`, state: 'ready' },
+                    { label: '구조화 완료', state: 'ready' },
+                    { label: '시각 결과물 없음', state: 'pending' }
+                ]
+            };
+        }
+
+        return {
+            title: '핵심 결과물은 이미 있습니다',
+            description: '이제 필요한 보조 포맷만 펼쳐 쓰면 됩니다. FAQ, 퀴즈, 용어집은 메인 산출물을 만든 뒤에 붙는 파생물이어야 합니다.',
+            actionType: 'insight',
+            actionLabel: '외부 인사이트 확장',
+            metrics: [
+                { label: `자료 ${sourceCount}개`, state: 'ready' },
+                { label: '구조화 완료', state: 'ready' },
+                { label: '시각 결과물 준비됨', state: 'ready' }
+            ]
+        };
+    }
+
+    updateStudioFocus() {
+        const titleEl = document.getElementById('studioFocusTitle');
+        const textEl = document.getElementById('studioFocusText');
+        const metricsEl = document.getElementById('studioFocusMetrics');
+        const actionBtn = document.getElementById('btnStudioFocusAction');
+        if (!titleEl || !textEl || !metricsEl || !actionBtn) return;
+
+        if (!this.currentNotebook) {
+            titleEl.textContent = '자료를 먼저 넣으세요';
+            textEl.textContent = '변환은 자료가 모였을 때 가장 정확합니다.';
+            metricsEl.innerHTML = '';
+            actionBtn.classList.add('hidden');
+            actionBtn.dataset.type = '';
+            return;
+        }
+
+        const state = this.getStudioFocusState();
+        titleEl.textContent = state.title;
+        textEl.textContent = state.description;
+        metricsEl.innerHTML = (state.metrics || []).map(metric => `
+            <span class="studio-focus-pill is-${metric.state || 'muted'}">${this.escapeHtml(metric.label)}</span>
+        `).join('');
+
+        if (state.actionType && !this.currentPublicToken) {
+            actionBtn.dataset.type = state.actionType;
+            actionBtn.querySelector('span').textContent = state.actionLabel || '추천 작업 열기';
+            actionBtn.classList.remove('hidden');
+        } else {
+            actionBtn.dataset.type = '';
+            actionBtn.classList.add('hidden');
         }
     }
 
@@ -537,13 +546,664 @@ class OpenNotebook {
             }
         }
 
-        // Auto-trigger infograph generation
-        if (this.currentNotebook) {
-            const infographCard = document.querySelector('.transform-card[data-type="infograph"]');
-            if (infographCard) {
-                this.handleTransform('infograph', infographCard);
+        if (this.transformSetupState?.type === 'infograph') {
+            this.updateTransformSetupContext('infograph');
+        }
+
+        this.showToast(
+            styleId ? '인포그래픽 스타일을 저장했습니다. 생성 시 적용됩니다.' : '인포그래픽 스타일을 기본값으로 되돌렸습니다.',
+            'success'
+        );
+    }
+
+    getSelectedInfographStyle() {
+        if (!this.selectedInfographStyle) {
+            return null;
+        }
+
+        return this.infographStyles.find(style => style.id === this.selectedInfographStyle) || null;
+    }
+
+    inferPptTemplateId(content = '') {
+        const styleText = this.extractPptStyleInstructions(content).toLowerCase();
+        if (!styleText) {
+            return '';
+        }
+
+        if (styleText.includes('notebooklm night') || styleText.includes('notebooklm dark')) return 'basic-dark';
+        if (styleText.includes('notebooklm') || styleText.includes('research notebook') || styleText.includes('source notebook')) return 'basic-light';
+        if (styleText.includes('light slides') || styleText.includes('genspark basic') || styleText.includes('basic light')) return 'basic-light';
+        if (styleText.includes('dark slides') || styleText.includes('high-contrast')) return 'basic-dark';
+        if (styleText.includes('marp gaia')) return 'marp-gaia';
+        if (styleText.includes('reveal.js') || styleText.includes('swiss modernist')) return 'reveal-swiss';
+        if (styleText.includes('slidev') || styleText.includes('editorial')) return 'slidev-editorial';
+        if (styleText.includes('pptxgenjs') || styleText.includes('slide master')) return 'master-slate';
+        if (styleText.includes('포렌식 클레임 보드') || styleText.includes('forensic')) return 'forensic-board';
+        return '';
+    }
+
+    getPptTemplateOption(templateId, content = '') {
+        const resolvedId = templateId || this.inferPptTemplateId(content);
+        return this.pptTemplates.find(template => template.id === resolvedId) || null;
+    }
+
+    getTransformSetupConfig(type) {
+        const typeName = this.noteTypeNameMap[type] || '변환';
+        const base = {
+            title: `${typeName} 설정`,
+            subtitle: `자료를 ${typeName} 형식으로 만들기 전에 방향을 정하세요.`,
+            presetLabel: '형식',
+            defaultPreset: 'default',
+            defaultLength: 'medium',
+            generateLabel: `${typeName} 생성`,
+            guidePlaceholder: '원하는 방향, 강조할 포인트, 제외할 요소를 적어주세요.',
+            guideHelp: '예: 임원 보고용, 비교 중심, 근거 먼저 제시, 표는 간결하게 정리',
+            presetOptions: [
+                {
+                    id: 'default',
+                    title: '기본',
+                    description: '자료의 핵심을 균형 있게 재구성합니다.',
+                    instruction: `전체 자료를 바탕으로 균형 잡힌 ${typeName} 결과물을 작성하세요.`,
+                },
+                {
+                    id: 'deep',
+                    title: '상세',
+                    description: '핵심 근거와 세부 맥락을 더 촘촘하게 담습니다.',
+                    instruction: `핵심 근거와 맥락을 충분히 담은 상세한 ${typeName} 결과물을 작성하세요.`,
+                },
+            ],
+        };
+
+        const configs = {
+            summary: {
+                title: '요약 설정',
+                subtitle: '빠르게 읽는 브리핑부터 밀도 높은 정리본까지 선택할 수 있습니다.',
+                presetOptions: [
+                    {
+                        id: 'briefing',
+                        title: '브리핑 문서',
+                        description: '핵심 판단과 결론이 먼저 보이는 압축형 요약입니다.',
+                        instruction: '의사결정자가 빠르게 읽을 수 있는 브리핑 문서 형태로 요약하세요. 핵심 판단과 결론을 먼저 제시하세요.',
+                    },
+                    {
+                        id: 'deep_summary',
+                        title: '상세 정리',
+                        description: '배경, 근거, 세부 포인트까지 함께 정리합니다.',
+                        instruction: '배경과 근거를 충분히 포함한 상세 정리 문서로 요약하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 군수 관점 중심으로, 최근 변화만, 리스크와 시사점 포함',
+            },
+            faq: {
+                title: 'FAQ 설정',
+                subtitle: '누가 읽을 FAQ인지 정하면 질문 구성 방식이 달라집니다.',
+                presetOptions: [
+                    {
+                        id: 'practical_faq',
+                        title: '실무 FAQ',
+                        description: '업무 중 바로 참고할 질문과 답변으로 구성합니다.',
+                        instruction: '실무자가 바로 참고할 수 있는 FAQ로 작성하세요. 자주 부딪히는 질문을 우선 배치하세요.',
+                    },
+                    {
+                        id: 'learning_faq',
+                        title: '학습 FAQ',
+                        description: '처음 읽는 사람도 이해하기 쉬운 설명형 FAQ입니다.',
+                        instruction: '입문자가 이해하기 쉬운 설명형 FAQ로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 초심자 대상, 오해하기 쉬운 질문 우선, 정의 먼저 설명',
+            },
+            study_guide: {
+                title: '학습 가이드 설정',
+                subtitle: '시험 대비용인지, 개념 정리용인지에 따라 구조를 바꿉니다.',
+                presetOptions: [
+                    {
+                        id: 'exam_ready',
+                        title: '시험 대비',
+                        description: '핵심 개념, 암기 포인트, 점검 질문을 중심으로 만듭니다.',
+                        instruction: '시험 대비용 학습 가이드로 작성하세요. 핵심 개념, 암기 포인트, 점검 질문을 포함하세요.',
+                    },
+                    {
+                        id: 'concept_mastery',
+                        title: '개념 정리',
+                        description: '개념 간 관계와 맥락을 이해하기 쉽게 풀어냅니다.',
+                        instruction: '개념 간 관계와 맥락을 이해하기 쉬운 학습 가이드로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 용어 정의를 먼저, 표와 예시 포함, 자기점검 문제 5개 추가',
+            },
+            outline: {
+                title: '개요 설정',
+                subtitle: '문서 구조를 잡는 개요인지, 발표 흐름을 위한 개요인지 선택하세요.',
+                presetOptions: [
+                    {
+                        id: 'structure_first',
+                        title: '구조 우선',
+                        description: '문서의 계층과 논리 순서를 선명하게 잡습니다.',
+                        instruction: '문서 구조와 논리 계층이 먼저 보이도록 체계적인 개요를 작성하세요.',
+                    },
+                    {
+                        id: 'story_flow',
+                        title: '발표 흐름',
+                        description: '앞뒤 연결이 자연스러운 서사형 개요를 만듭니다.',
+                        instruction: '청중이 따라가기 쉬운 발표 흐름 중심의 개요를 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 보고서 목차 초안용, 3단 구조로, 중복 항목 제거',
+            },
+            podcast: {
+                title: '팟캐스트 설정',
+                subtitle: '설명형 오디오인지, 대화형 스크립트인지 방향을 정합니다.',
+                presetOptions: [
+                    {
+                        id: 'explanatory',
+                        title: '설명형',
+                        description: '차분하게 풀어가는 해설 중심 오디오 구성입니다.',
+                        instruction: '차분한 설명형 팟캐스트 스크립트로 작성하세요. 맥락 설명과 전환 문장을 충분히 넣으세요.',
+                    },
+                    {
+                        id: 'conversational',
+                        title: '대화형',
+                        description: '질문과 반응이 살아 있는 대화형 구성입니다.',
+                        instruction: '진행자와 게스트가 대화하듯 자연스러운 팟캐스트 스크립트로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 진행자 2인 구성, 군 전문 방송 톤, 도입 훅 추가',
+            },
+            timeline: {
+                title: '타임라인 설정',
+                subtitle: '사건의 시간 흐름만 볼지, 변화 원인까지 함께 볼지 선택하세요.',
+                presetOptions: [
+                    {
+                        id: 'event_sequence',
+                        title: '사건 중심',
+                        description: '언제 무엇이 일어났는지 선명하게 정리합니다.',
+                        instruction: '날짜와 사건 순서가 명확한 타임라인으로 작성하세요.',
+                    },
+                    {
+                        id: 'cause_effect',
+                        title: '원인과 변화',
+                        description: '사건 사이의 연결과 전환점을 함께 설명합니다.',
+                        instruction: '주요 사건뿐 아니라 변화의 원인과 결과도 함께 설명하는 타임라인을 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 조직 개편 기준, 분기점 강조, 최근 10년 중심',
+            },
+            glossary: {
+                title: '용어집 설정',
+                subtitle: '기초 용어 정리인지, 전문 용어 해설인지 선택하세요.',
+                presetOptions: [
+                    {
+                        id: 'starter_terms',
+                        title: '기본 용어',
+                        description: '처음 읽는 사람에게 필요한 용어부터 정리합니다.',
+                        instruction: '입문자도 이해할 수 있는 기본 용어집으로 작성하세요.',
+                    },
+                    {
+                        id: 'expert_terms',
+                        title: '심화 용어',
+                        description: '전문 문맥과 차이를 함께 설명하는 심화 용어집입니다.',
+                        instruction: '전문 용어의 차이와 맥락까지 설명하는 심화 용어집으로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 약어 풀어서, 혼동되는 용어 비교, 사례 한 줄 포함',
+            },
+            quiz: {
+                title: '퀴즈 설정',
+                subtitle: '이해 점검용인지, 난도 높은 평가용인지 먼저 정합니다.',
+                presetOptions: [
+                    {
+                        id: 'checkup',
+                        title: '이해 점검',
+                        description: '핵심 개념을 확인하는 문제 위주로 만듭니다.',
+                        instruction: '핵심 개념 이해 여부를 점검하는 퀴즈로 작성하세요.',
+                    },
+                    {
+                        id: 'challenge',
+                        title: '도전 문제',
+                        description: '추론과 적용이 필요한 문제 비중을 높입니다.',
+                        instruction: '추론과 적용 능력을 평가하는 도전 문제 중심 퀴즈로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 객관식 위주, 정답 해설 포함, 함정 문제 2개 추가',
+            },
+            mindmap: {
+                title: '마인드맵 설정',
+                subtitle: '계층을 먼저 볼지, 관계망을 먼저 볼지 선택하세요.',
+                presetOptions: [
+                    {
+                        id: 'hierarchy',
+                        title: '계층 구조',
+                        description: '상위 개념과 하위 개념이 분명한 구조입니다.',
+                        instruction: '상위-하위 관계가 분명한 계층 구조형 마인드맵으로 작성하세요.',
+                    },
+                    {
+                        id: 'connections',
+                        title: '관계 지도',
+                        description: '주제 사이의 연결과 상호작용을 더 강조합니다.',
+                        instruction: '개념 간 연결과 상호작용이 드러나는 관계 중심 마인드맵으로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 조직도처럼, 기능별 묶음, 중복 노드 제거',
+            },
+            infograph: {
+                title: '인포그래픽 설정',
+                subtitle: '한 장 포스터형인지, 정보판형인지 선택한 뒤 가이드를 더하세요.',
+                presetOptions: [
+                    {
+                        id: 'poster',
+                        title: '핵심 포스터',
+                        description: '메시지가 빠르게 보이는 압축형 한 장 포스터입니다.',
+                        instruction: '메시지가 빠르게 보이는 핵심 포스터형 인포그래픽으로 작성하세요.',
+                    },
+                    {
+                        id: 'board',
+                        title: '정보 보드',
+                        description: '세부 데이터와 구조를 촘촘히 담는 정보판 형식입니다.',
+                        instruction: '데이터와 구조를 촘촘히 담는 정보 보드형 인포그래픽으로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 감사 문서 톤, 비교표 중심, 붉은 경고색 최소화',
+                guideHelp: '선택한 스타일과 함께 반영됩니다. 시각 톤, 포함할 도표, 강조할 숫자를 적어주세요.',
+            },
+            ppt: {
+                title: '슬라이드 덱 설정',
+                subtitle: '기본 템플릿 2개만 고르고, 슬라이드는 LLM이 매번 새롭게 조립합니다.',
+                templateLabel: 'Basic',
+                defaultTemplate: this.pptTemplates[0]?.id || 'basic-light',
+                templateOptions: this.pptTemplates,
+                presetOptions: [
+                    {
+                        id: 'detailed_deck',
+                        title: '상세 덱',
+                        description: '읽고 공유하기 좋은 문서형 슬라이드로 구성합니다.',
+                        instruction: '읽고 공유하기 좋은 상세한 문서형 슬라이드 덱으로 작성하세요. 각 슬라이드에 제목, 부제, 구조, 핵심 근거를 충분히 담으세요.',
+                    },
+                    {
+                        id: 'presenter_slides',
+                        title: '발표자 슬라이드',
+                        description: '핵심 문장과 장면 전환이 선명한 발표용 슬라이드입니다.',
+                        instruction: '발표자가 말로 보완하기 좋은 발표자용 슬라이드로 작성하세요. 슬라이드당 텍스트 밀도는 낮추고 메시지 전환은 선명하게 유지하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 밝은 바탕, 첫 장은 제목만, 본문은 2열 레이아웃',
+                guideHelp: '기본 템플릿은 출발점입니다. 실제 화면 구성은 생성 시 LLM이 코드처럼 다시 조립합니다.',
+            },
+            data_table: {
+                title: '데이터 표 설정',
+                subtitle: '핵심 비교표인지, 상세 근거표인지 선택하세요.',
+                presetOptions: [
+                    {
+                        id: 'executive_table',
+                        title: '핵심 비교표',
+                        description: '항목 간 차이가 바로 보이는 요약 표입니다.',
+                        instruction: '핵심 비교 포인트가 바로 보이는 요약 표로 작성하세요.',
+                    },
+                    {
+                        id: 'reference_table',
+                        title: '상세 근거표',
+                        description: '세부 수치와 보조 열이 포함된 참고용 표입니다.',
+                        instruction: '세부 수치와 보조 열을 충분히 담은 참고용 상세 표로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 금액 열 강조, 단위 통일, 결측값 표시',
+            },
+            data_chart: {
+                title: '데이터 차트 설정',
+                subtitle: '추세를 보여줄지, 항목 비교를 보여줄지 선택하세요.',
+                presetOptions: [
+                    {
+                        id: 'trend',
+                        title: '추세 중심',
+                        description: '시간 흐름이나 변화 방향이 드러나는 차트를 만듭니다.',
+                        instruction: '시간 흐름과 변화 방향이 잘 드러나는 차트로 작성하세요.',
+                    },
+                    {
+                        id: 'comparison',
+                        title: '비교 중심',
+                        description: '항목 간 격차와 상대 크기를 분명히 보여줍니다.',
+                        instruction: '항목 간 비교와 격차가 선명한 차트로 작성하세요.',
+                    },
+                ],
+                guidePlaceholder: '예: 막대차트 우선, 단위 표시, 색상은 2개만 사용',
+            },
+        };
+
+        return {
+            ...base,
+            ...(configs[type] || {}),
+        };
+    }
+
+    setTransformSetupDraft(type, patch = {}) {
+        this.transformSetupDrafts[type] = {
+            ...(this.transformSetupDrafts[type] || {}),
+            ...patch,
+        };
+    }
+
+    buildTransformPrompt(type, preset, guide, options = {}) {
+        const parts = [];
+
+        if (preset?.instruction) {
+            parts.push(`결과 형식 지침:\n${preset.instruction}`);
+        }
+
+        if (type === 'infograph') {
+            const selectedStyle = this.getSelectedInfographStyle();
+            if (selectedStyle) {
+                parts.push(`시각 스타일 지침:\n선택된 인포그래픽 스타일 "${selectedStyle.name}"의 미학을 유지하세요.`);
             }
         }
+
+        if (type === 'ppt' && options.template) {
+            parts.push(`슬라이드 템플릿 지침:\n선택된 템플릿 "${options.template.name}" (${options.template.benchmark})의 시각 규율을 유지하세요. ${options.template.instruction}`);
+        }
+
+        if (guide) {
+            parts.push(`사용자 가이드:\n${guide}`);
+        }
+
+        return parts.join('\n\n').trim();
+    }
+
+    updateTransformSetupContext(type) {
+        const contextSection = document.getElementById('transformSetupContextSection');
+        const context = document.getElementById('transformSetupContext');
+        if (!contextSection || !context) return;
+
+        let html = '';
+
+        if (type === 'infograph') {
+            const selectedStyle = this.getSelectedInfographStyle();
+            html = `
+                <div class="transform-setup-context-card">
+                    <span class="context-label">스타일</span>
+                    <strong>${this.escapeHtml(selectedStyle?.name || '기본 스타일')}</strong>
+                    <p>${this.escapeHtml(selectedStyle?.description || '시스템 기본 인포그래픽 스타일이 적용됩니다.')}</p>
+                </div>
+            `;
+        } else if (type === 'ppt') {
+            const config = this.getTransformSetupConfig(type);
+            const activeTemplateId = document.getElementById('transformSetupTemplate')?.value
+                || this.transformSetupDrafts[type]?.templateId
+                || config.defaultTemplate;
+            const template = this.getPptTemplateOption(activeTemplateId);
+            html = `
+                <div class="transform-setup-context-card">
+                    <span class="context-label">템플릿</span>
+                    <strong>${this.escapeHtml(template?.name || '기본 템플릿')}</strong>
+                    <p>${this.escapeHtml(template?.description || '템플릿 미리보기보다 실제 생성 결과 스냅샷이 우선 표시됩니다.')}</p>
+                </div>
+                <div class="transform-setup-context-card">
+                    <span class="context-label">렌더링</span>
+                    <strong>생성 직후 실제 덱 스냅샷</strong>
+                    <p>오른쪽 패널은 템플릿 mock이 아니라 노트북에 저장된 실제 PPT 결과를 먼저 보여줍니다.</p>
+                </div>
+            `;
+        }
+
+        if (!html) {
+            contextSection.hidden = true;
+            context.innerHTML = '';
+            return;
+        }
+
+        contextSection.hidden = false;
+        context.innerHTML = html;
+    }
+
+    openTransformSetup(type, element) {
+        if (!this.currentNotebook) {
+            this.showError('먼저 노트북을 선택하세요');
+            return;
+        }
+
+        const modal = document.getElementById('transformSetupModal');
+        const overlay = document.getElementById('modalOverlay');
+        const titleEl = document.getElementById('transformSetupTitle');
+        const subtitleEl = document.getElementById('transformSetupSubtitle');
+        const presetGrid = document.getElementById('transformSetupPresetGrid');
+        const presetHidden = document.getElementById('transformSetupPreset');
+        const templateSection = document.getElementById('transformSetupTemplateSection');
+        const templateGrid = document.getElementById('transformSetupTemplateGrid');
+        const templateHidden = document.getElementById('transformSetupTemplate');
+        const templateLabel = document.getElementById('transformSetupTemplateLabel');
+        const presetLabel = document.getElementById('transformSetupPresetLabel');
+        const lengthGroup = document.getElementById('transformSetupLengthGroup');
+        const lengthHidden = document.getElementById('transformSetupLength');
+        const typeHidden = document.getElementById('transformSetupType');
+        const guideEl = document.getElementById('transformSetupGuide');
+        const helpEl = document.getElementById('transformSetupHelp');
+        const runBtn = document.getElementById('btnRunTransformSetup');
+        const quickPrompt = document.getElementById('customPrompt')?.value?.trim() || '';
+        const sourceCount = document.querySelectorAll('.source-card').length;
+        const config = this.getTransformSetupConfig(type);
+        const draft = this.transformSetupDrafts[type] || {};
+        const activePreset = draft.presetId || config.defaultPreset || config.presetOptions[0]?.id;
+        const activeTemplate = draft.templateId || config.defaultTemplate || config.templateOptions?.[0]?.id || '';
+        const activeLength = draft.length || config.defaultLength || 'medium';
+        const activeGuide = typeof draft.guide === 'string' ? draft.guide : quickPrompt;
+
+        this.hideInfographStyleDropdown();
+        this.transformSetupState = { type, element };
+
+        titleEl.textContent = config.title;
+        subtitleEl.textContent = sourceCount > 0
+            ? `${config.subtitle} 현재 ${sourceCount}개 자료를 기준으로 생성합니다.`
+            : config.subtitle;
+        presetLabel.textContent = config.presetLabel || '형식';
+        presetHidden.value = activePreset;
+        templateHidden.value = activeTemplate;
+        lengthHidden.value = activeLength;
+        typeHidden.value = type;
+        guideEl.value = activeGuide;
+        guideEl.placeholder = config.guidePlaceholder || '';
+        helpEl.textContent = config.guideHelp || '';
+        runBtn.textContent = config.generateLabel || '생성';
+
+        presetGrid.innerHTML = config.presetOptions.map(option => `
+            <button
+                type="button"
+                class="transform-preset-card ${option.id === activePreset ? 'active' : ''}"
+                data-preset-id="${option.id}"
+            >
+                <span class="transform-preset-title">${this.escapeHtml(option.title)}</span>
+                <span class="transform-preset-desc">${this.escapeHtml(option.description)}</span>
+            </button>
+        `).join('');
+
+        presetGrid.querySelectorAll('.transform-preset-card').forEach(card => {
+            card.addEventListener('click', () => {
+                const presetId = card.dataset.presetId;
+                presetHidden.value = presetId;
+                presetGrid.querySelectorAll('.transform-preset-card').forEach(item => {
+                    item.classList.toggle('active', item === card);
+                });
+                this.setTransformSetupDraft(type, { presetId });
+            });
+        });
+
+        if (config.templateOptions?.length) {
+            templateSection.hidden = false;
+            templateLabel.textContent = config.templateLabel || 'Basic';
+            const selectedTemplate = config.templateOptions.find(option => option.id === activeTemplate) || config.templateOptions[0];
+            templateHidden.value = selectedTemplate?.id || '';
+
+            const previewPane = document.getElementById('transformSetupTemplatePreview');
+            const renderTemplatePreview = (option) => {
+                if (!previewPane || !option) return;
+
+                const snapshotNote = this.getLatestPptSnapshotNote(option.id);
+                if (snapshotNote) {
+                    previewPane.innerHTML = this.renderPptTemplateSnapshot(snapshotNote, option);
+                    requestAnimationFrame(() => this.observePptStageScales(previewPane));
+                    return;
+                }
+
+                const tagMarkup = (option.tags || []).map(tag => `
+                    <span class="transform-template-preview-tag">${this.escapeHtml(tag)}</span>
+                `).join('');
+
+                previewPane.innerHTML = `
+                    <div class="transform-template-preview-card">
+                        <div class="transform-template-preview-header">
+                            <span class="transform-template-preview-kicker">Live preview</span>
+                            <span class="transform-template-preview-status">실제 결과 없음</span>
+                        </div>
+                        <div class="transform-template-preview-stage">
+                            <div class="transform-template-preview transform-template-preview-frame" data-template-preview="${option.id}" style="--template-surface:${option.preview?.surface || '#F7F5EF'};--template-inverse:${option.preview?.surfaceInverse || '#1C2228'};--template-primary:${option.preview?.primary || '#245C7A'};--template-accent:${option.preview?.accent || '#C48A2A'};">
+                                <span class="transform-template-preview-bar"></span>
+                                <span class="transform-template-preview-title"></span>
+                                <span class="transform-template-preview-line is-1"></span>
+                                <span class="transform-template-preview-line is-2"></span>
+                                <span class="transform-template-preview-panel is-main"></span>
+                                <span class="transform-template-preview-panel is-side"></span>
+                                <span class="transform-template-preview-rail"></span>
+                                <span class="transform-template-preview-dot"></span>
+                                <div class="transform-template-preview-label">
+                                    <strong>${this.escapeHtml(option.name)}</strong>
+                                    <span>${this.escapeHtml(option.benchmark || 'Template')}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="transform-template-preview-copy">
+                            <span class="transform-template-preview-benchmark">${this.escapeHtml(option.benchmark || '')}</span>
+                            <h4 class="transform-template-preview-name">${this.escapeHtml(option.name)}</h4>
+                            <p class="transform-template-preview-desc">${this.escapeHtml(option.description || '')}</p>
+                            <div class="transform-template-preview-tags">
+                                ${tagMarkup}
+                            </div>
+                            <div class="transform-template-preview-instruction">
+                                <span>LLM direction</span>
+                                <p>${this.escapeHtml(option.instruction || '')}</p>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            };
+
+            templateGrid.innerHTML = config.templateOptions.map(option => `
+                <button
+                    type="button"
+                    class="transform-template-card ${option.id === (selectedTemplate?.id || '') ? 'active' : ''}"
+                    data-template-id="${option.id}"
+                    aria-pressed="${option.id === (selectedTemplate?.id || '') ? 'true' : 'false'}"
+                >
+                    <div class="transform-template-preview" data-template-preview="${option.id}" style="--template-surface:${option.preview?.surface || '#F3F0E8'};--template-inverse:${option.preview?.surfaceInverse || '#1C2228'};--template-primary:${option.preview?.primary || '#245C7A'};--template-accent:${option.preview?.accent || '#C48A2A'};">
+                        <span class="transform-template-preview-bar"></span>
+                        <span class="transform-template-preview-title"></span>
+                        <span class="transform-template-preview-line is-1"></span>
+                        <span class="transform-template-preview-line is-2"></span>
+                        <span class="transform-template-preview-panel is-main"></span>
+                        <span class="transform-template-preview-panel is-side"></span>
+                        <span class="transform-template-preview-rail"></span>
+                        <span class="transform-template-preview-dot"></span>
+                    </div>
+                    <div class="transform-template-copy">
+                        <div class="transform-template-meta">
+                            <span class="transform-template-benchmark">${this.escapeHtml(option.benchmark)}</span>
+                            <span class="transform-template-state">${option.id === activeTemplate ? '선택됨' : '선택 가능'}</span>
+                        </div>
+                        <span class="transform-template-title">${this.escapeHtml(option.name)}</span>
+                        <span class="transform-template-desc">${this.escapeHtml(option.description)}</span>
+                        <div class="transform-template-tags">
+                            ${(option.tags || []).map(tag => `<span class="transform-template-tag">${this.escapeHtml(tag)}</span>`).join('')}
+                        </div>
+                    </div>
+                </button>
+            `).join('');
+
+            templateGrid.querySelectorAll('.transform-template-card').forEach(card => {
+                card.addEventListener('click', () => {
+                    const templateId = card.dataset.templateId;
+                    const templateOption = config.templateOptions.find(option => option.id === templateId);
+                    if (!templateOption) return;
+                    templateHidden.value = templateId;
+                    templateGrid.querySelectorAll('.transform-template-card').forEach(item => {
+                        item.classList.toggle('active', item === card);
+                    });
+                    this.setTransformSetupDraft(type, { templateId });
+                    renderTemplatePreview(templateOption);
+                    this.updateTransformSetupContext(type);
+                });
+            });
+
+            renderTemplatePreview(selectedTemplate);
+        } else {
+            templateSection.hidden = true;
+            templateGrid.innerHTML = '';
+            const previewPane = document.getElementById('transformSetupTemplatePreview');
+            if (previewPane) {
+                previewPane.innerHTML = '';
+            }
+            templateHidden.value = '';
+        }
+
+        const lengthOptions = [
+            { value: 'short', label: '짧게', description: '빠르게 훑는 요약형' },
+            { value: 'medium', label: '기본', description: '가장 균형 잡힌 길이' },
+            { value: 'long', label: '길게', description: '근거와 맥락을 더 포함' },
+        ];
+
+        lengthGroup.innerHTML = lengthOptions.map(option => `
+            <button
+                type="button"
+                class="transform-length-chip ${option.value === activeLength ? 'active' : ''}"
+                data-length-value="${option.value}"
+                title="${option.description}"
+            >
+                ${this.escapeHtml(option.label)}
+            </button>
+        `).join('');
+
+        lengthGroup.querySelectorAll('.transform-length-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                const lengthValue = chip.dataset.lengthValue;
+                lengthHidden.value = lengthValue;
+                lengthGroup.querySelectorAll('.transform-length-chip').forEach(item => {
+                    item.classList.toggle('active', item === chip);
+                });
+                this.setTransformSetupDraft(type, { length: lengthValue });
+            });
+        });
+
+        guideEl.oninput = () => {
+            this.setTransformSetupDraft(type, { guide: guideEl.value });
+        };
+
+        this.updateTransformSetupContext(type);
+        modal.classList.add('active');
+        overlay.classList.add('active');
+
+        requestAnimationFrame(() => guideEl.focus());
+    }
+
+    async submitTransformSetup() {
+        if (!this.transformSetupState) return;
+
+        const type = document.getElementById('transformSetupType').value;
+        const presetId = document.getElementById('transformSetupPreset').value;
+        const templateId = document.getElementById('transformSetupTemplate')?.value || '';
+        const length = document.getElementById('transformSetupLength').value || 'medium';
+        const guide = document.getElementById('transformSetupGuide').value.trim();
+        const config = this.getTransformSetupConfig(type);
+        const preset = config.presetOptions.find(option => option.id === presetId) || config.presetOptions[0];
+        const template = config.templateOptions?.find(option => option.id === templateId) || null;
+        const prompt = this.buildTransformPrompt(type, preset, guide, { template });
+        const triggerElement = this.transformSetupState.element;
+
+        this.setTransformSetupDraft(type, { presetId, templateId, length, guide });
+        this.closeModals();
+
+        await this.handleTransform(type, triggerElement, {
+            forceRun: true,
+            prompt,
+            length,
+            style: type === 'infograph'
+                ? this.selectedInfographStyle
+                : (type === 'ppt' ? template?.id || config.defaultTemplate : undefined),
+        });
     }
 
     initResizers() {
@@ -608,6 +1268,7 @@ class OpenNotebook {
                 this.showShareDialog(this.currentNotebook);
             }
         });
+        safeAddEventListener('btnDeleteNotebook', 'click', () => this.handleDeleteCurrentNotebook());
 
         // Share modal events
         safeAddEventListener('btnCloseShareModal', 'click', () => this.closeShareModal());
@@ -644,6 +1305,12 @@ class OpenNotebook {
         safeAddEventListener('newNotebookForm', 'submit', (e) => this.handleCreateNotebook(e));
         safeAddEventListener('btnCloseNotebookModal', 'click', () => this.closeModals());
         safeAddEventListener('btnCancelNotebook', 'click', () => this.closeModals());
+        safeAddEventListener('btnCloseTransformModal', 'click', () => this.closeModals());
+        safeAddEventListener('btnCancelTransformSetup', 'click', () => this.closeModals());
+        safeAddEventListener('transformSetupForm', 'submit', (e) => {
+            e.preventDefault();
+            this.submitTransformSetup();
+        });
 
         safeAddEventListener('btnAddSource', 'click', () => this.showAddSourceModal());
         safeAddEventListener('btnCloseSourceModal', 'click', () => this.closeModals());
@@ -714,6 +1381,23 @@ class OpenNotebook {
             this.handleTransform('custom', e.currentTarget);
         });
 
+        safeAddEventListener('btnToggleSecondaryTransforms', 'click', () => {
+            this.toggleSecondaryTransforms();
+        });
+
+        safeAddEventListener('btnStudioFocusAction', 'click', (e) => {
+            const actionType = e.currentTarget?.dataset?.type;
+            if (!actionType) return;
+
+            const targetCard = document.querySelector(`.transform-card[data-type="${actionType}"]`);
+            if (targetCard) {
+                this.handleTransform(actionType, targetCard);
+            }
+        });
+
+        this.syncSecondaryTransformLane();
+        this.updateStudioFocus();
+
         safeAddEventListener('chatForm', 'submit', (e) => this.handleChat(e));
 
         // Chat sessions management
@@ -755,6 +1439,7 @@ class OpenNotebook {
 
         const defaults = {
             cache: 'no-store',
+            credentials: 'same-origin',
             signal: controller.signal
         };
 
@@ -802,206 +1487,478 @@ class OpenNotebook {
         }
     }
 
-    // Auth Methods
-    async initAuth() {
-        if (!this.token) {
-            this.updateAuthUI();
+    async downloadFile(url, options = {}) {
+        const timeout = options.timeout || 120000;
+        const controller = new AbortController();
+        const id = setTimeout(() => controller.abort(), timeout);
+        const headers = { ...(options.headers || {}) };
+
+        if (this.token) {
+            headers.Authorization = `Bearer ${this.token}`;
+        }
+
+        const finalURL = `${url}${url.includes('?') ? '&' : '?'}_t=${Date.now()}`;
+
+        try {
+            const response = await fetch(finalURL, {
+                method: options.method || 'GET',
+                cache: 'no-store',
+                credentials: 'same-origin',
+                signal: controller.signal,
+                headers,
+            });
+            clearTimeout(id);
+
+            if (!response.ok) {
+                const error = await response.json().catch(async () => {
+                    const text = await response.text().catch(() => '');
+                    return { error: text || '다운로드 실패' };
+                });
+                throw new Error(error.error || '다운로드 실패');
+            }
+
+            const blob = await response.blob();
+            const fileName = this.extractFilenameFromDisposition(response.headers.get('Content-Disposition'))
+                || options.fallbackFilename
+                || 'download';
+
+            this.triggerBrowserDownload(blob, fileName);
+            return fileName;
+        } catch (error) {
+            clearTimeout(id);
+            if (error.name === 'AbortError') {
+                throw new Error('다운로드 시간이 초과되었습니다. 잠시 후 다시 시도하세요');
+            }
+            throw error;
+        }
+    }
+
+    extractFilenameFromDisposition(disposition = '') {
+        if (!disposition) {
+            return '';
+        }
+
+        const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+        if (utf8Match?.[1]) {
+            try {
+                return decodeURIComponent(utf8Match[1]);
+            } catch (e) {
+                return utf8Match[1];
+            }
+        }
+
+        const plainMatch = disposition.match(/filename="?([^";]+)"?/i);
+        return plainMatch?.[1] || '';
+    }
+
+    triggerBrowserDownload(blob, fileName) {
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = fileName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+
+    buildClientExportFilename(note, ext = '') {
+        const rawBase = (note?.title || this.noteTypeNameMap[note?.type] || note?.type || 'note').trim();
+        const safeBase = rawBase
+            .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+            .replace(/\s+/g, '_')
+            .replace(/_+/g, '_')
+            .replace(/^[_\-. ]+|[_\-. ]+$/g, '') || 'note';
+
+        return `${safeBase}${ext}`;
+    }
+
+    buildNoteExportUrl(note) {
+        if (this.currentPublicToken) {
+            return `/public/notebooks/${encodeURIComponent(this.currentPublicToken)}/notes/${encodeURIComponent(note.id)}/export`;
+        }
+
+        if (!this.currentNotebook) {
+            throw new Error('먼저 노트북을 선택하세요');
+        }
+
+        return `${this.apiBase}/notebooks/${encodeURIComponent(this.currentNotebook.id)}/notes/${encodeURIComponent(note.id)}/export`;
+    }
+
+    extractMermaidSource(content = '') {
+        const fencedMatch = String(content || '').match(/```mermaid\s*([\s\S]*?)```/i);
+        if (fencedMatch?.[1]) {
+            return fencedMatch[1].trim();
+        }
+        return String(content || '').trim();
+    }
+
+    serializeSvgElement(svgElement) {
+        const clone = svgElement.cloneNode(true);
+        if (!clone.getAttribute('xmlns')) {
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        }
+        if (!clone.getAttribute('xmlns:xlink')) {
+            clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+        }
+
+        if (!clone.getAttribute('viewBox')) {
+            const viewBox = svgElement.viewBox?.baseVal;
+            if (viewBox && viewBox.width && viewBox.height) {
+                clone.setAttribute('viewBox', `${viewBox.x || 0} ${viewBox.y || 0} ${viewBox.width} ${viewBox.height}`);
+            }
+        }
+
+        if (!clone.getAttribute('width')) {
+            clone.setAttribute('width', svgElement.getAttribute('width') || `${svgElement.viewBox?.baseVal?.width || 1200}`);
+        }
+        if (!clone.getAttribute('height')) {
+            clone.setAttribute('height', svgElement.getAttribute('height') || `${svgElement.viewBox?.baseVal?.height || 800}`);
+        }
+
+        return new XMLSerializer().serializeToString(clone);
+    }
+
+    ensurePdfExportLibraries() {
+        const jsPDF = window.jspdf?.jsPDF;
+        const html2canvas = window.html2canvas;
+
+        if (!jsPDF || !html2canvas) {
+            throw new Error('PDF 내보내기 라이브러리를 불러오지 못했습니다');
+        }
+
+        return { jsPDF, html2canvas };
+    }
+
+    createPdfCaptureSurface(widthPx = 1120) {
+        const surface = document.createElement('div');
+        surface.style.cssText = `
+            position: fixed;
+            left: -20000px;
+            top: 0;
+            width: ${widthPx}px;
+            margin: 0;
+            padding: 0;
+            background: #ffffff;
+            pointer-events: none;
+            z-index: -1;
+        `;
+        document.body.appendChild(surface);
+        return surface;
+    }
+
+    async waitForImages(container) {
+        const images = Array.from(container.querySelectorAll('img'));
+        await Promise.all(images.map((img) => {
+            if (img.complete && img.naturalWidth !== 0) {
+                return Promise.resolve();
+            }
+
+            return new Promise((resolve) => {
+                const done = () => {
+                    img.removeEventListener('load', done);
+                    img.removeEventListener('error', done);
+                    resolve();
+                };
+                img.addEventListener('load', done);
+                img.addEventListener('error', done);
+            });
+        }));
+    }
+
+    copyCanvasContent(sourceRoot, cloneRoot) {
+        const sourceCanvases = Array.from(sourceRoot.querySelectorAll('canvas'));
+        const cloneCanvases = Array.from(cloneRoot.querySelectorAll('canvas'));
+
+        sourceCanvases.forEach((sourceCanvas, index) => {
+            const cloneCanvas = cloneCanvases[index];
+            if (!cloneCanvas) {
+                return;
+            }
+
+            cloneCanvas.width = sourceCanvas.width;
+            cloneCanvas.height = sourceCanvas.height;
+
+            const ctx = cloneCanvas.getContext('2d');
+            if (!ctx) {
+                return;
+            }
+
+            try {
+                ctx.drawImage(sourceCanvas, 0, 0);
+            } catch (e) {
+                console.warn('캔버스 복제 실패:', e);
+            }
+        });
+    }
+
+    waitForNextPaint() {
+        return new Promise((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+        });
+    }
+
+    async captureElementCanvas(element, options = {}) {
+        const { html2canvas } = this.ensurePdfExportLibraries();
+        await this.waitForImages(element);
+        await this.waitForNextPaint();
+
+        const width = Math.ceil(options.width || element.scrollWidth || element.offsetWidth || 1024);
+        const height = Math.ceil(options.height || element.scrollHeight || element.offsetHeight || 768);
+
+        return html2canvas(element, {
+            backgroundColor: '#ffffff',
+            useCORS: true,
+            logging: false,
+            scale: Math.min(window.devicePixelRatio || 1, 2),
+            width,
+            height,
+            windowWidth: width,
+            windowHeight: height,
+            scrollX: 0,
+            scrollY: 0,
+        });
+    }
+
+    buildPdfHeader(note, label = 'PDF') {
+        const typeName = this.escapeHtml(this.noteTypeNameMap[note.type] || note.type || '노트');
+        const title = this.escapeHtml(note.title || typeName);
+        const meta = this.escapeHtml(this.formatDate(note.updated_at || note.created_at));
+        const labelText = label ? ` · ${this.escapeHtml(label)}` : '';
+
+        const header = document.createElement('div');
+        header.style.cssText = `
+            padding: 0 0 20px;
+            margin: 0 0 28px;
+            border-bottom: 1px solid #e5e7eb;
+            color: #111827;
+            font-family: var(--font-sans);
+        `;
+        header.innerHTML = `
+            <div style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6b7280;">
+                ${typeName}${labelText}
+            </div>
+            <h1 style="margin:10px 0 8px;font-size:30px;line-height:1.2;font-weight:700;color:#111827;">
+                ${title}
+            </h1>
+            <div style="font-size:12px;color:#6b7280;">${meta}</div>
+        `;
+        return header;
+    }
+
+    getPreferredPdfOrientation(note) {
+        if (note.type === 'ppt' || note.type === 'mindmap') {
+            return 'landscape';
+        }
+
+        if (note.type === 'infograph') {
+            const image = document.querySelector('.infographic-image');
+            if (image?.naturalWidth > image?.naturalHeight) {
+                return 'landscape';
+            }
+        }
+
+        return 'portrait';
+    }
+
+    addCanvasToPdfDocument(pdf, canvas, options = {}) {
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = options.margin ?? 10;
+        const availableWidth = pageWidth - margin * 2;
+        const availableHeight = pageHeight - margin * 2;
+        const imageData = canvas.toDataURL('image/png');
+        const paginate = options.paginate !== false;
+
+        if (!paginate) {
+            const scale = Math.min(availableWidth / canvas.width, availableHeight / canvas.height);
+            const renderWidth = canvas.width * scale;
+            const renderHeight = canvas.height * scale;
+            const offsetX = (pageWidth - renderWidth) / 2;
+            const offsetY = (pageHeight - renderHeight) / 2;
+            pdf.addImage(imageData, 'PNG', offsetX, offsetY, renderWidth, renderHeight);
             return;
         }
 
-        try {
-            const user = await this.api('/auth/me');
-            this.currentUser = user;
-            this.updateAuthUI();
-        } catch (error) {
-            console.warn('Auth check failed:', error);
-            this.handleLogout();
+        const renderWidth = availableWidth;
+        const renderHeight = canvas.height * renderWidth / canvas.width;
+
+        if (renderHeight <= availableHeight) {
+            const offsetY = margin + Math.max(0, (availableHeight - renderHeight) / 2);
+            pdf.addImage(imageData, 'PNG', margin, offsetY, renderWidth, renderHeight);
+            return;
+        }
+
+        let remainingHeight = renderHeight;
+        let offsetY = margin;
+        let isFirstPage = true;
+
+        while (remainingHeight > 0) {
+            if (!isFirstPage) {
+                pdf.addPage();
+            }
+
+            pdf.addImage(imageData, 'PNG', margin, offsetY, renderWidth, renderHeight);
+            remainingHeight -= availableHeight;
+            offsetY -= availableHeight;
+            isFirstPage = false;
         }
     }
 
-    getUserAvatarSrc(user) {
-        if (user?.avatar_url) {
-            return user.avatar_url;
+    preparePdfCloneFromElement(sourceElement, note, options = {}) {
+        if (!sourceElement) {
+            throw new Error('PDF로 내보낼 화면을 찾지 못했습니다');
         }
 
-        const label = (user?.name || user?.email || 'U').trim();
-        const initial = Array.from(label)[0] || 'U';
-        const svg = `
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-                <rect width="64" height="64" rx="32" fill="#1f2937"></rect>
-                <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle"
-                    font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#f9fafb">${initial.toUpperCase()}</text>
-            </svg>
+        const widthPx = options.widthPx || 1120;
+        const paddingPx = options.paddingPx ?? 40;
+        const surface = this.createPdfCaptureSurface(widthPx);
+        const shell = document.createElement('section');
+        shell.style.cssText = `
+            width: ${widthPx}px;
+            box-sizing: border-box;
+            background: #ffffff;
+            color: #111827;
+            padding: ${paddingPx}px;
         `;
 
-        return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
-    }
+        if (options.includeHeader !== false) {
+            shell.appendChild(this.buildPdfHeader(note, options.headerLabel || 'PDF'));
+        }
 
-    getLoginProviderName(provider) {
-        const providerNames = {
-            local: 'ID/PW',
-            test: '테스트 계정',
-            github: 'GitHub',
-            google: 'Google'
+        const clone = sourceElement.cloneNode(true);
+        this.copyCanvasContent(sourceElement, clone);
+        clone.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+        clone.querySelectorAll('.note-edit-form, .infographic-actions, .ppt-slide-nav, .ppt-stage-open').forEach((node) => node.remove());
+        clone.style.overflow = 'visible';
+        clone.style.height = 'auto';
+        clone.style.maxHeight = 'none';
+        clone.style.padding = '0';
+
+        shell.appendChild(clone);
+        surface.appendChild(shell);
+        this.syncPptStageScales(shell);
+
+        return {
+            surface,
+            shell,
+            cleanup: () => surface.remove(),
         };
-        return providerNames[provider] || provider;
     }
 
-    setLoginModalError(message = '') {
-        const errorEl = document.getElementById('loginError');
-        if (!errorEl) return;
-
-        errorEl.textContent = message;
-        errorEl.classList.toggle('hidden', !message);
-    }
-
-    async applyLoginState(data, statusMessage) {
-        this.token = data.token;
-        this.currentUser = data.user;
-        localStorage.setItem('token', this.token);
-        document.cookie = `token=${this.token}; path=/; SameSite=Lax`;
-
-        await this.initAuth();
-
-        if (!this.currentPublicToken) {
-            await this.loadNotebooks();
+    preparePptFrameForPdf(frame, note) {
+        if (!frame) {
+            throw new Error('슬라이드 프레임을 찾지 못했습니다');
         }
 
-        this.closeLoginModal();
+        const deck = document.getElementById('pptDeck');
+        const surface = this.createPdfCaptureSurface(1400);
+        const shell = document.createElement('section');
+        shell.style.cssText = `
+            width: 1400px;
+            box-sizing: border-box;
+            background: #ffffff;
+            padding: 24px;
+        `;
 
-        if (statusMessage) {
-            this.setStatus(statusMessage);
-        }
+        const deckShell = document.createElement('div');
+        deckShell.className = 'ppt-deck-shell';
+        deckShell.style.cssText = `${deck?.getAttribute('style') || ''}; margin:0; padding:0; border:none; box-shadow:none; background:#ffffff;`;
+
+        const clone = frame.cloneNode(true);
+        clone.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+        deckShell.appendChild(clone);
+        shell.appendChild(deckShell);
+        surface.appendChild(shell);
+        this.syncPptStageScales(shell);
+
+        return {
+            surface,
+            shell,
+            cleanup: () => surface.remove(),
+        };
     }
 
-    updateAuthUI() {
-        // Landing page auth UI
-        const authContainer = document.getElementById('authContainer');
-        const btnLogin = document.getElementById('btnLogin');
-        const userProfile = document.getElementById('userProfile');
-        const userAvatar = document.getElementById('userAvatar');
-        const userName = document.getElementById('userName');
-
-        // Workspace auth UI
-        const btnLoginWorkspace = document.getElementById('btnLoginWorkspace');
-        const userProfileWorkspace = document.getElementById('userProfileWorkspace');
-        const userAvatarWorkspace = document.getElementById('userAvatarWorkspace');
-        const userNameWorkspace = document.getElementById('userNameWorkspace');
-
-        if (this.currentUser) {
-            const providerName = this.getLoginProviderName(this.currentUser.provider);
-            const hashIdDisplay = this.currentUser.hash_id ? `사용자ID: ${this.currentUser.hash_id}\n` : '';
-            const accountLabel = this.currentUser.provider === 'local' ? 'ID' : '계정';
-            const accountValue = this.currentUser.email || this.currentUser.name || '-';
-            const tooltipText = `로그인 방식: ${providerName}\n${hashIdDisplay}${accountLabel}: ${accountValue}`;
-            const avatarSrc = this.getUserAvatarSrc(this.currentUser);
-
-            // Update landing page
-            if (btnLogin) btnLogin.classList.add('hidden');
-            if (userProfile) userProfile.classList.remove('hidden');
-            if (userAvatar) {
-                userAvatar.src = avatarSrc;
-                userAvatar.title = tooltipText;
-            }
-            if (userName) userName.textContent = this.currentUser.name;
-
-            // Update workspace
-            if (btnLoginWorkspace) btnLoginWorkspace.classList.add('hidden');
-            if (userProfileWorkspace) userProfileWorkspace.classList.remove('hidden');
-            if (userAvatarWorkspace) {
-                userAvatarWorkspace.src = avatarSrc;
-                userAvatarWorkspace.title = tooltipText;
-            }
-            if (userNameWorkspace) userNameWorkspace.textContent = this.currentUser.name;
-        } else {
-            // Update landing page
-            if (btnLogin) btnLogin.classList.remove('hidden');
-            if (userProfile) userProfile.classList.add('hidden');
-
-            // Update workspace
-            if (btnLoginWorkspace) btnLoginWorkspace.classList.remove('hidden');
-            if (userProfileWorkspace) userProfileWorkspace.classList.add('hidden');
-        }
-    }
-
-    handleLogin() {
-        // Show login modal
-        this.showLoginModal();
-    }
-
-    showLoginModal() {
-        // Create or get existing modal
-        let modal = document.getElementById('loginModal');
-        if (!modal) {
-            // Create modal dynamically
-            modal = document.createElement('div');
-            modal.id = 'loginModal';
-            modal.className = 'login-modal';
-            modal.innerHTML = `
-                <div class="login-modal-content">
-                    <div class="login-modal-header">
-                        <h3>로그인</h3>
-                        <button class="btn-close-login" id="btnCloseLoginModal">×</button>
-                    </div>
-                    <div class="login-modal-body">
-                        <p class="login-modal-copy">등록된 로컬 계정의 아이디와 비밀번호를 입력하세요.</p>
-                        <form id="loginForm" class="login-form">
-                            <label class="login-field">
-                                <span>아이디</span>
-                                <input id="loginId" type="text" autocomplete="username" placeholder="아이디" />
-                            </label>
-                            <label class="login-field">
-                                <span>비밀번호</span>
-                                <input id="loginPassword" type="password" autocomplete="current-password" placeholder="비밀번호" />
-                            </label>
-                            <div id="loginError" class="login-error hidden"></div>
-                            <button type="submit" class="btn-login-submit" id="btnSubmitLogin">로그인</button>
-                        </form>
-                        <button class="btn-login-provider btn-test-login" id="btnLoginTest" style="display: none;">
-                            <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M8 0C3.58 0 0 3.58 0 8s3.58 8 8 8 8-3.58 8-8-3.58-8-8-8zm1 12H7V7h2v5zm0-6H7V4h2v2z"/>
-                            </svg>
-                            테스트 계정 로그인
-                        </button>
-                    </div>
-                </div>
-            `;
-            document.body.appendChild(modal);
-
-            // Add event listeners
-            document.getElementById('btnCloseLoginModal').addEventListener('click', () => {
-                this.closeLoginModal();
-            });
-            document.getElementById('loginForm').addEventListener('submit', (event) => {
-                event.preventDefault();
-                this.loginWithCredentials();
-            });
-            document.getElementById('btnLoginTest').addEventListener('click', () => {
-                this.loginWithTestAccount();
-            });
-            modal.addEventListener('click', (event) => {
-                if (event.target === modal) {
-                    this.closeLoginModal();
-                }
-            });
-        }
-
-        const loginIdInput = document.getElementById('loginId');
-        const passwordInput = document.getElementById('loginPassword');
-        if (loginIdInput) loginIdInput.value = '';
-        if (passwordInput) passwordInput.value = '';
-        this.setLoginModalError('');
-
-        // Check if test mode is enabled and show test login button
-        this.checkTestMode().then(enabled => {
-            const testBtn = document.getElementById('btnLoginTest');
-            if (testBtn) {
-                testBtn.style.display = enabled ? 'flex' : 'none';
-            }
+    async exportRenderedNoteAsPdf(note) {
+        const { jsPDF } = this.ensurePdfExportLibraries();
+        const sourceElement = document.querySelector('.note-view-content');
+        const orientation = this.getPreferredPdfOrientation(note);
+        const widthPx = orientation === 'landscape' ? 1400 : 1120;
+        const paginate = !['mindmap', 'infograph'].includes(note.type);
+        const { shell, cleanup } = this.preparePdfCloneFromElement(sourceElement, note, {
+            widthPx,
+            paddingPx: orientation === 'landscape' ? 36 : 44,
         });
 
-        modal.classList.add('active');
-        requestAnimationFrame(() => loginIdInput?.focus());
+        try {
+            const canvas = await this.captureElementCanvas(shell, {
+                width: shell.scrollWidth,
+                height: shell.scrollHeight,
+            });
+            const pdf = new jsPDF({
+                orientation,
+                unit: 'mm',
+                format: 'a4',
+                compress: true,
+            });
+            this.addCanvasToPdfDocument(pdf, canvas, {
+                margin: 10,
+                paginate,
+            });
+            pdf.save(this.buildClientExportFilename(note, '.pdf'));
+        } finally {
+            cleanup();
+        }
+    }
+
+    async exportPptNoteAsPdf(note) {
+        const { jsPDF } = this.ensurePdfExportLibraries();
+        const frames = Array.from(document.querySelectorAll('#pptDeck .ppt-stage-frame'));
+
+        if (!frames.length) {
+            return this.exportRenderedNoteAsPdf(note);
+        }
+
+        const pdf = new jsPDF({
+            orientation: 'landscape',
+            unit: 'mm',
+            format: 'a4',
+            compress: true,
+        });
+
+        for (let index = 0; index < frames.length; index += 1) {
+            const { shell, cleanup } = this.preparePptFrameForPdf(frames[index], note);
+
+            try {
+                const canvas = await this.captureElementCanvas(shell, {
+                    width: shell.scrollWidth,
+                    height: shell.scrollHeight,
+                });
+
+                if (index > 0) {
+                    pdf.addPage();
+                }
+
+                this.addCanvasToPdfDocument(pdf, canvas, {
+                    margin: 8,
+                    paginate: false,
+                });
+            } finally {
+                cleanup();
+            }
+        }
+
+        pdf.save(this.buildClientExportFilename(note, '.pdf'));
+    }
+
+    getTransformRequestTimeout(type) {
+        if (type === 'ppt') {
+            return 900000;
+        }
+        if (type === 'infograph') {
+            return 600000;
+        }
+        return 300000;
     }
 
     async checkTestMode() {
@@ -1040,6 +1997,7 @@ class OpenNotebook {
         try {
             const response = await fetch('/auth/login', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: {
                     'Content-Type': 'application/json'
                 },
@@ -1078,6 +2036,7 @@ class OpenNotebook {
         try {
             const response = await fetch('/auth/test-login', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: {
                     'Content-Type': 'application/json'
                 }
@@ -1100,38 +2059,6 @@ class OpenNotebook {
         }
     }
 
-    closeLoginModal() {
-        const modal = document.getElementById('loginModal');
-        if (modal) {
-            modal.classList.remove('active');
-        }
-        const passwordInput = document.getElementById('loginPassword');
-        if (passwordInput) {
-            passwordInput.value = '';
-        }
-        this.setLoginModalError('');
-    }
-
-    handleLogout() {
-        this.token = null;
-        this.currentUser = null;
-        localStorage.removeItem('token');
-
-        // Also remove token cookie
-        document.cookie = 'token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
-
-        // Clear cache
-        this.cache.delete('notebooks');
-
-        this.updateAuthUI();
-
-        // Clear data
-        this.notebooks = [];
-        this.renderNotebooks();
-        this.switchView('landing');
-    }
-
-    // 노트북 메서드
     async loadNotebooks() {
         // Always load public notebooks showcase (regardless of private notebooks)
         await this.loadPublicNotebooksShowcase();
@@ -1355,7 +2282,10 @@ class OpenNotebook {
             landing.classList.remove('hidden');
             workspace.classList.add('hidden');
             header.classList.remove('hidden');
+            this.clearAllNotePolling();
             this.currentNotebook = null;
+            this.currentNote = null;
+            this.notes = [];
             this.renderNotebookCards();
             this.setStatus('라이브러리 준비 완료');
             this.updateFooter();
@@ -1448,173 +2378,23 @@ class OpenNotebook {
         }
     }
 
-    async showNotesListTab() {
-        const tabBtn = document.getElementById('tabBtnNotesList');
-        tabBtn.classList.remove('hidden');
-
-        // Ensure notesDetailsView container exists
-        let notesDetailsView = document.querySelector('.notes-details-view');
-        if (!notesDetailsView) {
-            const chatWrapper = document.querySelector('.chat-messages-wrapper');
-            notesDetailsView = document.createElement('div');
-            notesDetailsView.className = 'notes-details-view';
-            notesDetailsView.innerHTML = '<div class="notes-compact-grid"></div>';
-            chatWrapper.insertAdjacentElement('afterend', notesDetailsView);
-        }
-
-        this.switchPanelTab('notes_list');
-    }
-
-    closeNotesListTab() {
-        const tabBtn = document.getElementById('tabBtnNotesList');
-        tabBtn.classList.add('hidden');
-        
-        const notesDetailsView = document.querySelector('.notes-details-view');
-        if (notesDetailsView) notesDetailsView.style.display = 'none';
-        
-        if (tabBtn.classList.contains('active')) {
-            this.switchPanelTab('chat');
-        }
-    }
-
-    closeNoteTab() {
-        const noteViewContainer = document.querySelector('.note-view-container');
-        if (noteViewContainer) noteViewContainer.remove();
-        
-        const tabBtnNote = document.getElementById('tabBtnNote');
-        if (tabBtnNote) tabBtnNote.style.display = 'none';
-
-        this.switchPanelTab('chat');
-    }
-
-    async renderNotesCompactGrid() {
-        if (!this.currentNotebook) return;
-
-        const container = document.querySelector('.notes-compact-grid');
-        if (!container) return;
-
-        try {
-            const notes = await this.api(`/notebooks/${this.currentNotebook.id}/notes`);
-            if (!notes.length) {
-                container.innerHTML = `
-                    <div class="notes-empty-state">
-                        <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <path d="M16 6 L36 6 L40 10 L40 50 L16 50 Z"/>
-                            <polyline points="36,6 36,10 40,10"/>
-                        </svg>
-                        <h3>노트가 없습니다</h3>
-                        <p>자료를 변환하면 이 공간에 노트가 카드 형태로 표시됩니다.</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = '';
-
-            notes.forEach((note, index) => {
-                const card = document.createElement('div');
-                card.className = 'compact-note-card';
-                card.dataset.noteId = note.id;
-                card.dataset.type = note.type;
-                card.dataset.tone = this.getVisualTone(index);
-
-                const plainText = note.content
-                    .replace(/^#+\s+/gm, '')
-                    .replace(/\*\*/g, '')
-                    .replace(/\*/g, '')
-                    .replace(/`/g, '')
-                    .replace(/\n+/g, ' ')
-                    .trim();
-
-                card.innerHTML = `
-                    <button class="btn-delete-compact-note" title="삭제노트">
-                        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <path d="M4.5 4.5L9.5 9.5M9.5 4.5L4.5 9.5"/>
-                        </svg>
-                    </button>
-                    <div class="note-type">${this.escapeHtml(this.noteTypeNameMap[note.type] || note.type)}</div>
-                    <h4 class="note-title">${this.escapeHtml(note.title)}</h4>
-                    <p class="note-preview">${this.escapeHtml(plainText)}</p>
-                    <div class="note-footer">
-                        <span>${this.formatDate(note.created_at)}</span>
-                        <span>${note.source_ids?.length || 0} 자료</span>
-                    </div>
-                `;
-
-                // Delete button event
-                const deleteBtn = card.querySelector('.btn-delete-compact-note');
-                deleteBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    if (confirm('이 노트를 삭제하시겠습니까?')) {
-                        this.deleteNote(note.id);
-                    }
-                });
-
-                card.addEventListener('click', () => this.viewNote(note));
-                container.appendChild(card);
-            });
-        } catch (error) {
-            console.error('그리드용 노트를 불러오는 중 오류가 발생했습니다:', error);
-        }
-    }
-
-    // Render notes compact grid for public notebooks (without API call)
-    async renderNotesCompactGridPublic(notes) {
-        const container = document.querySelector('.notes-compact-grid');
-        if (!container) return;
-
-        if (!notes.length) {
-            container.innerHTML = `
-                <div class="notes-empty-state">
-                    <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5">
-                        <path d="M16 6 L36 6 L40 10 L40 50 L16 50 Z"/>
-                        <polyline points="36,6 36,10 40,10"/>
-                    </svg>
-                    <h3>노트가 없습니다</h3>
-                    <p>이 공개 노트북에는 아직 노트가 생성되지 않았습니다.</p>
-                </div>
-            `;
-            return;
-        }
-
-        container.innerHTML = '';
-
-        notes.forEach((note, index) => {
-            const card = document.createElement('div');
-            card.className = 'compact-note-card';
-            card.dataset.type = note.type;
-            card.dataset.tone = this.getVisualTone(index + 1);
-
-            const plainText = note.content
-                .replace(/^#+\s+/gm, '')
-                .replace(/\*\*/g, '')
-                .replace(/\*/g, '')
-                .replace(/`/g, '')
-                .replace(/\n+/g, ' ')
-                .trim();
-
-            card.innerHTML = `
-                <div class="note-type">${this.escapeHtml(this.noteTypeNameMap[note.type] || note.type)}</div>
-                <h4 class="note-title">${this.escapeHtml(note.title)}</h4>
-                <p class="note-preview">${this.escapeHtml(plainText)}</p>
-                <div class="note-footer">
-                    <span>${this.formatDate(note.created_at)}</span>
-                    <span>${note.source_ids?.length || 0} 자료</span>
-                </div>
-            `;
-
-            card.addEventListener('click', () => this.viewNote(note));
-            container.appendChild(card);
-        });
-    }
-
     async selectNotebook(id, options = {}) {
+        this.clearAllNotePolling();
         this.currentNotebook = this.notebooks.find(nb => nb.id === id);
         if (!this.currentNotebook) {
             this.showWarn('선택한 노트북을 찾지 못했습니다');
             return;
         }
         this.currentPublicToken = null;  // Clear public token when selecting regular notebook
+        this.currentNote = null;
+        this.currentSources = [];
+        this.notes = [];
+        this.secondaryTransformsExpanded = false;
+        this.noteFilters = {
+            query: '',
+            type: 'all',
+            sort: 'updated_desc'
+        };
 
         const nameDisplay = document.getElementById('currentNotebookName');
         nameDisplay.textContent = this.currentNotebook.name;
@@ -1632,6 +2412,8 @@ class OpenNotebook {
         this.setReadOnlyMode(false);
 
         this.switchView('workspace');
+        this.syncSecondaryTransformLane();
+        this.updateStudioFocus();
 
         // Reset tab to notes list and remove any existing note view
         this.showNotesListTab();
@@ -1645,129 +2427,6 @@ class OpenNotebook {
         ]);
 
         this.setStatus(`현재 선택: ${this.currentNotebook.name}`);
-    }
-
-    // 공유 버튼 상태 업데이트
-    updateShareButtonState() {
-        const shareBtn = document.getElementById('btnShareNotebook');
-        const shareText = document.getElementById('shareButtonText');
-        if (!shareBtn || !this.currentNotebook) return;
-
-        if (this.currentNotebook.is_public) {
-            shareText.textContent = '공개됨';
-            shareBtn.classList.add('active');
-        } else {
-            shareText.textContent = '공유';
-            shareBtn.classList.remove('active');
-        }
-    }
-
-    // 공유 다이얼로그 표시
-    showShareDialog(notebook) {
-        this.currentShareNotebook = notebook;
-        const modal = document.getElementById('shareModal');
-        const overlay = document.getElementById('modalOverlay');
-
-        // 노트북 이름 설정
-        document.getElementById('shareNotebookName').textContent = notebook.name;
-
-        // 상태 표시 업데이트
-        this.updateShareModalState(notebook);
-
-        // 모달 표시
-        modal.classList.add('active');
-        overlay.classList.add('active');
-    }
-
-    // 공유 다이얼로그 상태 업데이트
-    updateShareModalState(notebook) {
-        const statusIcon = document.getElementById('shareStatusIcon');
-        const statusText = document.getElementById('shareStatusText');
-        const linkSection = document.getElementById('shareLinkSection');
-        const linkInput = document.getElementById('shareLinkInput');
-        const toggleBtn = document.getElementById('btnToggleShare');
-
-        if (notebook.is_public) {
-            statusIcon.className = 'status-icon public';
-            statusIcon.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l2-2 2 2m-4 0l2-2 2-2"/></svg>';
-            statusText.textContent = '노트북 공개됨';
-            linkSection.style.display = 'flex';
-            linkInput.value = `${window.location.origin}/public/${notebook.public_token}`;
-            toggleBtn.textContent = '공개 취소';
-            toggleBtn.className = 'btn-secondary';
-        } else {
-            statusIcon.className = 'status-icon private';
-            statusIcon.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="8" height="4" rx="1"/></svg>';
-            statusText.textContent = '노트북 비공개';
-            linkSection.style.display = 'none';
-            toggleBtn.textContent = '공개하기';
-            toggleBtn.className = 'btn-primary';
-        }
-    }
-
-    // 공유 다이얼로그 닫기
-    closeShareModal() {
-        const modal = document.getElementById('shareModal');
-        const overlay = document.getElementById('modalOverlay');
-        modal.classList.remove('active');
-        overlay.classList.remove('active');
-        this.currentShareNotebook = null;
-    }
-
-    // 공유 링크 복사
-    copyShareLink() {
-        const linkInput = document.getElementById('shareLinkInput');
-        linkInput.select();
-        linkInput.setSelectionRange(0, 99999); // For mobile devices
-
-        navigator.clipboard.writeText(linkInput.value).then(() => {
-            this.showToast('링크를 클립보드에 복사했습니다', 'success');
-        }).catch(() => {
-            // Fallback
-            try {
-                document.execCommand('copy');
-                this.showToast('링크를 클립보드에 복사했습니다', 'success');
-            } catch (err) {
-                this.showError('복사에 실패했습니다. 직접 복사해주세요');
-            }
-        });
-    }
-
-    // 노트북 공개 상태 전환(다이얼로그에서 호출)
-    async toggleShareFromModal() {
-        if (!this.currentShareNotebook) return;
-
-        const newPublicState = !this.currentShareNotebook.is_public;
-        try {
-            const result = await this.api(`/notebooks/${this.currentShareNotebook.id}/public`, {
-                method: 'PUT',
-                body: JSON.stringify({ is_public: newPublicState })
-            });
-
-            // 현재 노트북 업데이트
-            if (this.currentNotebook && this.currentNotebook.id === this.currentShareNotebook.id) {
-                this.currentNotebook = result;
-                this.updateShareButtonState();
-            }
-
-            // 노트북 목록 데이터 업데이트
-            const nb = this.notebooks.find(n => n.id === this.currentShareNotebook.id);
-            if (nb) {
-                nb.is_public = result.is_public;
-                nb.public_token = result.public_token;
-            }
-
-            // 다이얼로그 상태 업데이트
-            this.currentShareNotebook = result;
-            this.updateShareModalState(result);
-
-            // 노트북 목록 새로고침
-            this.renderNotebooks();
-
-            this.showToast(newPublicState ? '노트북이 공개되었습니다' : '노트북 공개를 취소했습니다', 'success');
-        } catch (error) {
-            this.showError(`작업 실패: ${error.message}`);
-        }
     }
 
     initNotebookNameEditor() {
@@ -2000,6 +2659,27 @@ class OpenNotebook {
         }
     }
 
+    async handleDeleteCurrentNotebook() {
+        if (!this.currentNotebook) {
+            this.showError('먼저 노트북을 선택하세요');
+            return;
+        }
+
+        const sourceCount = Number(this.currentNotebook.source_count || 0);
+        const noteCount = Number(this.notes.length || this.currentNotebook.note_count || 0);
+        const message = [
+            `'${this.currentNotebook.name}' 노트북을 삭제하시겠습니까?`,
+            '',
+            `${sourceCount}개 자료, ${noteCount}개 노트, 관련 대화 기록이 함께 삭제됩니다.`
+        ].join('\n');
+
+        if (!confirm(message)) {
+            return;
+        }
+
+        await this.deleteNotebook(this.currentNotebook.id);
+    }
+
     async deleteNotebook(id) {
         try {
             await this.api(`/notebooks/${id}`, { method: 'DELETE' });
@@ -2013,7 +2693,10 @@ class OpenNotebook {
             this.notebooks = this.notebooks.filter(nb => nb.id !== id);
 
             if (this.currentNotebook?.id === id) {
+                this.clearAllNotePolling();
                 this.currentNotebook = null;
+                this.currentNote = null;
+                this.notes = [];
                 this.clearContentAreas();
                 this.switchView('landing');
             }
@@ -2082,12 +2765,14 @@ class OpenNotebook {
 
             // 서버에서 최신 데이터 가져오기
             const sources = await this.api(`/notebooks/${this.currentNotebook.id}/sources`);
+            this.currentSources = sources;
 
             // 캐시 업데이트
             this.cache.set(cacheKey, sources);
 
             if (sources.length === 0) {
                 this.clearContentAreas();
+                this.updateStudioFocus();
                 return;
             }
 
@@ -2103,6 +2788,7 @@ class OpenNotebook {
             // Start polling for processing sources
             this.startPollingForProcessingSources(sources);
 
+            this.updateStudioFocus();
             this.updateFooter();
         } catch (error) {
             console.error('자료를 불러오는 중 오류가 발생했습니다:', error);
@@ -2160,6 +2846,231 @@ class OpenNotebook {
 
         this.pollingIntervals.clear();
         this.pollingInFlight.clear();
+    }
+
+    ensureNotePollingState() {
+        if (!(this.notePollingIntervals instanceof Map)) {
+            this.notePollingIntervals = new Map();
+        }
+
+        if (!(this.notePollingInFlight instanceof Set)) {
+            this.notePollingInFlight = new Set();
+        }
+    }
+
+    clearNotePollingInterval(noteId) {
+        this.ensureNotePollingState();
+
+        const interval = this.notePollingIntervals.get(noteId);
+        if (interval) {
+            clearInterval(interval);
+            this.notePollingIntervals.delete(noteId);
+        }
+
+        this.notePollingInFlight.delete(noteId);
+    }
+
+    clearAllNotePolling() {
+        this.ensureNotePollingState();
+
+        for (const interval of this.notePollingIntervals.values()) {
+            clearInterval(interval);
+        }
+
+        this.notePollingIntervals.clear();
+        this.notePollingInFlight.clear();
+        this.pptCompletionNotified.clear();
+    }
+
+    requestPptNotificationPermission() {
+        if (this.pptNotificationPermissionRequested) {
+            return;
+        }
+
+        if (typeof window === 'undefined' || !('Notification' in window)) {
+            return;
+        }
+
+        if (Notification.permission !== 'default') {
+            return;
+        }
+
+        this.pptNotificationPermissionRequested = true;
+        Notification.requestPermission().catch((error) => {
+            console.warn('notification permission request failed:', error);
+        });
+    }
+
+    isPptRenderInProgressStatus(status) {
+        return status === 'pending' || status === 'running';
+    }
+
+    isPptRenderFinalStatus(status) {
+        return status === 'completed' || status === 'partial' || status === 'error' || status === 'skipped';
+    }
+
+    buildPptRenderCompletionNotice(note) {
+        const metrics = this.getPptRenderMetrics(note);
+        const status = this.getPptRenderStatus(note);
+        const total = metrics.totalSlides || metrics.slideSlots.length || metrics.processedSlides || 0;
+        const ready = Math.max(metrics.readySlides, metrics.generatedSlides);
+        const failed = metrics.failedSlides;
+
+        if (status === 'completed') {
+            return {
+                title: '슬라이드 생성 완료',
+                body: `${note.title} · ${ready}/${total || ready}장 준비 완료`,
+                toast: `슬라이드 이미지 생성이 완료되었습니다 (${ready}/${total || ready}장)`,
+                tone: 'success',
+            };
+        }
+
+        if (status === 'partial') {
+            return {
+                title: '슬라이드 생성 부분 완료',
+                body: `${note.title} · ${ready}/${total || ready}장 준비, ${failed}장 실패`,
+                toast: `슬라이드 생성이 부분 완료되었습니다 (${ready}/${total || ready}장, 실패 ${failed}장)`,
+                tone: 'warn',
+            };
+        }
+
+        return {
+            title: '슬라이드 생성 실패',
+            body: `${note.title} · ${metrics.message || '이미지 생성을 완료하지 못했습니다'}`,
+            toast: `슬라이드 생성을 완료하지 못했습니다${metrics.message ? `: ${metrics.message}` : ''}`,
+            tone: 'warn',
+        };
+    }
+
+    maybeNotifyPptRenderCompletion(note, previousStatus, nextStatus) {
+        if (!note?.id) {
+            return;
+        }
+
+        if (!this.isPptRenderInProgressStatus(previousStatus) || !this.isPptRenderFinalStatus(nextStatus)) {
+            return;
+        }
+
+        if (this.pptCompletionNotified.get(note.id) === nextStatus) {
+            return;
+        }
+
+        const notice = this.buildPptRenderCompletionNotice(note);
+        this.showToast(notice.toast, notice.tone === 'success' ? 'success' : 'warn');
+        this.setStatus(notice.toast);
+
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+            try {
+                const browserNotice = new Notification(notice.title, {
+                    body: notice.body,
+                    tag: `ppt-render-${note.id}`,
+                    renotify: true,
+                });
+
+                browserNotice.onclick = () => {
+                    window.focus();
+                    browserNotice.close();
+                };
+            } catch (error) {
+                console.warn('failed to show browser notification:', error);
+            }
+        }
+
+        this.pptCompletionNotified.set(note.id, nextStatus);
+    }
+
+    async fetchNoteById(noteId) {
+        if (!noteId || !this.currentNotebook || this.currentPublicToken) {
+            return null;
+        }
+
+        const note = await this.api(`/notebooks/${this.currentNotebook.id}/notes/${noteId}`);
+        return this.normalizeNote(note);
+    }
+
+    async pollNoteStatus(noteId) {
+        if (!noteId || !this.currentNotebook) {
+            return;
+        }
+
+        this.ensureNotePollingState();
+        if (this.notePollingIntervals.has(noteId)) {
+            return;
+        }
+
+        const pollStartedAt = Date.now();
+        let lastSnapshot = this.getPptRenderSnapshot(this.currentNote?.id === noteId ? this.currentNote : null);
+        let lastStatus = this.getPptRenderStatus(this.currentNote?.id === noteId ? this.currentNote : null);
+        this.requestPptNotificationPermission();
+
+        const runPoll = async () => {
+            if (this.notePollingInFlight.has(noteId)) {
+                return;
+            }
+
+            if (!this.currentNotebook) {
+                this.clearNotePollingInterval(noteId);
+                return;
+            }
+
+            this.notePollingInFlight.add(noteId);
+
+            try {
+                const refreshedNote = await this.fetchNoteById(noteId);
+                if (!refreshedNote) {
+                    this.clearNotePollingInterval(noteId);
+                    return;
+                }
+
+                const nextSnapshot = this.getPptRenderSnapshot(refreshedNote);
+                const nextStatus = this.getPptRenderStatus(refreshedNote);
+                const noteViewVisible = Boolean(document.querySelector('.note-view-container'));
+                const editForm = document.getElementById('noteEditForm');
+                const isEditing = Boolean(editForm && !editForm.classList.contains('hidden'));
+                const snapshotChanged = nextSnapshot !== lastSnapshot;
+
+                const normalized = this.upsertNoteState(refreshedNote, {
+                    renderLists: false,
+                    setCurrent: this.currentNote?.id === noteId
+                });
+
+                if (this.currentNote?.id === noteId) {
+                    this.currentNote = normalized;
+
+                    if (noteViewVisible && !isEditing && snapshotChanged) {
+                        await this.viewNote(normalized);
+                    }
+                }
+
+                this.maybeNotifyPptRenderCompletion(refreshedNote, lastStatus, nextStatus);
+                lastSnapshot = nextSnapshot;
+                lastStatus = nextStatus;
+
+                const pollExpired = (Date.now() - pollStartedAt) > 15 * 60 * 1000;
+                if (!this.isPptRenderPending(refreshedNote) || pollExpired) {
+                    this.clearNotePollingInterval(noteId);
+
+                    if (pollExpired && this.isPptRenderPending(refreshedNote) && this.currentNote?.id === noteId) {
+                        this.showWarn('슬라이드 이미지 생성이 오래 걸리고 있습니다. 잠시 후 다시 열면 최신 상태를 확인할 수 있습니다.');
+                    }
+                }
+            } catch (error) {
+                if (error.status === 404) {
+                    this.clearNotePollingInterval(noteId);
+                    return;
+                }
+                console.warn('PPT note polling error:', error);
+            } finally {
+                this.notePollingInFlight.delete(noteId);
+            }
+        };
+
+        const pollInterval = setInterval(() => {
+            void runPoll();
+        }, 3000);
+
+        this.notePollingIntervals.set(noteId, pollInterval);
+        void runPoll();
     }
 
     getSourceIcon(type) {
@@ -2374,10 +3285,12 @@ class OpenNotebook {
 
         if (!container || !template) return;
 
+        this.currentSources = Array.isArray(sources) ? sources : [];
         container.innerHTML = '';
 
         if (sources.length === 0) {
             this.clearContentAreas();
+            this.updateStudioFocus();
             return;
         }
 
@@ -2388,6 +3301,7 @@ class OpenNotebook {
             container.appendChild(clone);
         });
 
+        this.updateStudioFocus();
         this.updateFooter();
     }
 
@@ -2526,6 +3440,9 @@ class OpenNotebook {
             return;
         }
 
+        const pollStartedAt = Date.now();
+        let consecutiveErrors = 0;
+
         const runPoll = async () => {
             if (this.pollingInFlight.has(sourceId)) {
                 return;
@@ -2536,6 +3453,7 @@ class OpenNotebook {
             try {
                 const response = await this.api(`/sources/${sourceId}`);
                 const source = response;
+                consecutiveErrors = 0;
 
                 debugLog(`[Poll] Source ${sourceId}: status=${source.status}, progress=${source.progress}`);
 
@@ -2571,6 +3489,16 @@ class OpenNotebook {
                     }
                 }
             } catch (error) {
+                consecutiveErrors += 1;
+
+                const sourceStillStarting = error?.status === 404 && (Date.now() - pollStartedAt) < 15000;
+                const transientFailure = !error?.status || error.status >= 500 || error.name === 'AbortError';
+
+                if ((sourceStillStarting || transientFailure) && consecutiveErrors < 10) {
+                    debugLog(`[Poll] Source ${sourceId} retrying after transient error: ${error?.message || error}`);
+                    return;
+                }
+
                 console.error('자료 상태를 폴링하는 중 오류가 발생했습니다:', error);
                 this.clearPollingInterval(sourceId);
             } finally {
@@ -2646,9 +3574,1342 @@ class OpenNotebook {
     }
 
     escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
+        return escapeHtmlValue(text);
+    }
+
+    truncateText(text, maxLength = 140) {
+        if (!text) return '';
+        if (text.length <= maxLength) return text;
+        return `${text.slice(0, maxLength - 1).trim()}...`;
+    }
+
+    normalizePptSlides(slidesMetadata) {
+        const normalizeEntry = (value) => {
+            if (typeof value === 'string') {
+                return value.trim();
+            }
+            if (value == null) {
+                return '';
+            }
+            return String(value).trim();
+        };
+
+        if (Array.isArray(slidesMetadata)) {
+            return slidesMetadata.map(normalizeEntry);
+        }
+
+        if (typeof slidesMetadata === 'string' && slidesMetadata.trim()) {
+            const value = slidesMetadata.trim();
+
+            if (value.startsWith('[')) {
+                try {
+                    const parsed = JSON.parse(value);
+                    if (Array.isArray(parsed)) {
+                        return parsed.map(normalizeEntry);
+                    }
+                } catch (error) {
+                    console.warn('슬라이드 메타데이터를 파싱하지 못했습니다:', error);
+                }
+            }
+
+            return [normalizeEntry(value)];
+        }
+
+        return [];
+    }
+
+    countReadyPptSlides(slides = []) {
+        return slides.reduce((count, slide) => count + (slide ? 1 : 0), 0);
+    }
+
+    getPptRenderMetrics(note) {
+        const toNumber = (value, fallback = 0) => {
+            const parsed = Number(value);
+            return Number.isFinite(parsed) ? parsed : fallback;
+        };
+
+        const slideSlots = this.normalizePptSlides(note?.metadata?.slides);
+        const metadataCount = toNumber(note?.metadata?.slide_count, 0);
+        const readySlides = this.countReadyPptSlides(slideSlots);
+        const totalSlides = Math.max(metadataCount, slideSlots.length, readySlides);
+        const failedSlides = toNumber(note?.metadata?.failed_slide_count, 0);
+        const processedSlides = toNumber(note?.metadata?.processed_slide_count, readySlides + failedSlides);
+        const generatedSlides = toNumber(note?.metadata?.generated_slide_count, readySlides);
+        const progress = toNumber(
+            note?.metadata?.slide_generation_progress,
+            totalSlides > 0 ? Math.round((processedSlides / totalSlides) * 100) : 100
+        );
+
+        return {
+            slideSlots,
+            totalSlides,
+            readySlides,
+            generatedSlides,
+            processedSlides,
+            failedSlides,
+            progress: Math.max(0, Math.min(100, progress)),
+            message: String(note?.metadata?.slide_generation_message || '').trim(),
+        };
+    }
+
+    getPptRenderStatus(note) {
+        return String(note?.metadata?.slide_generation_status || '').trim().toLowerCase();
+    }
+
+    getPptRenderMode(note) {
+        return String(note?.metadata?.ppt_render_mode || '').trim().toLowerCase();
+    }
+
+    isPptMasterDeck(note) {
+        return this.getPptRenderMode(note) === 'master';
+    }
+
+    isPptRenderPending(note) {
+        if (note?.type !== 'ppt') {
+            return false;
+        }
+
+        const status = this.getPptRenderStatus(note);
+        return status === 'pending' || status === 'running';
+    }
+
+    getPptRenderSnapshot(note) {
+        if (!note) {
+            return '';
+        }
+
+        const status = this.getPptRenderStatus(note);
+        const metrics = this.getPptRenderMetrics(note);
+        return JSON.stringify({
+            status: status === 'running' ? 'pending' : status,
+            slides: metrics.slideSlots,
+            progress: metrics.progress,
+            processed: metrics.processedSlides,
+            generated: metrics.generatedSlides,
+            failed: metrics.failedSlides,
+            message: metrics.message,
+            error: note.metadata?.image_error || '',
+        });
+    }
+
+    countPptPlaceholderTokens(content = '') {
+        const matches = String(content || '').match(/\[[^\]\n]{1,40}\]/g) || [];
+        return matches.filter(token => {
+            const inner = token.slice(1, -1).trim();
+            if (!inner) {
+                return false;
+            }
+            if (!/[A-Za-z가-힣]/.test(inner)) {
+                return false;
+            }
+            if (/\d/.test(inner)) {
+                return false;
+            }
+            return true;
+        }).length;
+    }
+
+    getPptContentIssue(note) {
+        if (note?.type !== 'ppt') {
+            return '';
+        }
+
+        const raw = String(note?.content || '');
+        if (!raw.trim()) {
+            return '';
+        }
+
+        if (raw.includes('(cid:')) {
+            return '슬라이드 원본에 읽을 수 없는 PDF 추출 덤프가 포함돼 있습니다. OCR된 PDF나 텍스트 자료로 다시 생성하세요.';
+        }
+
+        const placeholderCount = this.countPptPlaceholderTokens(raw);
+        if (placeholderCount >= 5) {
+            return `생성 결과에 플레이스홀더가 ${placeholderCount}개 남아 있습니다. 원본 PDF 추출이 깨졌거나 생성이 불완전해서 슬라이드를 표시하지 않았습니다.`;
+        }
+
+        return '';
+    }
+
+    isPptGuidanceText(value = '') {
+        const text = this.normalizePptDisplayText(value);
+        if (!text) {
+            return false;
+        }
+
+        const lower = text.toLowerCase();
+        const leadingHints = [
+            '이 슬라이드',
+            '이 덱',
+            '이 페이지',
+            '전체 구조',
+            '다음 카드',
+            '세부는',
+            '확장은',
+            '표지에서',
+            '첫 장에서',
+            '마지막에',
+        ];
+        if (leadingHints.some(hint => lower.startsWith(hint))) {
+            return true;
+        }
+
+        if (/[()]/.test(text) && /(timeline|layout|panel|card|grid|hero|section|cover|end)/i.test(text)) {
+            return true;
+        }
+
+        return /(?:먼저|이후|동시에|위에|아래에|왼쪽|오른쪽|세부는|확장은|정리한다|제시한다|제시해|보여준다|만든다|놓는다|배치한다|구성한다|설명한다|유도한다|고정한다)/.test(text)
+            && text.length >= 14;
+    }
+
+    getPptVisibleSubtitle(slide) {
+        const subtitle = this.normalizePptDisplayText(slide?.subtitle || '');
+        if (!subtitle || this.isPptGuidanceText(subtitle)) {
+            return '';
+        }
+        return subtitle;
+    }
+
+    getPptVisibleFreeform(slide) {
+        return (slide?.freeform || [])
+            .map(item => this.normalizePptDisplayText(item))
+            .filter(Boolean)
+            .filter(item => !this.isPptGuidanceText(item));
+    }
+
+    getPptVisibleFacts(slide) {
+        return (slide?.facts || [])
+            .map(item => ({
+                label: this.cleanPptFactLabel(item?.label || ''),
+                value: this.normalizePptDisplayText(item?.value || ''),
+                plain: Boolean(item?.plain),
+            }))
+            .filter(item => item.value)
+            .filter(item => !this.isPptGuidanceText(item.value));
+    }
+
+    getPptPrimaryBodyCopy(slide) {
+        const subtitle = this.getPptVisibleSubtitle(slide);
+        const bodyLine = this.getPptVisibleFreeform(slide).find(item => item !== subtitle);
+        return bodyLine || '';
+    }
+
+    renderPptStatusBanner(note) {
+        if (note?.type !== 'ppt') {
+            return '';
+        }
+
+        const status = this.getPptRenderStatus(note);
+        const metrics = this.getPptRenderMetrics(note);
+        const errorMessage = String(note.metadata?.image_error || '').trim();
+        const contentIssue = this.getPptContentIssue(note);
+        const isMasterDeck = this.isPptMasterDeck(note);
+
+        if (!status && !errorMessage && !contentIssue) {
+            return '';
+        }
+
+        let tone = 'info';
+        let title = '';
+        let description = '';
+
+        if (status === 'pending' || status === 'running') {
+            title = '슬라이드 이미지를 실시간으로 생성 중입니다';
+            description = metrics.message || '문서형 프리뷰를 먼저 보여주고, 완성된 슬라이드는 자동으로 이미지로 교체합니다.';
+        } else if (status === 'partial') {
+            tone = 'warn';
+            title = '일부 슬라이드 이미지를 만들지 못했습니다';
+            description = errorMessage || '생성된 이미지는 유지하고, 누락된 슬라이드는 텍스트 개요로 표시합니다.';
+        } else if (contentIssue) {
+            tone = 'warn';
+            title = '슬라이드 원본이 불완전합니다';
+            description = contentIssue;
+        } else if (status === 'error' || status === 'skipped') {
+            tone = 'warn';
+            title = isMasterDeck ? '슬라이드 마스터 덱을 준비하지 못했습니다' : '슬라이드 이미지를 만들지 못했습니다';
+            description = errorMessage || (isMasterDeck ? '원본 텍스트만 표시합니다.' : '텍스트 개요만 표시합니다.');
+        } else if (errorMessage) {
+            tone = 'warn';
+            title = isMasterDeck ? '슬라이드 덱 상태 알림' : '슬라이드 이미지 상태 알림';
+            description = errorMessage;
+        } else {
+            return '';
+        }
+
+        const pills = [];
+        if (metrics.totalSlides > 0) {
+            pills.push(`총 ${metrics.totalSlides}장`);
+        }
+        if (status === 'pending' || status === 'running' || metrics.readySlides > 0) {
+            pills.push(`완성 ${metrics.readySlides}/${Math.max(metrics.totalSlides, metrics.slideSlots.length || 0) || metrics.readySlides}`);
+        }
+        if (metrics.failedSlides > 0) {
+            pills.push(`실패 ${metrics.failedSlides}`);
+        }
+        if ((status === 'pending' || status === 'running') && metrics.processedSlides > 0 && metrics.totalSlides > 0) {
+            pills.push(`처리 ${metrics.processedSlides}/${metrics.totalSlides}`);
+        }
+
+        return `
+            <div class="ppt-status-banner is-${tone}">
+                <div class="ppt-status-head">
+                    <div>
+                        <strong>${this.escapeHtml(title)}</strong>
+                        <p>${this.escapeHtml(description)}</p>
+                    </div>
+                    ${pills.length ? `
+                        <div class="ppt-status-pills">
+                            ${pills.map(pill => `<span class="ppt-status-pill">${this.escapeHtml(pill)}</span>`).join('')}
+                        </div>
+                    ` : ''}
+                </div>
+                ${(status === 'pending' || status === 'running') && metrics.totalSlides > 0 ? `
+                    <div class="ppt-status-progress" aria-hidden="true">
+                        <span style="width:${metrics.progress}%"></span>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
+    getLatestPptSnapshotNote(templateId = '') {
+        const notes = Array.isArray(this.notes)
+            ? this.notes.filter(note => note && note.type === 'ppt')
+            : [];
+
+        if (!notes.length) {
+            return null;
+        }
+
+        const targetTemplateId = String(templateId || '').trim();
+        const getTime = (note) => {
+            const raw = note?.updated_at || note?.updatedAt || note?.created_at || note?.createdAt || 0;
+            const time = new Date(raw).getTime();
+            return Number.isFinite(time) ? time : 0;
+        };
+        const getNoteTemplateId = (note) => {
+            const directTemplateId = String(note?.metadata?.style || '').trim();
+            if (directTemplateId) {
+                return directTemplateId;
+            }
+            return this.inferPptTemplateId(note?.content || '');
+        };
+
+        const orderedNotes = [...notes].sort((a, b) => getTime(b) - getTime(a));
+        if (!targetTemplateId) {
+            const completedNotes = orderedNotes.filter(note => !this.isPptRenderPending(note));
+            return completedNotes[0] || orderedNotes[0] || null;
+        }
+
+        const matchedNotes = orderedNotes.filter(note => getNoteTemplateId(note) === targetTemplateId);
+        if (matchedNotes.length > 0) {
+            const completedNotes = matchedNotes.filter(note => !this.isPptRenderPending(note));
+            return completedNotes[0] || matchedNotes[0];
+        }
+
+        return null;
+    }
+
+    renderPptTemplateSnapshot(note, requestedTemplate = null) {
+        if (!note) {
+            return '';
+        }
+
+        const noteTemplateId = String(note?.metadata?.style || '').trim();
+        const inferredTemplateId = noteTemplateId || this.inferPptTemplateId(note?.content || '');
+        const noteTemplate = this.pptTemplates.find(item => item.id === inferredTemplateId) || null;
+        const template = noteTemplate || requestedTemplate;
+        const renderMetrics = this.getPptRenderMetrics(note);
+        const outlineSlides = this.parsePptOutline(note.content);
+        const totalSlides = Math.max(renderMetrics.totalSlides, outlineSlides.length, 1);
+        const firstSlide = outlineSlides[0] || {};
+        const pendingRender = this.isPptRenderPending(note);
+        const isMatchedTemplate = Boolean(requestedTemplate?.id)
+            && inferredTemplateId === String(requestedTemplate.id || '').trim();
+        const templateMismatch = Boolean(requestedTemplate?.id) && inferredTemplateId && inferredTemplateId !== String(requestedTemplate.id || '').trim();
+        const statusLabel = pendingRender
+            ? '생성 중'
+            : (isMatchedTemplate ? '선택 템플릿 실제 결과' : '최근 생성 결과');
+        const slideImage = renderMetrics.slideSlots[0]
+            ? this.rewriteImageUrlsForPublic(renderMetrics.slideSlots[0])
+            : '';
+
+        const slide = {
+            number: firstSlide.number || 1,
+            displayTitle: firstSlide.displayTitle || firstSlide.title || `슬라이드 ${firstSlide.number || 1}`,
+            subtitle: firstSlide.subtitle || '',
+            narrative: firstSlide.narrative || '',
+            facts: firstSlide.facts || [],
+            freeform: firstSlide.freeform || [],
+            visuals: firstSlide.visuals || [],
+            layout: firstSlide.layout || [],
+            metrics: firstSlide.metrics || [],
+            eyebrow: firstSlide.eyebrow || '',
+        };
+
+        const stageHTML = slideImage
+            ? `
+                <div class="transform-template-live-image-frame">
+                    <img class="transform-template-live-image" src="${this.escapeHtml(slideImage)}" alt="${this.escapeHtml(note.title || '슬라이드 미리보기')}">
+                </div>
+            `
+            : (outlineSlides.length > 0
+                ? this.renderPptOutlineStage(slide, 0, totalSlides, pendingRender)
+                : `
+                    <div class="transform-template-live-empty">
+                        <strong>미리볼 슬라이드가 없습니다</strong>
+                        <p>이 노트는 아직 구조화된 PPT 결과를 포함하지 않습니다.</p>
+                    </div>
+                `);
+
+        return `
+            <div class="transform-template-preview-card is-real" data-note-id="${this.escapeHtml(note.id || '')}">
+                <div class="transform-template-preview-header">
+                    <span class="transform-template-preview-kicker">Live snapshot</span>
+                    <span class="transform-template-preview-status">${this.escapeHtml(statusLabel)}</span>
+                </div>
+                ${this.renderPptStatusBanner(note) ? `<div class="transform-template-preview-status-block">${this.renderPptStatusBanner(note)}</div>` : ''}
+                <div class="transform-template-live-deck">
+                    <div class="transform-template-live-deck-meta">
+                        <div class="transform-template-live-note-copy">
+                            <span class="transform-template-live-note-kicker">실제 생성 결과</span>
+                            <h4 class="transform-template-live-note-title">${this.escapeHtml(note.title || template?.name || 'PPT snapshot')}</h4>
+                            <p class="transform-template-live-note-desc">${this.escapeHtml(template?.description || '노트북에 저장된 실제 생성 결과를 미리 봅니다.')}</p>
+                        </div>
+                        <div class="transform-template-live-note-badges">
+                            ${template ? `<span class="transform-template-preview-tag">${this.escapeHtml(template.name)}</span>` : ''}
+                            ${templateMismatch ? `<span class="transform-template-preview-tag">실제: ${this.escapeHtml(noteTemplate?.name || noteTemplateId)}</span>` : ''}
+                            <span class="transform-template-preview-tag">${this.escapeHtml(`${totalSlides} slides`)}</span>
+                            <span class="transform-template-preview-tag">${this.escapeHtml(renderMetrics.readySlides > 0 ? `${renderMetrics.readySlides} ready` : 'draft')}</span>
+                        </div>
+                    </div>
+                    <div class="transform-template-live-stage">
+                        ${stageHTML}
+                    </div>
+                </div>
+                <div class="transform-template-preview-copy">
+                    <span class="transform-template-preview-benchmark">${this.escapeHtml(template?.benchmark || '실제 덱')}</span>
+                    <h4 class="transform-template-preview-name">${this.escapeHtml(template?.name || 'PPT snapshot')}</h4>
+                    <p class="transform-template-preview-desc">${this.escapeHtml(template?.instruction || '선택한 템플릿과 현재 노트북의 실제 생성 결과를 연결합니다.')}</p>
+                    <div class="transform-template-preview-tags">
+                        ${(template?.tags || []).slice(0, 3).map(tag => `<span class="transform-template-preview-tag">${this.escapeHtml(tag)}</span>`).join('')}
+                    </div>
+                    <div class="transform-template-preview-instruction">
+                        <span>LLM direction</span>
+                        <p>${this.escapeHtml(template?.instruction || '실제 생성 결과 스냅샷')}</p>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    getPptSectionKey(label) {
+        const normalized = (label || '')
+            .replace(/^\/+/, '')
+            .replace(/[:：]/g, '')
+            .trim()
+            .toLowerCase();
+
+        if (!normalized) return null;
+        if (normalized.includes('서사 목표') || normalized.includes('narrative')) return 'narrative';
+        if (normalized.includes('핵심 내용') || normalized.includes('key content')) return 'key';
+        if (normalized.includes('시각 요소') || normalized.includes('visual')) return 'visual';
+        if (normalized.includes('레이아웃') || normalized.includes('layout')) return 'layout';
+        return null;
+    }
+
+    extractPptStyleInstructions(content) {
+        if (!content) return '';
+
+        const fencedMatch = content.match(/```(?:xml)?\s*<STYLE_INSTRUCTIONS>([\s\S]*?)<\/STYLE_INSTRUCTIONS>\s*```/i);
+        if (fencedMatch?.[1]) {
+            return fencedMatch[1].trim();
+        }
+
+        const rawMatch = content.match(/<STYLE_INSTRUCTIONS>([\s\S]*?)<\/STYLE_INSTRUCTIONS>/i);
+        return rawMatch?.[1]?.trim() || '';
+    }
+
+    extractPptTheme(content, template = null) {
+        const styleText = this.extractPptStyleInstructions(content);
+        const fallback = template?.preview || {};
+
+        const pickHex = (regex, fallback) => {
+            const match = styleText.match(regex);
+            return match?.[1] || fallback;
+        };
+
+        const backgroundMatch = styleText.match(/배경색:[^\n]*(#[0-9A-Fa-f]{6})(?:[^\n]*(#[0-9A-Fa-f]{6}))?/i);
+
+        return {
+            surface: backgroundMatch?.[1] || fallback.surface || '#F3F0E8',
+            surfaceInverse: backgroundMatch?.[2]
+                || pickHex(/(?:차콜|charcoal)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.surfaceInverse || '#1C2228'),
+            ink: pickHex(/(?:주요 텍스트|text)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.ink || '#1F2328'),
+            primary: pickHex(/(?:구조 강조 블루|주요 강조 색상|카테고리 A|primary)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.primary || '#245C7A'),
+            accent: pickHex(/(?:증빙 강조 앰버|카테고리 C|accent)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.accent || '#C48A2A'),
+            danger: pickHex(/(?:경고 레드|카테고리 D|warning)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.danger || '#A63D40'),
+            muted: pickHex(/(?:보조 메타데이터 그레이|연결선|메타데이터|gray|grey)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.muted || '#6B7280'),
+        };
+    }
+
+    normalizePptDisplayText(value = '') {
+        return String(value || '')
+            .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+            .replace(/\*\*(.*?)\*\*/g, '$1')
+            .replace(/__(.*?)__/g, '$1')
+            .replace(/`([^`]+)`/g, '$1')
+            .replace(/^[>"'“”‘’`]+/, '')
+            .replace(/[>"'“”‘’`]+$/g, '')
+            .replace(/^[-*•]\s*/, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    normalizePptFieldLabel(label = '') {
+        return this.normalizePptDisplayText(label)
+            .replace(/\([^)]*\)/g, '')
+            .replace(/\s+/g, '')
+            .toLowerCase();
+    }
+
+    classifyPptFieldRole(label = '') {
+        const normalized = this.normalizePptFieldLabel(label);
+        if (!normalized) return 'fact';
+
+        const titleAliases = ['대제목', '제목', 'title', '히어로타이틀', '메인타이틀', '표지타이틀', '헤드라인', '핵심제목'];
+        const subtitleAliases = ['부제목', 'subtitle', '보조문구', '서브카피', '리드', '한문장결론', '핵심문장', '한줄요약', '메시지', '요약문장', '설명'];
+        const footnoteAliases = ['각주', '하단각주', '하단캡션', '자료', '자료기준', '기준문서', '출처', '참고', '참고자료', '주석'];
+        const metaAliases = ['히어로카피', '본문카피', '주요문장', '강조문장'];
+
+        if (titleAliases.includes(normalized)) return 'title';
+        if (subtitleAliases.includes(normalized)) return 'subtitle';
+        if (footnoteAliases.includes(normalized)) return 'footnote';
+        if (metaAliases.includes(normalized)) return 'subtitle';
+        return 'fact';
+    }
+
+    cleanPptFactLabel(label = '') {
+        return this.normalizePptDisplayText(label)
+            .replace(/\([^)]*\)/g, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+    }
+
+    parsePptKeyContent(lines) {
+        let heroTitle = '';
+        let subtitle = '';
+        const facts = [];
+        const footnotes = [];
+        const freeform = [];
+
+        lines.forEach(line => {
+            const cleaned = this.normalizePptDisplayText(line);
+            if (!cleaned) return;
+
+            const separatorIndex = cleaned.search(/[:：]/);
+            if (separatorIndex > 0) {
+                const label = cleaned.slice(0, separatorIndex).trim();
+                const value = this.normalizePptDisplayText(cleaned.slice(separatorIndex + 1));
+                const role = this.classifyPptFieldRole(label);
+
+                if (!value) {
+                    return;
+                }
+
+                if (role === 'title') {
+                    heroTitle = heroTitle || value;
+                } else if (role === 'subtitle') {
+                    subtitle = subtitle || value;
+                } else if (role === 'footnote') {
+                    footnotes.push(value);
+                } else {
+                    facts.push({
+                        label: this.cleanPptFactLabel(label),
+                        value,
+                    });
+                }
+                return;
+            }
+
+            freeform.push(cleaned);
+        });
+
+        return { heroTitle, subtitle, facts, footnotes, freeform };
+    }
+
+    extractPptMetrics(values = []) {
+        const joined = values.filter(Boolean).join(' ');
+        const matches = joined.match(/\b\d+(?:[.,]\d+)?(?:\s*(?:쪽|건|개|열|행|장|페이지|%))?/g) || [];
+        return [...new Set(matches.map(value => value.trim()).filter(Boolean))].slice(0, 4);
+    }
+
+    parsePptSlideSegment(segment, fallbackNumber) {
+        if (!segment) return null;
+
+        const lines = segment.split(/\r?\n/);
+        const headerLine = (lines.shift() || '').trim();
+        const headerMatch = headerLine.match(/(?:Slide|슬라이드)\s*(\d+)\s*[:.]?\s*(.*)$/i);
+        const number = Number(headerMatch?.[1]) || fallbackNumber;
+        const headerTail = (headerMatch?.[2] || headerLine).trim();
+
+        let title = headerTail;
+        let currentSection = null;
+
+        const inlineSectionMatch = headerTail.match(/^(.*?)(?:\s*\/\/\s*(.+))$/);
+        if (inlineSectionMatch) {
+            title = inlineSectionMatch[1].trim();
+            currentSection = this.getPptSectionKey(inlineSectionMatch[2]);
+        }
+
+        const sections = {
+            narrative: [],
+            key: [],
+            visual: [],
+            layout: [],
+        };
+
+        lines.forEach(line => {
+            const trimmed = line.trim();
+            if (!trimmed) return;
+
+            const sectionMatch = trimmed.match(/^(?:#{1,6}\s*)?\/\/\s*(.+)$/);
+            if (sectionMatch) {
+                currentSection = this.getPptSectionKey(sectionMatch[1]);
+                return;
+            }
+
+            const targetSection = currentSection || 'narrative';
+            sections[targetSection].push(trimmed);
+        });
+
+        const keyContent = this.parsePptKeyContent(sections.key);
+        const narrative = sections.narrative.map(item => this.normalizePptDisplayText(item)).filter(Boolean).join(' ').trim();
+        const visuals = sections.visual.map(item => this.normalizePptDisplayText(item)).filter(Boolean);
+        const layout = sections.layout.map(item => this.normalizePptDisplayText(item)).filter(Boolean);
+        const normalizedTitle = this.normalizePptDisplayText(title);
+        const displayTitle = keyContent.heroTitle || normalizedTitle || `슬라이드 ${number}`;
+        const eyebrow = keyContent.heroTitle && normalizedTitle && normalizedTitle !== keyContent.heroTitle
+            ? normalizedTitle
+            : '';
+
+        return {
+            number,
+            title: normalizedTitle || displayTitle,
+            displayTitle,
+            eyebrow,
+            subtitle: keyContent.subtitle,
+            narrative,
+            facts: keyContent.facts,
+            footnotes: keyContent.footnotes,
+            freeform: keyContent.freeform,
+            visuals,
+            layout,
+            metrics: this.extractPptMetrics([
+                normalizedTitle,
+                keyContent.heroTitle,
+                keyContent.subtitle,
+                ...keyContent.facts.map(item => `${item.label} ${item.value}`),
+                ...keyContent.footnotes,
+                ...keyContent.freeform,
+            ]),
+        };
+    }
+
+    parsePptOutline(content) {
+        if (!content) return [];
+
+        const body = content
+            .replace(/```(?:xml)?\s*<STYLE_INSTRUCTIONS>[\s\S]*?<\/STYLE_INSTRUCTIONS>\s*```/ig, '')
+            .replace(/<STYLE_INSTRUCTIONS>[\s\S]*?<\/STYLE_INSTRUCTIONS>/ig, '')
+            .trim();
+
+        if (!body) return [];
+
+        const slideHeaderRegex = /^(?:\s*#{1,6}\s*)?(?:Slide|슬라이드)\s*(\d+)\s*[:.]?\s*(.*)$/gim;
+        const matches = Array.from(body.matchAll(slideHeaderRegex));
+
+        if (!matches.length) {
+            return body.includes('//')
+                ? [this.parsePptSlideSegment(`슬라이드 1. 슬라이드 개요\n${body}`, 1)].filter(Boolean)
+                : [];
+        }
+
+        return matches.map((match, index) => {
+            const start = match.index;
+            const end = index + 1 < matches.length ? matches[index + 1].index : body.length;
+            return this.parsePptSlideSegment(body.slice(start, end).trim(), index + 1);
+        }).filter(Boolean);
+    }
+
+    getPptSlideTeaser(slide) {
+        const visibleFacts = this.getPptVisibleFacts(slide);
+        const firstFact = visibleFacts[0]
+            ? [visibleFacts[0].label, visibleFacts[0].value].filter(Boolean).join(': ')
+            : '';
+        const subtitle = this.getPptVisibleSubtitle(slide);
+        const visibleFreeform = this.getPptVisibleFreeform(slide);
+
+        return this.truncateText(
+            subtitle
+            || firstFact
+            || visibleFreeform[0]
+            || slide.footnotes?.[0]
+            || '',
+            72
+        );
+    }
+
+    isPptTimelineCue(value = '') {
+        return /(?:19|20)\d{2}(?:[./-]\d{1,2}){0,2}(?:\s*[~-]\s*(?:19|20)\d{2}(?:[./-]\d{1,2}){0,2})?|타임라인|연표|timeline|chronology|변천|흐름|이후|부터|까지/i.test(String(value || ''));
+    }
+
+    extractPptTimelineEntries(slide) {
+        const datePattern = /(?:19|20)\d{2}(?:[./-]\d{1,2}){0,2}(?:\s*[~-]\s*(?:19|20)\d{2}(?:[./-]\d{1,2}){0,2})?/;
+        const entries = [];
+        const seen = new Set();
+        const visibleFacts = this.getPptVisibleFacts(slide);
+        const visibleFreeform = this.getPptVisibleFreeform(slide);
+
+        const pushEntry = (label = '', value = '') => {
+            const combined = [label, value].filter(Boolean).join(' ').trim();
+            if (!combined || !this.isPptTimelineCue(combined)) {
+                return;
+            }
+
+            const markerMatch = combined.match(datePattern);
+            const marker = (markerMatch?.[0] || label || value || '').trim();
+            let heading = (label || value || slide.displayTitle || '').trim();
+            let detail = value && label ? value.trim() : combined;
+
+            if (!label && value && markerMatch?.[0]) {
+                const stripped = value.replace(markerMatch[0], '').replace(/\s{2,}/g, ' ').trim();
+                if (stripped) {
+                    heading = stripped;
+                }
+            }
+
+            const key = `${marker}|${heading}|${detail}`;
+            if (!marker || seen.has(key)) {
+                return;
+            }
+
+            seen.add(key);
+            entries.push({ marker, heading, detail });
+        };
+
+        visibleFacts.forEach(item => pushEntry(item.label, item.value));
+        visibleFreeform.forEach(item => pushEntry('', item));
+        return entries.slice(0, 5);
+    }
+
+    getPptSlideCards(slide, limit = 6) {
+        const cards = [];
+        const visibleFacts = this.getPptVisibleFacts(slide);
+        const visibleFreeform = this.getPptVisibleFreeform(slide);
+
+        visibleFacts.forEach(item => {
+            if (cards.length >= limit) {
+                return;
+            }
+
+            const value = (item.value || item.label || '').trim();
+            if (!value) {
+                return;
+            }
+
+            cards.push({
+                label: (item.label || '').trim(),
+                value,
+                plain: !item.label,
+            });
+        });
+
+        visibleFreeform.forEach(item => {
+            if (cards.length >= limit || !item) {
+                return;
+            }
+
+            cards.push({
+                label: '',
+                value: item.trim(),
+                plain: true,
+            });
+        });
+
+        if (!cards.length) {
+            [this.getPptVisibleSubtitle(slide)].filter(Boolean).slice(0, 1).forEach(value => {
+                cards.push({
+                    label: '',
+                    value: value.trim(),
+                    plain: true,
+                });
+            });
+        }
+
+        return cards.slice(0, limit);
+    }
+
+    getPptSlideVariant(slide, index, totalSlides) {
+        if (index === 0) {
+            return 'cover';
+        }
+
+        if (index === totalSlides - 1) {
+            return 'end';
+        }
+
+        const joined = [
+            slide.title,
+            slide.displayTitle,
+            slide.subtitle,
+            slide.narrative,
+            ...(slide.facts || []).map(item => `${item.label} ${item.value}`),
+            ...(slide.footnotes || []),
+            ...(slide.freeform || []),
+            ...(slide.visuals || []),
+            ...(slide.layout || []),
+        ].join(' ');
+
+        if (this.extractPptTimelineEntries(slide).length >= 2 || /(타임라인|연표|timeline|chronology|변천|흐름)/i.test(joined)) {
+            return 'timeline';
+        }
+
+        if (((slide.facts?.length || 0) + (slide.freeform?.length || 0)) >= 4 || /(스냅샷|구조|패키지|표|문서|board|grid|비교)/i.test(joined)) {
+            return 'board';
+        }
+
+        return 'section';
+    }
+
+    renderPptMasterChipRow(items = [], className = '') {
+        const chips = items.filter(Boolean).slice(0, 4);
+        if (!chips.length) {
+            return '';
+        }
+
+        return `
+            <div class="ppt-master-chip-row ${className}">
+                ${chips.map(item => `<span class="ppt-master-chip">${this.escapeHtml(item)}</span>`).join('')}
+            </div>
+        `;
+    }
+
+    renderPptMasterFootnote(footnotes = [], className = '') {
+        const values = footnotes.filter(Boolean).slice(0, 2);
+        if (!values.length) {
+            return '';
+        }
+
+        return `
+            <div class="ppt-master-footnote ${className}">
+                ${values.map(item => `<p>${this.escapeHtml(item)}</p>`).join('')}
+            </div>
+        `;
+    }
+
+    renderPptMasterCards(cards = [], className = '') {
+        const items = cards.slice(0, 6);
+        if (!items.length) {
+            return '';
+        }
+
+        return `
+            <div class="ppt-master-card-grid ${className}">
+                ${items.map(card => `
+                    <article class="ppt-master-card ${card.plain ? 'is-plain' : ''}">
+                        ${card.label ? `<span class="ppt-master-card-label">${this.escapeHtml(card.label)}</span>` : ''}
+                        <strong class="ppt-master-card-value">${this.escapeHtml(card.value)}</strong>
+                    </article>
+                `).join('')}
+            </div>
+        `;
+    }
+
+    renderPptMasterDocPanel(lines = [], title = '') {
+        const rows = lines.filter(Boolean).slice(0, 4);
+        if (!rows.length) {
+            return '';
+        }
+
+        return `
+            <div class="ppt-master-doc">
+                <div class="ppt-master-doc-head">
+                    <span>${this.escapeHtml(title || '문서 레이어')}</span>
+                    <div class="ppt-master-doc-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                </div>
+                <div class="ppt-master-doc-body">
+                    ${rows.map((row, index) => `
+                        <div class="ppt-master-doc-row ${index === 0 ? 'is-strong' : ''}">
+                            <p>${this.escapeHtml(row)}</p>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    renderPptMasterTimeline(entries = []) {
+        const items = entries.slice(0, 5);
+        if (!items.length) {
+            return '';
+        }
+
+        return `
+            <div class="ppt-master-timeline">
+                ${items.map(item => `
+                    <article class="ppt-master-timeline-item">
+                        <span class="ppt-master-timeline-marker">${this.escapeHtml(item.marker)}</span>
+                        <strong class="ppt-master-timeline-heading">${this.escapeHtml(item.heading)}</strong>
+                        <p>${this.escapeHtml(item.detail)}</p>
+                    </article>
+                `).join('')}
+            </div>
+        `;
+    }
+
+    getPptStageBaseSize() {
+        return {
+            width: 1600,
+            height: 900,
+        };
+    }
+
+    syncSinglePptStageScale(frame) {
+        if (!frame) {
+            return;
+        }
+
+        const canvas = frame.querySelector('.ppt-stage-canvas');
+        if (!canvas) {
+            return;
+        }
+
+        const { width: baseWidth } = this.getPptStageBaseSize();
+        const rect = frame.getBoundingClientRect();
+        const width = rect.width || frame.clientWidth || 0;
+        if (!width || !baseWidth) {
+            return;
+        }
+
+        frame.style.setProperty('--ppt-stage-scale', `${width / baseWidth}`);
+    }
+
+    syncPptStageScales(root = document) {
+        const scope = root?.querySelectorAll ? root : document;
+        scope.querySelectorAll('.ppt-stage-frame').forEach((frame) => {
+            this.syncSinglePptStageScale(frame);
+        });
+    }
+
+    observePptStageScales(root = document) {
+        const scope = root?.querySelectorAll ? root : document;
+        const frames = Array.from(scope.querySelectorAll('.ppt-stage-frame'))
+            .filter(frame => frame.querySelector('.ppt-stage-canvas'));
+
+        if (!frames.length) {
+            return;
+        }
+
+        if ('ResizeObserver' in window) {
+            if (!this.pptStageScaleObserver) {
+                this.pptStageScaleObserver = new ResizeObserver((entries) => {
+                    entries.forEach((entry) => this.syncSinglePptStageScale(entry.target));
+                });
+            }
+
+            frames.forEach((frame) => {
+                if (frame.dataset.pptScaleObserved !== 'true') {
+                    this.pptStageScaleObserver.observe(frame);
+                    frame.dataset.pptScaleObserved = 'true';
+                }
+                this.syncSinglePptStageScale(frame);
+            });
+            return;
+        }
+
+        this.syncPptStageScales(scope);
+    }
+
+    renderPptPendingStage(slide, index, totalSlides) {
+        const variant = this.getPptSlideVariant(slide, index, totalSlides);
+        const isPoster = variant === 'cover' || variant === 'end';
+        const metrics = (slide.metrics || []).slice(0, 3);
+
+        return `
+            <div class="ppt-stage-frame ppt-stage-frame--rendering ${isPoster ? 'is-poster' : ''}">
+                <div class="ppt-stage-canvas">
+                    <div class="ppt-render-slide is-${variant}">
+                        <div class="ppt-render-grid" aria-hidden="true"></div>
+                        <div class="ppt-render-glow" aria-hidden="true"></div>
+                        <div class="ppt-render-topbar">
+                            <span class="ppt-render-kicker">Slide ${slide.number}</span>
+                            <span class="ppt-render-state">최종 이미지 렌더링 중</span>
+                        </div>
+                        <div class="ppt-render-body">
+                            <div class="ppt-render-copy">
+                                <h3 class="ppt-render-title">${this.escapeHtml(slide.displayTitle || `슬라이드 ${slide.number}`)}</h3>
+                                <p class="ppt-render-caption">전략 브리핑 장면을 생성하고 있습니다</p>
+                                ${metrics.length ? `
+                                    <div class="ppt-render-chip-row">
+                                        ${metrics.map(item => `<span class="ppt-render-chip">${this.escapeHtml(item)}</span>`).join('')}
+                                    </div>
+                                ` : ''}
+                            </div>
+                            <div class="ppt-render-panels is-${variant}" aria-hidden="true">
+                                <span class="ppt-render-panel is-hero"></span>
+                                <span class="ppt-render-panel is-side"></span>
+                                <span class="ppt-render-panel is-footer"></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    renderPptOutlineStage(slide, index, totalSlides, isPending = false) {
+        const variant = this.getPptSlideVariant(slide, index, totalSlides);
+        const metrics = slide.metrics?.slice(0, 4) || [];
+        const cards = this.getPptSlideCards(slide, variant === 'cover' || variant === 'end' ? 3 : 4);
+        const timelineEntries = this.extractPptTimelineEntries(slide);
+        const isPoster = variant === 'cover' || variant === 'end';
+        const subtitle = this.getPptVisibleSubtitle(slide);
+        const bodyCopy = this.getPptPrimaryBodyCopy(slide);
+        const footnotes = slide.footnotes?.filter(Boolean).slice(0, 2) || [];
+        const asideLines = [...new Set([
+            subtitle,
+            ...cards.map(card => card.value),
+            ...footnotes,
+        ].filter(Boolean))].slice(0, 4);
+        const summary = subtitle || cards[0]?.value || '';
+        const eyebrow = slide.eyebrow || '';
+
+        let bodyHTML = '';
+        switch (variant) {
+        case 'timeline':
+            bodyHTML = `
+                <div class="ppt-master-layout is-timeline">
+                    ${summary ? `<div class="ppt-master-summary-strip">${this.escapeHtml(summary)}</div>` : ''}
+                    <div class="ppt-master-main-grid">
+                        ${this.renderPptMasterTimeline(timelineEntries.length ? timelineEntries : cards.map(card => ({
+                            marker: card.label || '핵심',
+                            heading: card.value,
+                            detail: card.value,
+                        })))}
+                        <div class="ppt-master-side-column">
+                            ${bodyCopy ? `<div class="ppt-master-copy-panel"><p>${this.escapeHtml(bodyCopy)}</p></div>` : ''}
+                            ${this.renderPptMasterDocPanel(asideLines, eyebrow || slide.displayTitle)}
+                        </div>
+                    </div>
+                    ${this.renderPptMasterFootnote(footnotes)}
+                </div>
+            `;
+            break;
+        case 'board':
+            bodyHTML = `
+                <div class="ppt-master-layout is-board">
+                    ${summary ? `<div class="ppt-master-summary-strip">${this.escapeHtml(summary)}</div>` : ''}
+                    <div class="ppt-master-main-grid">
+                        <div class="ppt-master-copy-panel">
+                            ${bodyCopy ? `<p>${this.escapeHtml(bodyCopy)}</p>` : ''}
+                            ${this.renderPptMasterChipRow(metrics)}
+                            ${this.renderPptMasterDocPanel(asideLines, eyebrow || '근거 패널')}
+                        </div>
+                        ${this.renderPptMasterCards(cards, 'is-two-col')}
+                    </div>
+                    ${this.renderPptMasterFootnote(footnotes)}
+                </div>
+            `;
+            break;
+        case 'end':
+            bodyHTML = `
+                <div class="ppt-master-layout is-cover">
+                    <div class="ppt-master-hero">
+                        ${summary ? `<p class="ppt-master-lead">${this.escapeHtml(summary)}</p>` : ''}
+                        ${bodyCopy ? `<p class="ppt-master-body">${this.escapeHtml(bodyCopy)}</p>` : ''}
+                        ${this.renderPptMasterChipRow(metrics)}
+                    </div>
+                    <div class="ppt-master-side-column">
+                        ${this.renderPptMasterDocPanel(asideLines, eyebrow || '정리 노트')}
+                        ${this.renderPptMasterCards(cards.slice(0, 2), 'is-stack')}
+                    </div>
+                </div>
+                ${this.renderPptMasterFootnote(footnotes, 'is-poster')}
+            `;
+            break;
+        case 'cover':
+            bodyHTML = `
+                <div class="ppt-master-layout is-cover">
+                    <div class="ppt-master-hero">
+                        ${summary ? `<p class="ppt-master-lead">${this.escapeHtml(summary)}</p>` : ''}
+                        ${bodyCopy ? `<p class="ppt-master-body">${this.escapeHtml(bodyCopy)}</p>` : ''}
+                        ${this.renderPptMasterChipRow(metrics)}
+                    </div>
+                    <div class="ppt-master-side-column">
+                        ${this.renderPptMasterDocPanel(asideLines, eyebrow || '문서 개요')}
+                        ${this.renderPptMasterCards(cards.slice(0, 2), 'is-stack')}
+                    </div>
+                </div>
+                ${this.renderPptMasterFootnote(footnotes, 'is-poster')}
+            `;
+            break;
+        case 'section':
+        default:
+            bodyHTML = `
+                <div class="ppt-master-layout is-section">
+                    ${summary ? `<div class="ppt-master-summary-strip">${this.escapeHtml(summary)}</div>` : ''}
+                    <div class="ppt-master-main-grid">
+                        <div class="ppt-master-copy-panel">
+                            ${bodyCopy ? `<p>${this.escapeHtml(bodyCopy)}</p>` : ''}
+                            ${this.renderPptMasterChipRow(metrics)}
+                        </div>
+                        <div class="ppt-master-side-column">
+                            ${this.renderPptMasterCards(cards.slice(0, 3), 'is-stack')}
+                            ${this.renderPptMasterDocPanel(asideLines, eyebrow || slide.displayTitle)}
+                        </div>
+                    </div>
+                    ${this.renderPptMasterFootnote(footnotes)}
+                </div>
+            `;
+            break;
+        }
+
+        return `
+            <div class="ppt-stage-frame ppt-stage-frame--outline ${isPoster ? 'is-poster' : ''}">
+                <div class="ppt-stage-canvas">
+                    <div class="ppt-master-slide is-${variant}">
+                        <div class="ppt-master-topbar">
+                            <div class="ppt-master-topbar-copy">
+                                <span class="ppt-master-kicker">Slide ${slide.number}</span>
+                                ${eyebrow ? `<span class="ppt-master-eyebrow">${this.escapeHtml(eyebrow)}</span>` : ''}
+                            </div>
+                            ${isPending ? `<span class="ppt-master-state is-live">생성 중</span>` : ''}
+                        </div>
+                        <div class="ppt-master-heading">
+                            <h3 class="ppt-master-title">${this.escapeHtml(slide.displayTitle || `슬라이드 ${slide.number}`)}</h3>
+                        </div>
+                        ${bodyHTML}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    renderPptDeck(note) {
+        const renderMetrics = this.getPptRenderMetrics(note);
+        const slideURLs = renderMetrics.slideSlots.map(src => {
+            const rewritten = this.rewriteImageUrlsForPublic(src);
+            debugLog('viewNote - slide original:', src, 'rewritten:', rewritten);
+            return rewritten;
+        });
+        const outlineSlides = this.parsePptOutline(note.content);
+        const totalSlides = Math.max(renderMetrics.totalSlides, slideURLs.length, outlineSlides.length);
+        const readySlideCount = this.countReadyPptSlides(slideURLs);
+        const contentIssue = readySlideCount > 0 ? '' : this.getPptContentIssue(note);
+
+        if (!totalSlides && !contentIssue) {
+            return '';
+        }
+
+        const template = this.getPptTemplateOption(note?.metadata?.style, note?.content);
+        const theme = this.extractPptTheme(note.content, template);
+        const slides = Array.from({ length: totalSlides }, (_, index) => {
+            const outline = outlineSlides[index] || {};
+            return {
+                number: outline.number || index + 1,
+                title: outline.title || `슬라이드 ${index + 1}`,
+                displayTitle: outline.displayTitle || outline.title || `슬라이드 ${index + 1}`,
+                subtitle: outline.subtitle || '',
+                narrative: outline.narrative || '',
+                facts: outline.facts || [],
+                freeform: outline.freeform || [],
+                visuals: outline.visuals || [],
+                layout: outline.layout || [],
+                metrics: outline.metrics || [],
+                imageSrc: slideURLs[index] || '',
+            };
+        });
+
+        const renderStatus = this.getPptRenderStatus(note);
+        const masterDeckMode = this.isPptMasterDeck(note);
+        const pendingRender = renderStatus === 'pending' || renderStatus === 'running';
+        const renderMode = (renderStatus === 'pending' || renderStatus === 'running')
+            ? '실시간 렌더링'
+            : (readySlideCount > 0
+                ? (readySlideCount === totalSlides ? '이미지 덱' : '혼합 덱')
+                : (masterDeckMode ? '마스터 덱' : '문서형 프리뷰'));
+        const imageCoverageBadge = pendingRender || readySlideCount > 0
+            ? `${readySlideCount}/${slides.length}장 이미지`
+            : '';
+
+        const cssVars = [
+            `--ppt-surface:${theme.surface}`,
+            `--ppt-surface-strong:${theme.surfaceInverse}`,
+            `--ppt-ink:${theme.ink}`,
+            `--ppt-primary:${theme.primary}`,
+            `--ppt-accent:${theme.accent}`,
+            `--ppt-danger:${theme.danger}`,
+            `--ppt-muted:${theme.muted}`,
+        ].join(';');
+
+        if (contentIssue) {
+            return `
+                <section class="ppt-deck-shell" id="pptDeck" data-ppt-template="${this.escapeHtml(template?.id || 'basic-light')}" style="${cssVars}">
+                    <div class="ppt-deck-header">
+                        <div class="ppt-deck-heading">
+                            <span class="ppt-deck-kicker">슬라이드 덱</span>
+                            <h3 class="ppt-deck-title">${this.escapeHtml(note.title)}</h3>
+                        </div>
+                        <div class="ppt-deck-meta">
+                            ${template ? `<span class="ppt-deck-badge">${this.escapeHtml(template.name)}</span>` : ''}
+                            ${totalSlides ? `<span class="ppt-deck-badge">${totalSlides}장</span>` : ''}
+                            <span class="ppt-deck-badge">생성 실패</span>
+                        </div>
+                    </div>
+                    <div class="ppt-stage-list">
+                        <article class="ppt-stage-card">
+                            <div class="ppt-status-banner is-warn">
+                                <div class="ppt-status-head">
+                                    <div>
+                                        <strong>불완전한 PPT 결과를 숨겼습니다</strong>
+                                        <p>${this.escapeHtml(contentIssue)}</p>
+                                    </div>
+                                    <div class="ppt-status-pills">
+                                        ${totalSlides ? `<span class="ppt-status-pill">슬라이드 ${totalSlides}장</span>` : ''}
+                                        <span class="ppt-status-pill">다시 생성 필요</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </article>
+                    </div>
+                </section>
+            `;
+        }
+
+        return `
+            <section class="ppt-deck-shell" id="pptDeck" data-ppt-template="${this.escapeHtml(template?.id || 'basic-light')}" style="${cssVars}">
+                <div class="ppt-deck-header">
+                    <div class="ppt-deck-heading">
+                        <span class="ppt-deck-kicker">슬라이드 덱</span>
+                        <h3 class="ppt-deck-title">${this.escapeHtml(note.title)}</h3>
+                    </div>
+                    <div class="ppt-deck-meta">
+                        ${template ? `<span class="ppt-deck-badge">${this.escapeHtml(template.name)}</span>` : ''}
+                        <span class="ppt-deck-badge">${slides.length}장</span>
+                        ${imageCoverageBadge ? `<span class="ppt-deck-badge">${this.escapeHtml(imageCoverageBadge)}</span>` : ''}
+                        <span class="ppt-deck-badge">${renderMode}</span>
+                    </div>
+                </div>
+                <div class="ppt-deck-layout">
+                    <nav class="ppt-slide-nav" aria-label="슬라이드 탐색">
+                        ${slides.map((slide, index) => {
+                            const teaser = this.getPptSlideTeaser(slide);
+                            const navDetail = slide.imageSrc
+                                ? (teaser || `${slide.number} / ${slides.length}`)
+                                : (pendingRender
+                                    ? '최종 슬라이드 이미지 생성 중'
+                                    : (masterDeckMode ? '' : (teaser || `${slide.number} / ${slides.length}`)));
+                            return `
+                                <button class="ppt-nav-item ${index === 0 ? 'active' : ''}" data-slide-target="ppt-slide-${index}">
+                                    <span class="ppt-nav-index">${String(slide.number).padStart(2, '0')}</span>
+                                    <span class="ppt-nav-copy">
+                                        <strong>${this.escapeHtml(slide.displayTitle)}</strong>
+                                        ${navDetail ? `<span>${this.escapeHtml(navDetail)}</span>` : ''}
+                                    </span>
+                                    <span class="ppt-nav-state ${slide.imageSrc ? 'is-ready' : (this.isPptRenderPending(note) ? 'is-live' : 'is-outline')}">
+                                        ${slide.imageSrc ? '이미지' : (this.isPptRenderPending(note) ? '생성 중' : (masterDeckMode ? '덱' : '프리뷰'))}
+                                    </span>
+                                </button>
+                            `;
+                        }).join('')}
+                    </nav>
+                    <div class="ppt-stage-list">
+                        ${slides.map((slide, index) => {
+                            const teaser = this.getPptSlideTeaser(slide);
+                            const showStageMeta = slide.imageSrc || pendingRender || !masterDeckMode;
+                            return `
+                                <article class="ppt-stage-card" id="ppt-slide-${index}" data-slide-index="${index}">
+                                    ${showStageMeta ? `
+                                        <div class="ppt-stage-meta">
+                                            <div class="ppt-stage-caption">
+                                                <span class="ppt-stage-index">Slide ${slide.number}</span>
+                                                <strong class="ppt-stage-title">${this.escapeHtml(slide.displayTitle)}</strong>
+                                                ${(slide.imageSrc || !pendingRender) && teaser ? `<p class="ppt-stage-summary">${this.escapeHtml(teaser)}</p>` : ''}
+                                            </div>
+                                            <span class="ppt-stage-state ${slide.imageSrc ? 'is-ready' : (this.isPptRenderPending(note) ? 'is-live' : 'is-outline')}">
+                                                ${slide.imageSrc ? '이미지 완료' : (this.isPptRenderPending(note) ? '실시간 생성 중' : (masterDeckMode ? '마스터 슬라이드' : '문서형 프리뷰'))}
+                                            </span>
+                                            ${slide.imageSrc ? `<a class="ppt-stage-open" href="${slide.imageSrc}" target="_blank" rel="noopener noreferrer">원본 보기</a>` : ''}
+                                        </div>
+                                    ` : ''}
+                                    ${slide.imageSrc ? `
+                                        <div class="ppt-stage-frame ppt-stage-frame--image">
+                                            <img src="${slide.imageSrc}" alt="Slide ${slide.number}" onerror="console.error('슬라이드를 불러오지 못했습니다:', this.src)">
+                                        </div>
+                                    ` : (pendingRender
+                                        ? this.renderPptPendingStage(slide, index, slides.length)
+                                        : this.renderPptOutlineStage(slide, index, slides.length, false))}
+                                </article>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            </section>
+        `;
+    }
+
+    initializePptDeck() {
+        const deck = document.getElementById('pptDeck');
+        if (!deck) return;
+
+        this.observePptStageScales(deck);
+
+        if (this.pptDeckObserver) {
+            this.pptDeckObserver.disconnect();
+            this.pptDeckObserver = null;
+        }
+
+        const navItems = Array.from(deck.querySelectorAll('.ppt-nav-item'));
+        const slideCards = Array.from(deck.querySelectorAll('.ppt-stage-card'));
+        const scrollRoot = document.querySelector('.note-view-content');
+
+        if (!navItems.length || !slideCards.length) return;
+
+        const setActive = (index) => {
+            navItems.forEach((item, itemIndex) => {
+                item.classList.toggle('active', itemIndex === index);
+            });
+        };
+
+        navItems.forEach((item, index) => {
+            item.addEventListener('click', () => {
+                setActive(index);
+                const targetId = item.dataset.slideTarget;
+                const target = targetId ? document.getElementById(targetId) : null;
+                target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+        });
+
+        setActive(0);
+
+        if ('IntersectionObserver' in window) {
+            this.pptDeckObserver = new IntersectionObserver((entries) => {
+                const visibleEntry = entries
+                    .filter(entry => entry.isIntersecting)
+                    .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
+
+                if (visibleEntry) {
+                    setActive(Number(visibleEntry.target.dataset.slideIndex) || 0);
+                }
+            }, {
+                root: scrollRoot,
+                threshold: [0.35, 0.6, 0.85],
+                rootMargin: '-10% 0px -30% 0px',
+            });
+
+            slideCards.forEach(card => this.pptDeckObserver.observe(card));
+        }
     }
 
     async updateSourceCard(sourceId) {
@@ -2750,542 +5011,14 @@ class OpenNotebook {
         }
     }
 
-    // 노트 메서드
-    async loadNotes() {
-        if (!this.currentNotebook) return;
-
-        const container = document.getElementById('notesList');
-        const template = document.getElementById('noteTemplate');
-        const countHeader = document.querySelector('.section-notes .panel-title');
-
-        try {
-            // 먼저 캐시에서 조회 시도
-            const cacheKey = `notes_${this.currentNotebook.id}`;
-            const cached = this.cache.get(cacheKey);
-
-            // 서버에서 최신 데이터 가져오기
-            const notes = await this.api(`/notebooks/${this.currentNotebook.id}/notes`);
-
-            // 캐시 업데이트
-            this.cache.set(cacheKey, notes);
-            
-            if (countHeader) {
-                countHeader.textContent = `노트 (${notes.length})`;
-            }
-
-            if (notes.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <path d="M12 4 L36 4 L40 8 L40 44 L12 44 Z"/>
-                            <polyline points="36,4 36,8 40,8"/>
-                        </svg>
-                        <p>노트가 없습니다</p>
-                        <p class="empty-hint">변환 기능을 사용해 자료에서 노트를 생성하세요</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = '';
-
-            notes.forEach(note => {
-                const clone = template.content.cloneNode(true);
-                const item = clone.querySelector('.note-item');
-
-                item.dataset.id = note.id;
-                item.querySelector('.note-type-badge').textContent = this.noteTypeNameMap[note.type] || note.type.toUpperCase();
-                item.querySelector('.note-title').textContent = note.title;
-
-                const plainText = note.content
-                    .replace(/^#+\s+/gm, '')
-                    .replace(/\*\*/g, '')
-                    .replace(/\*/g, '')
-                    .replace(/`/g, '')
-                    .replace(/\ \[([^\]]+)\]\([^)]+\)/g, '$1')
-                    .replace(/\n+/g, ' ')
-                    .trim();
-
-                item.querySelector('.note-preview').textContent = plainText;
-                item.querySelector('.note-date').textContent = this.formatDate(note.created_at);
-                item.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 자료`;
-
-                const deleteBtn = item.querySelector('.btn-delete-note');
-                deleteBtn.addEventListener('click', () => {
-                    this.deleteNote(note.id);
-                });
-
-                item.addEventListener('click', (e) => {
-                    if (!e.target.closest('.btn-delete-note')) {
-                        this.viewNote(note);
-                    }
-                });
-
-                container.appendChild(clone);
-            });
-
-            this.updateFooter();
-        } catch (error) {
-            console.error('노트를 불러오는 중 오류가 발생했습니다:', error);
-        }
-    }
-
-    async viewNote(note) {
-        // Debug: log note metadata
-        debugLog('viewNote - metadata:', note.metadata);
-        debugLog('viewNote - image_url:', note.metadata?.image_url);
-        debugLog('viewNote - currentPublicToken:', this.currentPublicToken);
-
-        // Rewrite image URLs for public notebooks
-        const content = this.rewriteImageUrlsForPublic(note.content);
-        const renderedContent = marked.parse(content);
-
-        // 인포그래픽 오류 안내 HTML
-        let infographicErrorHTML = '';
-        if (note.type === 'infograph' && note.metadata?.image_error) {
-            const fullPrompt = note.content + '\n\n**주의: 자료의 언어와 상관없이 한국어로 답변해 주세요**';
-            const escapedPrompt = this.escapeHtml(fullPrompt);
-            const escapedError = this.escapeHtml(note.metadata.image_error);
-
-            infographicErrorHTML = `
-                <div class="infographic-error-banner">
-                    <div class="error-banner-content">
-                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="10" cy="10" r="8"/>
-                            <line x1="10" y1="7" x2="10" y2="13"/>
-                            <line x1="10" y1="16" x2="10" y2="16"/>
-                        </svg>
-                        <div>
-                            <strong>이미지 생성 실패</strong>
-                            <p>${escapedError}</p>
-                        </div>
-                    </div>
-                    <div class="error-banner-prompt">
-                        <strong>생성된 프롬프트(수동 생성용):</strong>
-                        <pre>${escapedPrompt}</pre>
-                    </div>
-                </div>
-            `;
-        }
-
-        // Rewrite image URL for infographics if present
-        const originalImageUrl = note.metadata?.image_url || null;
-        const infographicImageUrl = originalImageUrl
-            ? this.rewriteImageUrlsForPublic(originalImageUrl)
-            : null;
-
-        debugLog('viewNote - originalImageUrl:', originalImageUrl);
-        debugLog('viewNote - infographicImageUrl:', infographicImageUrl);
-
-        const infographicHTML = infographicImageUrl
-            ? `<div class="infographic-container">
-                 <img src="${infographicImageUrl}" alt="Infographic" class="infographic-image" onerror="console.error('이미지를 불러오지 못했습니다:', this.src)">
-                 <div class="infographic-actions">
-                    <a href="${infographicImageUrl}" target="_blank" class="btn-text">큰 이미지 보기</a>
-                 </div>
-               </div>`
-            : '';
-
-        // PPT Slider HTML
-        let pptSliderHTML = '';
-        if (note.metadata?.slides && note.metadata.slides.length > 0) {
-            const slides = note.metadata.slides.map(src => {
-                const rewritten = this.rewriteImageUrlsForPublic(src);
-                debugLog('viewNote - slide original:', src, 'rewritten:', rewritten);
-                return rewritten;
-            });
-            pptSliderHTML = `
-                <div class="ppt-viewer-container" id="pptViewer">
-                    <div class="ppt-slides-wrapper">
-                        ${slides.map((src, index) => `
-                            <div class="ppt-slide ${index === 0 ? 'active' : ''}" data-index="${index}">
-                                <img src="${src}" alt="Slide ${index + 1}" onerror="console.error('슬라이드를 불러오지 못했습니다:', this.src)">
-                                <div class="ppt-slide-counter">${index + 1} / ${slides.length}</div>
-                            </div>
-                        `).join('')}
-                    </div>
-                    <div class="ppt-controls">
-                        <button class="btn-ppt-nav prev" id="btnPptPrev">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                        </button>
-                        <button class="btn-ppt-nav next" id="btnPptNext">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                        </button>
-                    </div>
-                </div>
-            `;
-        }
-
-        // Determine if we should show the text content
-        const showMarkdownContent = (note.type !== 'infograph' && note.type !== 'ppt') || (!note.metadata?.image_url && !note.metadata?.slides);
-
-        // Show the Note tab button
-        const tabBtnNote = document.getElementById('tabBtnNote');
-        if (tabBtnNote) {
-            tabBtnNote.style.display = 'flex';
-        }
-
-        // Remove existing note view if any
-        const existingNoteView = document.querySelector('.note-view-container');
-        if (existingNoteView) {
-            existingNoteView.remove();
-        }
-
-        // Create note view container and insert it after chat-messages-wrapper
-        const noteViewHTML = `
-            <div class="note-view-container">
-                <div class="note-view-header">
-                    <div class="note-view-info">
-                        <span class="note-view-type">${note.type}</span>
-                        <span class="note-view-title-text">${note.title}</span>
-                    </div>
-                    <div class="note-view-actions">
-                        <button class="btn-copy-note" id="btnCopyNote" title="Markdown 복사">
-                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
-                                <rect x="3" y="3" width="10" height="10" rx="1"/>
-                                <path d="M7 3 L7 1 C7 1 13 1 13 1 L13 13 L11 13"/>
-                            </svg>
-                        </button>
-                    </div>
-                </div>
-                <div class="note-view-content">
-                    ${infographicErrorHTML}
-                    ${infographicHTML}
-                    ${pptSliderHTML}
-                    <div class="markdown-content" style="${showMarkdownContent ? '' : 'display:none'}">${renderedContent}</div>
-                </div>
-            </div>
-        `;
-
-        const chatWrapper = document.querySelector('.chat-messages-wrapper');
-        chatWrapper.insertAdjacentHTML('afterend', noteViewHTML);
-
-        // PPT Navigation Logic
-        if (note.metadata?.slides) {
-            let currentSlide = 0;
-            const slidesCount = note.metadata.slides.length;
-            const slideElements = document.querySelectorAll('.ppt-slide');
-            
-            const showSlide = (n) => {
-                slideElements[currentSlide].classList.remove('active');
-                currentSlide = (n + slidesCount) % slidesCount;
-                slideElements[currentSlide].classList.add('active');
-            };
-
-            document.getElementById('btnPptPrev').addEventListener('click', () => showSlide(currentSlide - 1));
-            document.getElementById('btnPptNext').addEventListener('click', () => showSlide(currentSlide + 1));
-            
-            // Key navigation
-            const keyHandler = (e) => {
-                if (e.key === 'ArrowLeft') showSlide(currentSlide - 1);
-                if (e.key === 'ArrowRight') showSlide(currentSlide + 1);
-            };
-            document.addEventListener('keydown', keyHandler);
-            // Cleanup handler on container remove? We'll leave it for now or add observer
-        }
-
-        // Render Mermaid diagrams if any
-        if (window.mermaid) {
-            try {
-                mermaid.initialize({ 
-                    startOnLoad: false, 
-                    theme: 'base',
-                    securityLevel: 'loose',
-                    fontFamily: 'var(--font-sans)',
-                    themeVariables: {
-                        // Vibrant WeChat Green Theme
-                        primaryColor: '#ecfdf5', // Lighter, more vibrant green background
-                        primaryTextColor: '#065f46', // Deep emerald for text
-                        primaryBorderColor: '#10b981', // Bright emerald border
-                        lineColor: '#10b981', // Bright line color
-                        secondaryColor: '#f0fdf4',
-                        tertiaryColor: '#ffffff',
-                        fontSize: '14px',
-                        mainBkg: '#ecfdf5',
-                        nodeBorder: '#10b981',
-                        clusterBkg: '#f0fdf4',
-                        // Mindmap specific vibrancy
-                        nodeTextColor: '#065f46',
-                        edgeColor: '#34d399' // Slightly lighter green for edges
-                    },
-                    mindmap: {
-                        useMaxWidth: true,
-                        padding: 20
-                    }
-                });
-                
-                const contentArea = document.querySelector('.note-view-content');
-                const mermaidBlocks = contentArea.querySelectorAll('pre code.language-mermaid');
-                
-                // Helper to fix common mermaid errors
-                const sanitizeMermaid = (code) => {
-                    let sanitized = code.trim();
-
-                    // 1. If it's a graph and has unquoted brackets, try to wrap them
-                    if (sanitized.startsWith('graph')) {
-                        // Fix things like: A --> socket() --> B
-                        sanitized = sanitized.replace(/(\s+)-->(\s+)([^"\s][^-\n>]*\([^)]*\)[^-\n>]*)/g, '$1-->$2"$3"');
-                        sanitized = sanitized.replace(/([^"\s][^-\n>]*\([^)]*\)[^-\n>]*)\s+-->/g, '"$1" -->');
-                    }
-
-                    // 2. Fix mindmap - handle special characters in node labels
-                    if (sanitized.startsWith('mindmap')) {
-                        const lines = sanitized.split('\n');
-                        const processedLines = [];
-
-                        for (let i = 0; i < lines.length; i++) {
-                            let line = lines[i];
-                            const trimmed = line.trim();
-
-                            // Skip empty lines and the mindmap declaration
-                            if (!trimmed || trimmed === 'mindmap') {
-                                processedLines.push(line);
-                                continue;
-                            }
-
-                            // Fix root - handle various formats
-                            // Formats to handle:
-                            // - root((content)) - already correct
-                            // - root(content) - need double parens
-                            // - root content - need double parens
-                            // - root "content" - need double parens
-                            if (trimmed.startsWith('root')) {
-                                // Extract content from root
-                                let rootContent = '';
-                                // Match root followed by content in various formats
-                                const rootMatch = trimmed.match(/^root\s*(?:\(?\(?["']?(.+?)["']?\)?\)?\))?$/);
-                                if (rootMatch && rootMatch[1]) {
-                                    rootContent = rootMatch[1].replace(/&quot;/g, '').replace(/["']/g, '').trim();
-                                    const indentMatch = line.match(/^(\s*)/);
-                                    const indent = indentMatch ? indentMatch[1] : '';
-                                    processedLines.push(indent + 'root((' + rootContent + '))');
-                                    continue;
-                                }
-                                // Fallback: just wrap everything after "root" in double parens
-                                line = line.replace(/root\s*(.+)/, 'root(($1))');
-                                processedLines.push(line);
-                                continue;
-                            }
-
-                            // For other nodes, check if they contain special characters that need quoting
-                            // Special chars: parentheses, brackets, braces, quotes, colons, semicolons
-                            const hasSpecialChars = /[\(\)\[\]\{\}"':;,\s]{2,}/.test(trimmed);
-                            const alreadyQuoted = /^["'].*["']$/.test(trimmed) || /^\(.*\)$/.test(trimmed) || /^\[.*\]$/.test(trimmed);
-
-                            if (hasSpecialChars && !alreadyQuoted && trimmed.length > 0) {
-                                // Extract indentation and node content
-                                const indentMatch = line.match(/^(\s*)/);
-                                const indent = indentMatch ? indentMatch[1] : '';
-                                const content = trimmed;
-
-                                // Wrap in quotes and preserve the original brackets for styling
-                                // Replace inner parentheses that are part of the content with quoted version
-                                processedLines.push(indent + '"' + content.replace(/"/g, '\\"') + '"');
-                            } else {
-                                processedLines.push(line);
-                            }
-                        }
-
-                        sanitized = processedLines.join('\n');
-                    }
-
-                    return sanitized;
-                };
-
-                for (let i = 0; i < mermaidBlocks.length; i++) {
-                    const block = mermaidBlocks[i];
-                    const pre = block.parentElement;
-                    const rawCode = block.textContent;
-                    const cleanCode = sanitizeMermaid(rawCode);
-                    
-                    const id = `mermaid-diag-${Date.now()}-${i}`;
-                    
-                    try {
-                        const { svg } = await mermaid.render(id, cleanCode);
-                        const container = document.createElement('div');
-                        container.className = 'mermaid-diagram';
-                        container.innerHTML = svg;
-                        pre.parentNode.replaceChild(container, pre);
-                    } catch (renderErr) {
-                        console.error('Mermaid Render Error:', renderErr);
-                        // Final fallback: If rendering failed, try one more time by stripping ALL parentheses from labels
-                        try {
-                            const lastResort = cleanCode.replace(/\(|\)/g, '');
-                            const { svg } = await mermaid.render(`${id}-retry`, lastResort);
-                            const container = document.createElement('div');
-                            container.className = 'mermaid-diagram';
-                            container.innerHTML = svg;
-                            pre.parentNode.replaceChild(container, pre);
-                        } catch (e) {
-                            pre.innerHTML = `<div style="color:red; font-size:12px; padding:10px;">렌더링 실패: ${renderErr.message}</div>`;
-                        }
-                    }
-                }
-            } catch (err) {
-                console.error('Mermaid general error:', err);
-            }
-        }
-
-        // Render MathJax if available
-        if (window.MathJax && window.MathJax.typesetPromise) {
-            try {
-                await MathJax.typesetPromise([document.querySelector('.note-view-content')]);
-            } catch (e) {
-                console.warn('MathJax rendering error:', e);
-            }
-        }
-
-        // Render ECharts if note type is data_chart
-        if (note.type === 'data_chart') {
-            try {
-                const contentArea = document.querySelector('.note-view-content');
-                const markdownContent = document.querySelector('.markdown-content');
-
-                // Try to parse the note content as JSON for chart options
-                let charts = [];
-                try {
-                    // Check if content contains JSON array or object
-                    const jsonMatch = note.content.match(/(\[[\s\S]*\])|(\{[\s\S]*\})/);
-                    if (jsonMatch) {
-                        const parsed = JSON.parse(jsonMatch[0]);
-                        if (Array.isArray(parsed)) {
-                            // New format: array of {title, option}
-                            charts = parsed.map(item => ({
-                                title: item.title || '',
-                                option: item.option
-                            }));
-                        } else if (parsed.charts) {
-                            // Old format: {charts: [{title, option}]}
-                            charts = parsed.charts.map(item => ({
-                                title: item.title || '',
-                                option: item.option
-                            }));
-                        } else if (parsed.option) {
-                            // Single chart format: {option: {...}}
-                            charts = [{ title: '', option: parsed.option }];
-                        }
-                    }
-                } catch (e) {
-                    console.warn('차트 JSON을 파싱하지 못했습니다:', e);
-                }
-
-                if (charts.length > 0) {
-                    // Create chart containers
-                    const chartContainer = document.createElement('div');
-                    chartContainer.className = 'charts-container';
-
-                    charts.forEach((chart, index) => {
-                        const chartWrapper = document.createElement('div');
-                        chartWrapper.className = 'chart-wrapper';
-
-                        const chartDiv = document.createElement('div');
-                        chartDiv.className = 'chart-div';
-                        chartDiv.id = `chart-${note.id}-${index}`;
-
-                        chartWrapper.appendChild(chartDiv);
-                        chartContainer.appendChild(chartWrapper);
-
-                        // Initialize ECharts
-                        const echartsInstance = echarts.init(chartDiv, {
-                            renderer: 'canvas',
-                            useDirtyRect: true
-                        });
-
-                        echartsInstance.setOption(chart.option);
-
-                        // Resize after 2 seconds to ensure proper display
-                        setTimeout(() => {
-                            echartsInstance.resize();
-                        }, 2000);
-
-                        // Responsive resize
-                        window.addEventListener('resize', () => {
-                            echartsInstance.resize();
-                        });
-                    });
-
-                    // Insert charts before markdown content
-                    contentArea.insertBefore(chartContainer, markdownContent);
-                    markdownContent.style.display = 'none';
-                }
-            } catch (error) {
-                console.error('차트를 렌더링하는 중 오류가 발생했습니다:', error);
-            }
-        }
-
-        // Switch to note tab
-        this.switchPanelTab('note');
-
-        // Copy button
-        const copyBtn = document.getElementById('btnCopyNote');
-        copyBtn.addEventListener('click', async () => {
-            try {
-                await navigator.clipboard.writeText(note.content);
-                const originalHTML = copyBtn.innerHTML;
-                copyBtn.innerHTML = `
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
-                        <polyline points="4,8 6,10 12,4"/>
-                    </svg>
-                `;
-                copyBtn.classList.add('copied');
-                setTimeout(() => {
-                    copyBtn.innerHTML = originalHTML;
-                    copyBtn.classList.remove('copied');
-                }, 2000);
-                this.setStatus('복사 완료!');
-            } catch (err) {
-                this.showError('복사 실패');
-            }
-        });
-
-        // Highlight the selected note in the sidebar
-        document.querySelectorAll('.note-item').forEach(el => {
-            el.classList.remove('selected');
-        });
-        const noteItem = document.querySelector(`.note-item[data-id="${note.id}"]`);
-        if (noteItem) {
-            noteItem.classList.add('selected');
-        }
-    }
-
-    async deleteNote(id) {
-        // Immediately remove from UI
-        const noteCard = document.querySelector(`.compact-note-card[data-note-id="${id}"]`);
-        if (noteCard) {
-            noteCard.remove();
-        }
-
-        // Also remove from notes list sidebar
-        const noteItem = document.querySelector(`.note-item[data-id="${id}"]`);
-        if (noteItem) {
-            noteItem.remove();
-        }
-
-        try {
-            await this.api(`/notebooks/${this.currentNotebook.id}/notes/${id}`, {
-                method: 'DELETE',
-            });
-            await this.loadNotes();
-            await this.updateCurrentNotebookCounts();
-
-            // If notes_list tab is active or visible, refresh it
-            const tabBtnNotesList = document.getElementById('tabBtnNotesList');
-            if (tabBtnNotesList && !tabBtnNotesList.classList.contains('hidden')) {
-                this.renderNotesCompactGrid();
-            }
-        } catch (error) {
-            this.showError('노트 삭제 실패');
-            // Reload to restore if deletion failed
-            await this.loadNotes();
-            this.renderNotesCompactGrid();
-        }
-    }
-
-    // 변환 메서드
-    async handleTransform(type, element) {
+    async handleTransform(type, element, options = {}) {
         if (!this.currentNotebook) {
             this.showError('먼저 노트북을 선택하세요');
             return;
+        }
+
+        if (options.forceRun) {
+            return this.executeTransform(type, element, options);
         }
 
         // 인사이트 버튼: 새 창에서 열기 insight.rpcx.io
@@ -3294,13 +5027,32 @@ class OpenNotebook {
             return;
         }
 
+        if (type === 'custom') {
+            const quickPrompt = document.getElementById('customPrompt').value.trim();
+            if (!quickPrompt) {
+                this.showError('맞춤 생성 가이드를 입력하세요');
+                return;
+            }
+
+            return this.executeTransform(type, element, {
+                ...options,
+                prompt: quickPrompt,
+                length: 'medium',
+            });
+        }
+
+        this.openTransformSetup(type, element);
+    }
+
+    async executeTransform(type, element, options = {}) {
         const sources = await this.api(`/notebooks/${this.currentNotebook.id}/sources`);
         if (sources.length === 0) {
             this.showError('먼저 자료를 추가하세요');
             return;
         }
 
-        const customPrompt = document.getElementById('customPrompt').value;
+        const customPrompt = options.prompt ?? document.getElementById('customPrompt').value;
+        const requestedLength = options.length || 'medium';
         const typeName = this.noteTypeNameMap[type] || '내용';
 
         // 1. 애니메이션 시작
@@ -3336,54 +5088,26 @@ class OpenNotebook {
                 type: type,
                 prompt: customPrompt || undefined,
                 source_ids: sourceIds,
-                length: 'medium',
+                length: requestedLength,
                 format: 'markdown',
             };
 
-            // Add style parameter for infograph type
-            if (type === 'infograph' && this.selectedInfographStyle) {
+            if (options.style) {
+                requestBody.style = options.style;
+            } else if (type === 'infograph' && this.selectedInfographStyle) {
                 requestBody.style = this.selectedInfographStyle;
             }
 
             const note = await this.api(`/notebooks/${this.currentNotebook.id}/transform`, {
                 method: 'POST',
                 body: JSON.stringify(requestBody),
+                timeout: this.getTransformRequestTimeout(type),
             });
 
-            // 3. 애니메이션 중지 및 플레이스홀더 업데이트
+            // 3. 애니메이션 중지 및 노트 목록 새로고침
             if (element) element.classList.remove('loading');
-
-            // 플레이스홀더 내용 교체
-            placeholder.classList.remove('placeholder');
-            placeholder.dataset.id = note.id;
-            placeholder.querySelector('.note-title').textContent = note.title;
-            
-            const plainText = note.content
-                .replace(/^#+\s+/gm, '')
-                .replace(/\*\*/g, '')
-                .replace(/\*/g, '')
-                .replace(/`/g, '')
-                .replace(/\ \[([^\]]+)\]\([^)]+\)/g, '$1')
-                .replace(/\n+/g, ' ')
-                .trim();
-            
-            placeholder.querySelector('.note-preview').textContent = plainText;
-            placeholder.querySelector('.note-sources').textContent = `${note.source_ids?.length || 0} 자료`;
-
-            // 삭제 버튼 복원 및 이벤트 바인딩
-            if (delBtn) {
-                delBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    this.deleteNote(note.id);
-                });
-            }
-
-            // 보기 이벤트 바인딩
-            placeholder.addEventListener('click', (e) => {
-                if (!e.target.closest('.btn-delete-note')) {
-                    this.viewNote(note);
-                }
-            });
+            await this.loadNotes();
+            const createdNote = this.notes.find(item => item.id === note.id) || this.normalizeNote(note);
 
             await this.updateCurrentNotebookCounts();
             this.updateFooter();
@@ -3392,19 +5116,21 @@ class OpenNotebook {
             // 인포그래픽 생성 실패 여부 확인
             if (type === 'infograph' && note.metadata?.image_error) {
                 this.showWarn(`인포그래픽 이미지 생성 실패: ${note.metadata.image_error}\n\n생성된 프롬프트는 노트에서 확인할 수 있습니다`);
+            } else if (type === 'ppt' && this.isPptRenderPending(createdNote)) {
+                this.setStatus('슬라이드 초안 생성 완료, 이미지 렌더링 진행 중');
+            } else if (type === 'ppt' && this.isPptMasterDeck(createdNote)) {
+                this.setStatus('슬라이드 마스터 덱 생성 완료');
             } else {
                 this.setStatus(`${typeName} 생성 완료`);
+            }
+
+            if (type === 'ppt') {
+                await this.viewNote(createdNote);
             }
 
             // If type is insight, refresh sources list to show the injected insight report
             if (type === 'insight') {
                 await this.loadSources();
-            }
-
-            // If notes_list tab is active or visible, refresh it
-            const tabBtnNotesList = document.getElementById('tabBtnNotesList');
-            if (tabBtnNotesList && !tabBtnNotesList.classList.contains('hidden')) {
-                this.renderNotesCompactGrid();
             }
         } catch (error) {
             if (element) element.classList.remove('loading');
@@ -3734,6 +5460,7 @@ class OpenNotebook {
 
         // 요약 섹션
         if (overview.summary && overview.summary.trim()) {
+            const renderedOverviewSummary = renderMarkdownSafe(overview.summary);
             const summaryDiv = document.createElement('div');
             summaryDiv.className = 'overview-summary';
             summaryDiv.innerHTML = `
@@ -3747,7 +5474,7 @@ class OpenNotebook {
                     </svg>
                     <span>노트북개요</span>
                 </div>
-                <div class="overview-content">${overview.summary}</div>
+                <div class="overview-content">${renderedOverviewSummary}</div>
             `;
             overviewCard.appendChild(summaryDiv);
         }
@@ -3851,13 +5578,14 @@ class OpenNotebook {
 
         const messageText = message.querySelector('.message-text');
         if (role === 'assistant') {
-            messageText.innerHTML = marked.parse(content);
+            messageText.innerHTML = renderMarkdownSafe(content);
         } else {
             messageText.textContent = content;
         }
 
         // Display conversation summary if available
         if (metadata && metadata.conversation_summary && metadata.conversation_summary.trim()) {
+            const renderedConversationSummary = renderMarkdownSafe(metadata.conversation_summary);
             const summaryDiv = document.createElement('div');
             summaryDiv.className = 'conversation-summary';
             summaryDiv.innerHTML = `
@@ -3871,7 +5599,7 @@ class OpenNotebook {
                     </svg>
                     <span>대화요약</span>
                 </div>
-                <div class="summary-content">${metadata.conversation_summary}</div>
+                <div class="summary-content">${renderedConversationSummary}</div>
             `;
             container.appendChild(summaryDiv);
         }
@@ -3907,6 +5635,7 @@ class OpenNotebook {
     closeModals() {
         document.querySelectorAll('.modal').forEach(m => m.classList.remove('active'));
         document.getElementById('modalOverlay').classList.remove('active');
+        this.transformSetupState = null;
         this.hideLoading();
     }
 
@@ -4033,6 +5762,15 @@ class OpenNotebook {
             this.api(`/notebooks/${this.currentNotebook.id}/notes`)
         ]);
 
+        this.currentNotebook.source_count = sources.length;
+        this.currentNotebook.note_count = notes.length;
+
+        const notebook = this.notebooks.find(item => item.id === this.currentNotebook.id);
+        if (notebook) {
+            notebook.source_count = sources.length;
+            notebook.note_count = notes.length;
+        }
+
         const notebookCard = document.querySelector(`.notebook-card[data-id="${this.currentNotebook.id}"]`);
         if (notebookCard) {
             notebookCard.querySelector('.stat-sources').textContent = `${sources.length} 자료`;
@@ -4040,1133 +5778,8 @@ class OpenNotebook {
         }
     }
 }
-
-// ============================================
-// Resource Tab Manager
-// ============================================
-class ResourceTabManager {
-    constructor(app) {
-        this.app = app;
-        this.openTabs = new Map();  // tabId -> { sourceId, sourceName, sourceType, element }
-        this.activeTabId = null;
-        this.nextTabId = 1;
-        this.previewers = new Map();  // tabId -> Previewer instance
-    }
-
-    openTab(source) {
-        // Check if tab already exists
-        for (const [tabId, tab] of this.openTabs) {
-            if (tab.sourceId === source.id) {
-                this.switchTab(tabId);
-                return;
-            }
-        }
-
-        const tabId = `resource_${this.nextTabId++}`;
-        const tabData = {
-            tabId,
-            sourceId: source.id,
-            sourceName: source.name,
-            sourceType: source.type,
-            source: source
-        };
-        this.openTabs.set(tabId, tabData);
-
-        // Create tab button
-        this.createTabButton(tabData);
-
-        // Create tab content
-        this.createTabContent(tabData);
-
-        // Switch to new tab
-        this.switchTab(tabId);
-    }
-
-    closeTab(tabId) {
-        const tab = this.openTabs.get(tabId);
-        if (!tab) return;
-
-        // Remove tab button
-        const tabBtn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-        if (tabBtn) tabBtn.remove();
-
-        // Remove tab content
-        const tabContent = document.querySelector(`.resource-preview-container[data-tab-id="${tabId}"]`);
-        if (tabContent) tabContent.remove();
-
-        // Destroy previewer
-        const previewer = this.previewers.get(tabId);
-        if (previewer && previewer.destroy) {
-            previewer.destroy();
-        }
-        this.previewers.delete(tabId);
-
-        this.openTabs.delete(tabId);
-
-        // Switch to another tab if active was closed
-        if (this.activeTabId === tabId) {
-            const remainingTabs = Array.from(this.openTabs.keys());
-            if (remainingTabs.length > 0) {
-                this.switchTab(remainingTabs[0]);
-            } else {
-                this.activeTabId = null;
-                this.app.switchPanelTab('chat');
-            }
-        }
-    }
-
-    switchTab(tabId) {
-        this.activeTabId = tabId;
-
-        // Update tab button states
-        document.querySelectorAll('.tab-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.tab === tabId);
-        });
-
-        // Update content visibility
-        const chatWrapper = document.querySelector('.chat-messages-wrapper');
-        const noteViewContainer = document.querySelector('.note-view-container');
-        const notesDetailsView = document.querySelector('.notes-details-view');
-
-        // Hide all resource preview containers
-        document.querySelectorAll('.resource-preview-container').forEach(el => {
-            el.style.display = 'none';
-        });
-
-        // Show selected tab content
-        const tabContent = document.querySelector(`.resource-preview-container[data-tab-id="${tabId}"]`);
-        if (tabContent) {
-            chatWrapper.style.display = 'none';
-            if (notesDetailsView) notesDetailsView.style.display = 'none';
-            if (noteViewContainer) noteViewContainer.style.display = 'none';
-            tabContent.style.display = 'flex';
-        }
-    }
-
-    closeAllResourceTabs() {
-        const tabIds = Array.from(this.openTabs.keys());
-        tabIds.forEach(tabId => this.closeTab(tabId));
-    }
-
-    createTabButton(tabData) {
-        const tabsContainer = document.getElementById('centerPanelTabs');
-        if (!tabsContainer) return;
-
-        const tabBtn = document.createElement('button');
-        tabBtn.className = 'tab-btn';
-        tabBtn.dataset.tab = tabData.tabId;
-        tabBtn.innerHTML = `
-            <span class="tab-title">${this.truncateText(tabData.sourceName, 20)}</span>
-        `;
-
-        // Tab click event
-        tabBtn.addEventListener('click', () => {
-            this.switchTab(tabData.tabId);
-        });
-
-        // notes_list 탭 뒤에 삽입(노트 목록 탭), 없으면 맨 끝에 추가
-        const notesListTab = tabsContainer.querySelector('.tab-btn[data-tab="notes_list"]');
-        if (notesListTab && !notesListTab.classList.contains('hidden')) {
-            notesListTab.insertAdjacentElement('afterend', tabBtn);
-        } else {
-            tabsContainer.appendChild(tabBtn);
-        }
-    }
-
-    createTabContent(tabData) {
-        const chatWrapper = document.querySelector('.chat-messages-wrapper');
-        if (!chatWrapper) return;
-
-        const template = document.getElementById('resourcePreviewTemplate');
-        if (!template) return;
-
-        const clone = template.content.cloneNode(true);
-        const container = clone.querySelector('.resource-preview-container');
-        container.dataset.tabId = tabData.tabId;
-
-        // Set title
-        container.querySelector('.resource-title').textContent = tabData.sourceName;
-
-        // Close button event
-        container.querySelector('[data-action="close"]').addEventListener('click', () => {
-            this.closeTab(tabData.tabId);
-        });
-
-        // Create previewer based on source type
-        const body = container.querySelector('.resource-body');
-        const previewer = this.createPreviewer(tabData, body);
-        this.previewers.set(tabData.tabId, previewer);
-
-        // Insert after chat wrapper
-        chatWrapper.insertAdjacentElement('afterend', container);
-
-        // Load preview
-        previewer.load();
-    }
-
-    createPreviewer(tabData, body) {
-        const sourceType = this.determineSourceType(tabData.source);
-
-        switch (sourceType) {
-            case 'text':
-                return new TextPreviewer(this.app, tabData, body);
-            case 'image':
-                return new ImagePreviewer(this.app, tabData, body);
-            case 'audio':
-                return new AudioPreviewer(this.app, tabData, body);
-            case 'pdf':
-                return new PdfPreviewer(this.app, tabData, body);
-            case 'url':
-                return new UrlPreviewer(this.app, tabData, body);
-            default:
-                return new TextPreviewer(this.app, tabData, body);
-        }
-    }
-
-    determineSourceType(source) {
-        if (source.type === 'url') return 'url';
-
-        if (source.type === 'text') return 'text';
-
-        if (source.file_name) {
-            const ext = source.file_name.toLowerCase().split('.').pop();
-            const imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'];
-            const audioExtensions = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'];
-            const pdfExtensions = ['pdf'];
-
-            if (pdfExtensions.includes(ext)) return 'pdf';
-            if (imageExtensions.includes(ext)) return 'image';
-            if (audioExtensions.includes(ext)) return 'audio';
-        }
-
-        // Default to text
-        return 'text';
-    }
-
-    truncateText(text, maxLength) {
-        if (text.length <= maxLength) return text;
-        return text.substring(0, maxLength - 3) + '...';
-    }
-}
-
-// ============================================
-// Base Previewer Class
-// ============================================
-class BasePreviewer {
-    constructor(app, tabData, container) {
-        this.app = app;
-        this.tabData = tabData;
-        this.container = container;
-        this.loadingEl = null;
-        this.errorEl = null;
-        this.contentEl = null;
-    }
-
-    load() {
-        throw new Error('load() must be implemented');
-    }
-
-    destroy() {
-        // Override if needed
-    }
-
-    showLoading() {
-        this.contentEl?.classList.add('hidden');
-        this.errorEl?.classList.add('hidden');
-        this.loadingEl?.classList.remove('hidden');
-        // Clear the inline display style on the resource-body container
-        this.container.style.display = '';
-    }
-
-    hideLoading() {
-        this.loadingEl?.classList.add('hidden');
-    }
-
-    showError(message) {
-        this.loadingEl?.classList.add('hidden');
-        this.contentEl?.classList.add('hidden');
-        this.errorEl?.classList.remove('hidden');
-        // Clear the inline display style on the resource-body container
-        this.container.style.display = '';
-        const errorMsgEl = this.errorEl?.querySelector('.error-message');
-        if (errorMsgEl) {
-            errorMsgEl.textContent = message;
-        } else if (this.errorEl) {
-            // Fallback if error-message element doesn't exist
-            this.errorEl.textContent = message;
-        }
-    }
-
-    showContent() {
-        this.loadingEl?.classList.add('hidden');
-        this.errorEl?.classList.add('hidden');
-        this.contentEl?.classList.remove('hidden');
-        // Clear the inline display style on the resource-body container
-        this.container.style.display = '';
-        // Also show the resource-body by removing inline style
-        const resourceBody = this.container.closest('.resource-preview-content')?.querySelector('.resource-body');
-        if (resourceBody) {
-            resourceBody.style.display = '';
-        }
-    }
-
-    async fetchSource() {
-        try {
-            const endpoint = this.app.currentPublicToken
-                ? `/public/notebooks/${this.app.currentPublicToken}/sources/${this.tabData.sourceId}`
-                : `/api/notebooks/${this.app.currentNotebook.id}/sources/${this.tabData.sourceId}`;
-
-            const headers = {};
-            if (this.app.token && !this.app.currentPublicToken) {
-                headers['Authorization'] = `Bearer ${this.app.token}`;
-            }
-
-            const response = await fetch(endpoint, { headers });
-            if (!response.ok) throw new Error('자료를 가져오지 못했습니다');
-            return await response.json();
-        } catch (error) {
-            console.error('자료를 가져오는 중 오류가 발생했습니다:', error);
-            throw error;
-        }
-    }
-}
-
-// ============================================
-// Text Previewer
-// ============================================
-class TextPreviewer extends BasePreviewer {
-    constructor(app, tabData, container) {
-        super(app, tabData, container);
-        this.searchQuery = '';
-        this.matches = [];
-        this.currentMatchIndex = -1;
-        this.rawText = ''; // Store original markdown text for search
-    }
-
-    load() {
-        // Create text preview UI
-        const template = document.getElementById('textPreviewTemplate');
-        if (!template) return;
-
-        const clone = template.content.cloneNode(true);
-        this.container.appendChild(clone);
-
-        // Now setup elements after template is appended
-        this.setupElements();
-        this.bindEvents();
-
-        this.loadContent();
-    }
-
-    setupElements() {
-        // Get elements from the preview template content (this.container is the resource-body div)
-        // The text/content was added from textPreviewTemplate, so query this.container directly
-        const previewContent = this.container.parentElement;
-        this.loadingEl = previewContent?.querySelector('.resource-loading');
-        this.errorEl = previewContent?.querySelector('.resource-error');
-
-        // Don't query .resource-body again - this.container IS the resource-body div
-        // The text-content element should be a child of this.container
-        this.contentEl = this.container.querySelector('.text-content');
-        this.searchInput = this.container.querySelector('.text-search-input');
-        this.searchPrevBtn = this.container.querySelector('.btn-search-prev');
-        this.searchNextBtn = this.container.querySelector('.btn-search-next');
-        this.searchClearBtn = this.container.querySelector('.btn-search-clear');
-        this.searchCountEl = this.container.querySelector('.search-count');
-    }
-
-    bindEvents() {
-        this.searchInput.addEventListener('input', (e) => {
-            this.search(e.target.value);
-        });
-
-        this.searchPrevBtn.addEventListener('click', () => {
-            this.navigateMatch(-1);
-        });
-
-        this.searchNextBtn.addEventListener('click', () => {
-            this.navigateMatch(1);
-        });
-
-        this.searchClearBtn.addEventListener('click', () => {
-            this.searchInput.value = '';
-            this.search('');
-            this.searchInput.focus();
-        });
-    }
-
-    async loadContent() {
-        this.showLoading();
-
-        try {
-            const source = await this.fetchSource();
-            const text = source.content || '';
-
-            if (text) {
-                // Store raw text for search
-                this.rawText = text;
-                // Render markdown to HTML
-                this.contentEl.innerHTML = marked.parse(text);
-                this.showContent();
-            } else {
-                this.showError('이 자료에는 표시할 텍스트가 없습니다');
-            }
-        } catch (error) {
-            this.showError('텍스트를 불러오는 중 오류가 발생했습니다: ' + error.message);
-        }
-    }
-
-    search(query) {
-        this.searchQuery = query;
-        // Reset to original rendered markdown when clearing search
-        this.contentEl.innerHTML = marked.parse(this.rawText);
-
-        if (!query) {
-            this.matches = [];
-            this.currentMatchIndex = -1;
-            this.updateSearchUI();
-            return;
-        }
-
-        // Find matches in raw text
-        const text = this.rawText;
-        this.matches = [];
-        let match;
-        const regex = new RegExp(query.replace(/[.*+?^$()|[\]\\]/g, '\\$&'), 'gi');
-
-        while ((match = regex.exec(text)) !== null) {
-            this.matches.push({
-                start: match.index,
-                end: match.index + match[0].length,
-                text: match[0]
-            });
-        }
-
-        if (this.matches.length > 0) {
-            this.currentMatchIndex = 0;
-            this.highlightMatches();
-            this.scrollToMatch(this.currentMatchIndex);
-        } else {
-            this.currentMatchIndex = -1;
-        }
-
-        this.updateSearchUI();
-    }
-
-    highlightMatches() {
-        // Highlight matches in the raw text, then re-render
-        const text = this.rawText;
-        let html = '';
-        let lastIndex = 0;
-
-        this.matches.forEach((match, index) => {
-            // Escape text before the match
-            html += this.escapeHtml(text.substring(lastIndex, match.start));
-            const isActive = index === this.currentMatchIndex;
-            html += `<span class="search-highlight ${isActive ? 'active' : ''}">${this.escapeHtml(match.text)}</span>`;
-            lastIndex = match.end;
-        });
-
-        // Add remaining text after last match
-        html += this.escapeHtml(text.substring(lastIndex));
-
-        // Set as raw markdown with highlight spans, then render
-        this.contentEl.innerHTML = marked.parse(html);
-    }
-
-    scrollToMatch(index) {
-        if (index < 0 || index >= this.matches.length) return;
-
-        const match = this.matches[index];
-        const textNodes = this.contentEl.querySelectorAll('.search-highlight');
-        const targetNode = textNodes[index];
-
-        if (targetNode) {
-            targetNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-    }
-
-    navigateMatch(direction) {
-        if (this.matches.length === 0) return;
-
-        this.currentMatchIndex += direction;
-
-        if (this.currentMatchIndex < 0) {
-            this.currentMatchIndex = this.matches.length - 1;
-        } else if (this.currentMatchIndex >= this.matches.length) {
-            this.currentMatchIndex = 0;
-        }
-
-        this.highlightMatches();
-        this.scrollToMatch(this.currentMatchIndex);
-        this.updateSearchUI();
-    }
-
-    updateSearchUI() {
-        if (this.matches.length > 0) {
-            this.searchCountEl.textContent = `${this.currentMatchIndex + 1} / ${this.matches.length}`;
-            this.searchPrevBtn.disabled = false;
-            this.searchNextBtn.disabled = false;
-        } else {
-            this.searchCountEl.textContent = this.searchQuery ? '일치 없음' : '';
-            this.searchPrevBtn.disabled = true;
-            this.searchNextBtn.disabled = true;
-        }
-    }
-
-    escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
-    }
-}
-
-// ============================================
-// Image Previewer
-// ============================================
-class ImagePreviewer extends BasePreviewer {
-    constructor(app, tabData, container) {
-        super(app, tabData, container);
-        this.scale = 1.0;
-        this.rotation = 0;
-        this.isDragging = false;
-        this.lastMousePos = { x: 0, y: 0 };
-        this.translateX = 0;
-        this.translateY = 0;
-    }
-
-    load() {
-        const template = document.getElementById('imagePreviewTemplate');
-        if (!template) return;
-
-        const clone = template.content.cloneNode(true);
-        this.container.appendChild(clone);
-
-        this.setupElements();
-        this.bindEvents();
-
-        this.loadContent();
-    }
-
-    setupElements() {
-        // Get elements from preview template content
-        const previewContent = this.container.parentElement;
-        this.loadingEl = previewContent?.querySelector('.resource-loading');
-        this.errorEl = previewContent?.querySelector('.resource-error');
-
-        // Don't query .resource-body - this.container IS the resource-body div
-        // Image preview elements are direct children of this.container
-        this.zoomInBtn = this.container.querySelector('.btn-image-zoom-in');
-        this.zoomOutBtn = this.container.querySelector('.btn-image-zoom-out');
-        this.resetBtn = this.container.querySelector('.btn-image-reset');
-        this.rotateLeftBtn = this.container.querySelector('.btn-image-rotate-left');
-        this.rotateRightBtn = this.container.querySelector('.btn-image-rotate-right');
-        this.zoomLevelEl = this.container.querySelector('.zoom-level');
-        this.viewport = this.container.querySelector('.image-viewport');
-        this.img = this.container.querySelector('.image-preview-img');
-    }
-
-    bindEvents() {
-        this.zoomInBtn.addEventListener('click', () => this.zoom(0.2));
-        this.zoomOutBtn.addEventListener('click', () => this.zoom(-0.2));
-        this.resetBtn.addEventListener('click', () => this.reset());
-        this.rotateLeftBtn.addEventListener('click', () => this.rotate(-90));
-        this.rotateRightBtn.addEventListener('click', () => this.rotate(90));
-
-        // Mouse wheel zoom
-        this.viewport.addEventListener('wheel', (e) => {
-            e.preventDefault();
-            const delta = e.deltaY > 0 ? -0.1 : 0.1;
-            this.zoom(delta);
-        });
-
-        // Drag to pan - save handler references for cleanup
-        this.mouseMoveHandler = (e) => {
-            if (!this.isDragging) return;
-            const dx = e.clientX - this.lastMousePos.x;
-            const dy = e.clientY - this.lastMousePos.y;
-            this.translateX += dx;
-            this.translateY += dy;
-            this.lastMousePos = { x: e.clientX, y: e.clientY };
-            this.updateTransform();
-        };
-
-        this.mouseUpHandler = () => {
-            this.isDragging = false;
-            this.viewport.style.cursor = 'grab';
-        };
-
-        this.viewport.addEventListener('mousedown', (e) => {
-            this.isDragging = true;
-            this.lastMousePos = { x: e.clientX, y: e.clientY };
-            this.viewport.style.cursor = 'grabbing';
-        });
-
-        document.addEventListener('mousemove', this.mouseMoveHandler);
-        document.addEventListener('mouseup', this.mouseUpHandler);
-    }
-
-    async loadContent() {
-        this.showLoading();
-
-        try {
-            const source = await this.fetchSource();
-            const fileUrl = source.file_name ? `/api/files/${source.file_name}` : null;
-
-            if (fileUrl) {
-                // Fetch image with authentication first
-                const headers = {};
-                if (this.app.token && !this.app.currentPublicToken) {
-                    headers['Authorization'] = `Bearer ${this.app.token}`;
-                }
-
-                const response = await fetch(fileUrl, { headers });
-                if (!response.ok) {
-                    throw new Error(`이미지를 불러오지 못했습니다: ${response.status}`);
-                }
-
-                const blob = await response.blob();
-                this.img.src = URL.createObjectURL(blob);
-
-                this.img.addEventListener('load', () => {
-                    this.showContent();
-                    this.reset();
-                }, { once: true });
-
-                this.img.addEventListener('error', () => {
-                    this.showError('이미지를 불러오는 중 오류가 발생했습니다');
-                }, { once: true });
-            } else {
-                this.showError('이 자료에는 표시할 이미지가 없습니다');
-            }
-        } catch (error) {
-            console.error('Image loading error:', error);
-            this.showError('이미지를 불러오는 중 오류가 발생했습니다: ' + error.message);
-        }
-    }
-
-    zoom(delta) {
-        this.scale = Math.max(0.1, Math.min(5, this.scale + delta));
-        this.updateTransform();
-        this.updateZoomLevel();
-    }
-
-    rotate(angle) {
-        this.rotation = (this.rotation + angle) % 360;
-        this.updateTransform();
-    }
-
-    reset() {
-        this.scale = 1.0;
-        this.rotation = 0;
-        this.translateX = 0;
-        this.translateY = 0;
-        this.updateTransform();
-        this.updateZoomLevel();
-    }
-
-    updateTransform() {
-        this.img.style.transform = `translate(${this.translateX}px, ${this.translateY}px) scale(${this.scale}) rotate(${this.rotation}deg)`;
-    }
-
-    updateZoomLevel() {
-        this.zoomLevelEl.textContent = Math.round(this.scale * 100) + '%';
-    }
-
-    destroy() {
-        // Clean up event listeners to prevent memory leaks
-        if (this.mouseMoveHandler) {
-            document.removeEventListener('mousemove', this.mouseMoveHandler);
-        }
-        if (this.mouseUpHandler) {
-            document.removeEventListener('mouseup', this.mouseUpHandler);
-        }
-    }
-}
-
-// ============================================
-// Audio Previewer
-// ============================================
-class AudioPreviewer extends BasePreviewer {
-    constructor(app, tabData, container) {
-        super(app, tabData, container);
-        this.audio = null;
-    }
-
-    load() {
-        const template = document.getElementById('audioPreviewTemplate');
-        if (!template) return;
-
-        const clone = template.content.cloneNode(true);
-        this.container.appendChild(clone);
-
-        this.setupElements();
-        this.bindEvents();
-
-        this.loadContent();
-    }
-
-    setupElements() {
-        // Get elements from preview template content
-        const previewContent = this.container.parentElement;
-        this.loadingEl = previewContent?.querySelector('.resource-loading');
-        this.errorEl = previewContent?.querySelector('.resource-error');
-
-        // Don't query .resource-body - this.container IS the resource-body div
-        // Audio preview elements are direct children of this.container
-        this.audio = this.container.querySelector('.audio-player');
-        this.playBtn = this.container.querySelector('.btn-audio-play');
-        this.iconPlay = this.container.querySelector('.icon-play');
-        this.iconPause = this.container.querySelector('.icon-pause');
-        this.progressBar = this.container.querySelector('.audio-progress-bar');
-        this.progressFill = this.container.querySelector('.audio-progress-fill');
-        this.currentTimeEl = this.container.querySelector('.current-time');
-        this.durationEl = this.container.querySelector('.duration');
-        this.muteBtn = this.container.querySelector('.btn-audio-mute');
-        this.iconVolumeHigh = this.container.querySelector('.icon-volume-high');
-        this.iconVolumeLow = this.container.querySelector('.icon-volume-low');
-        this.iconMute = this.container.querySelector('.icon-mute');
-        this.volumeSlider = this.container.querySelector('.audio-volume-slider');
-        this.transcriptToggle = this.container.querySelector('.btn-transcript-toggle');
-        this.transcriptContent = this.container.querySelector('.transcript-content');
-        this.transcriptText = this.container.querySelector('.transcript-text');
-    }
-
-    bindEvents() {
-        this.playBtn.addEventListener('click', () => this.togglePlay());
-        this.audio.addEventListener('timeupdate', () => this.updateProgress());
-        this.audio.addEventListener('loadedmetadata', () => this.updateDuration());
-        this.audio.addEventListener('ended', () => this.onEnded());
-
-        this.progressBar.addEventListener('click', (e) => {
-            const rect = this.progressBar.getBoundingClientRect();
-            const percent = (e.clientX - rect.left) / rect.width;
-            this.audio.currentTime = percent * this.audio.duration;
-        });
-
-        this.muteBtn.addEventListener('click', () => this.toggleMute());
-        this.volumeSlider.addEventListener('input', (e) => {
-            this.audio.volume = e.target.value;
-            this.updateVolumeIcons();
-        });
-
-        this.transcriptToggle.addEventListener('click', () => {
-            this.transcriptContent.classList.toggle('collapsed');
-            this.transcriptToggle.textContent = this.transcriptContent.classList.contains('collapsed') ? '펼치기' : '접기';
-        });
-
-        // Keyboard shortcut - save handler reference for cleanup
-        this.keydownHandler = (e) => {
-            if (e.key === ' ') {
-                e.preventDefault();
-                this.togglePlay();
-            }
-        };
-
-        this.container.addEventListener('keydown', this.keydownHandler);
-    }
-
-    async loadContent() {
-        this.showLoading();
-
-        try {
-            const source = await this.fetchSource();
-
-            const fileUrl = source.file_name ? `/api/files/${source.file_name}` : null;
-
-            if (fileUrl) {
-                // Fetch audio with authentication first
-                const headers = {};
-                if (this.app.token && !this.app.currentPublicToken) {
-                    headers['Authorization'] = `Bearer ${this.app.token}`;
-                }
-
-                const response = await fetch(fileUrl, { headers });
-                if (!response.ok) {
-                    throw new Error(`오디오를 불러오지 못했습니다: ${response.status}`);
-                }
-
-                const blob = await response.blob();
-                this.audio.src = URL.createObjectURL(blob);
-
-                this.audio.addEventListener('loadeddata', () => {
-                    this.showContent();
-                }, { once: true });
-
-                this.audio.addEventListener('error', () => {
-                    this.showError('오디오를 불러오는 중 오류가 발생했습니다');
-                }, { once: true });
-            } else {
-                this.showError('이 자료에는 재생할 오디오가 없습니다');
-            }
-
-            // Load transcript
-            if (source.content) {
-                if (this.transcriptText) {
-                    this.transcriptText.textContent = source.content;
-                }
-                // Don't add collapsed class - keep transcript visible by default
-                // User can click the toggle button to collapse/expand
-                this.transcriptContent.classList.remove('collapsed');
-                this.transcriptToggle.textContent = '접기';
-            } else {
-                this.transcriptContent.style.display = 'none';
-                this.transcriptToggle.parentElement.style.display = 'none';
-            }
-        } catch (error) {
-            console.error('Audio loading error:', error);
-            this.showError('오디오를 불러오는 중 오류가 발생했습니다: ' + error.message);
-        }
-    }
-
-    togglePlay() {
-        if (this.audio.paused) {
-            this.audio.play();
-            this.iconPlay.style.display = 'none';
-            this.iconPause.style.display = 'block';
-        } else {
-            this.audio.pause();
-            this.iconPlay.style.display = 'block';
-            this.iconPause.style.display = 'none';
-        }
-    }
-
-    onEnded() {
-        this.iconPlay.style.display = 'block';
-        this.iconPause.style.display = 'none';
-    }
-
-    updateProgress() {
-        const percent = (this.audio.currentTime / this.audio.duration) * 100;
-        this.progressFill.style.width = percent + '%';
-        this.currentTimeEl.textContent = this.formatTime(this.audio.currentTime);
-    }
-
-    updateDuration() {
-        this.durationEl.textContent = this.formatTime(this.audio.duration);
-    }
-
-    formatTime(seconds) {
-        if (isNaN(seconds)) return '0:00';
-        const mins = Math.floor(seconds / 60);
-        const secs = Math.floor(seconds % 60);
-        return `${mins}:${secs.toString().padStart(2, '0')}`;
-    }
-
-    toggleMute() {
-        this.audio.muted = !this.audio.muted;
-        this.updateVolumeIcons();
-    }
-
-    updateVolumeIcons() {
-        if (this.audio.muted || this.audio.volume === 0) {
-            this.iconVolumeHigh.style.display = 'none';
-            this.iconVolumeLow.style.display = 'none';
-            this.iconMute.style.display = 'block';
-        } else if (this.audio.volume < 0.5) {
-            this.iconVolumeHigh.style.display = 'none';
-            this.iconVolumeLow.style.display = 'block';
-            this.iconMute.style.display = 'none';
-        } else {
-            this.iconVolumeHigh.style.display = 'block';
-            this.iconVolumeLow.style.display = 'none';
-            this.iconMute.style.display = 'none';
-        }
-    }
-
-    destroy() {
-        // Clean up keyboard event listener
-        if (this.keydownHandler) {
-            this.container.removeEventListener('keydown', this.keydownHandler);
-        }
-    }
-}
-
-// ============================================
-// PDF Previewer
-// ============================================
-class PdfPreviewer extends BasePreviewer {
-    constructor(app, tabData, container) {
-        super(app, tabData, container);
-        this.pdfDoc = null;
-        this.currentPage = 1;
-        this.totalPages = 0;
-        this.scale = 1.0;
-        this.canvas = null;
-        this.ctx = null;
-    }
-
-    load() {
-        const template = document.getElementById('pdfPreviewTemplate');
-        if (!template) return;
-
-        const clone = template.content.cloneNode(true);
-        this.container.appendChild(clone);
-
-        this.setupElements();
-        this.bindEvents();
-
-        this.loadContent();
-    }
-
-    setupElements() {
-        // Get elements from preview template content
-        const previewContent = this.container.parentElement;
-        this.loadingEl = previewContent?.querySelector('.resource-loading');
-        this.errorEl = previewContent?.querySelector('.resource-error');
-        this.contentEl = this.container.querySelector('.pdf-viewport');
-
-        // Don't query .resource-body - this.container IS the resource-body div
-        // PDF preview elements are direct children of this.container
-        this.prevPageBtn = this.container.querySelector('.btn-pdf-prev');
-        this.nextPageBtn = this.container.querySelector('.btn-pdf-next');
-        this.zoomInBtn = this.container.querySelector('.btn-pdf-zoom-in');
-        this.zoomOutBtn = this.container.querySelector('.btn-pdf-zoom-out');
-        this.fitWidthBtn = this.container.querySelector('.btn-pdf-fit-width');
-        this.currentPageEl = this.container.querySelector('.current-page');
-        this.totalPagesEl = this.container.querySelector('.total-pages');
-        this.zoomLevelEl = this.container.querySelector('.pdf-zoom-level');
-        this.canvas = this.container.querySelector('.pdf-canvas');
-        this.ctx = this.canvas?.getContext('2d');
-    }
-
-    bindEvents() {
-        this.prevPageBtn.addEventListener('click', () => this.changePage(-1));
-        this.nextPageBtn.addEventListener('click', () => this.changePage(1));
-        this.zoomInBtn.addEventListener('click', () => this.zoom(0.2));
-        this.zoomOutBtn.addEventListener('click', () => this.zoom(-0.2));
-        this.fitWidthBtn.addEventListener('click', () => this.fitWidth());
-    }
-
-    async loadContent() {
-        this.showLoading();
-
-        try {
-            const source = await this.fetchSource();
-            const fileUrl = source.file_name ? `/api/files/${source.file_name}` : null;
-
-            if (!fileUrl) {
-                this.showError('이 자료에는 표시할 PDF가 없습니다');
-                return;
-            }
-
-            // Fetch PDF with authentication first
-            const headers = {};
-            if (this.app.token && !this.app.currentPublicToken) {
-                headers['Authorization'] = `Bearer ${this.app.token}`;
-            }
-
-            const response = await fetch(fileUrl, { headers });
-            if (!response.ok) {
-                throw new Error(`PDF를 불러오지 못했습니다: ${response.status} ${response.statusText}`);
-            }
-
-            const pdfData = await response.arrayBuffer();
-
-            // Check if pdfjsLib is available
-            if (typeof pdfjsLib === 'undefined') {
-                throw new Error('PDF.js 라이브러리가 로드되지 않았습니다');
-            }
-
-            // Load PDF using PDF.js with the fetched data
-            const loadingTask = pdfjsLib.getDocument({ data: pdfData });
-            this.pdfDoc = await loadingTask.promise;
-            this.totalPages = this.pdfDoc.numPages;
-
-            this.totalPagesEl.textContent = this.totalPages;
-            this.updatePageButtons();
-
-            this.showContent();
-            this.renderPage(this.currentPage);
-        } catch (error) {
-            console.error('PDF loading error:', error);
-            this.showError('PDF를 불러오는 중 오류가 발생했습니다: ' + error.message);
-        }
-    }
-
-    async renderPage(pageNum) {
-        if (!this.pdfDoc) return;
-
-        this.currentPage = pageNum;
-        this.currentPageEl.textContent = pageNum;
-        this.updatePageButtons();
-
-        try {
-            const page = await this.pdfDoc.getPage(pageNum);
-            const viewport = page.getViewport({ scale: this.scale });
-
-            this.canvas.height = viewport.height;
-            this.canvas.width = viewport.width;
-
-            const renderContext = {
-                canvasContext: this.ctx,
-                viewport: viewport
-            };
-
-            await page.render(renderContext).promise;
-        } catch (error) {
-            console.error('PDF render error:', error);
-        }
-    }
-
-    changePage(delta) {
-        const newPage = this.currentPage + delta;
-        if (newPage >= 1 && newPage <= this.totalPages) {
-            this.renderPage(newPage);
-        }
-    }
-
-    zoom(delta) {
-        this.scale = Math.max(0.25, Math.min(3, this.scale + delta));
-        this.updateZoomLevel();
-        this.renderPage(this.currentPage);
-    }
-
-    fitWidth() {
-        const containerWidth = this.container.querySelector('.pdf-viewport')?.clientWidth || 800;
-        if (!this.pdfDoc || this.currentPage < 1) return;
-
-        this.pdfDoc.getPage(this.currentPage).then(page => {
-            const viewport = page.getViewport({ scale: 1.0 });
-            this.scale = (containerWidth - 40) / viewport.width;
-            this.updateZoomLevel();
-            this.renderPage(this.currentPage);
-        });
-    }
-
-    updatePageButtons() {
-        this.prevPageBtn.disabled = this.currentPage <= 1;
-        this.nextPageBtn.disabled = this.currentPage >= this.totalPages;
-    }
-
-    updateZoomLevel() {
-        this.zoomLevelEl.textContent = Math.round(this.scale * 100) + '%';
-    }
-
-    destroy() {
-        if (this.pdfDoc) {
-            this.pdfDoc.destroy();
-            this.pdfDoc = null;
-        }
-    }
-}
-
-// ============================================
-// URL Previewer
-// ============================================
-class UrlPreviewer extends BasePreviewer {
-    constructor(app, tabData, container) {
-        super(app, tabData, container);
-        this.url = '';
-    }
-
-    load() {
-        const template = document.getElementById('urlPreviewTemplate');
-        if (!template) return;
-
-        const clone = template.content.cloneNode(true);
-        this.container.appendChild(clone);
-
-        this.setupElements();
-        this.bindEvents();
-
-        this.loadContent();
-    }
-
-    setupElements() {
-        // Get elements from preview template content
-        const previewContent = this.container.parentElement;
-        this.loadingEl = previewContent?.querySelector('.resource-loading');
-        this.errorEl = previewContent?.querySelector('.resource-error');
-
-        // Don't query .resource-body - this.container IS the resource-body div
-        // URL preview elements are direct children of this.container
-        this.urlInput = this.container.querySelector('.url-input');
-        this.backBtn = this.container.querySelector('.btn-url-back');
-        this.forwardBtn = this.container.querySelector('.btn-url-forward');
-        this.refreshBtn = this.container.querySelector('.btn-url-refresh');
-        this.externalBtn = this.container.querySelector('.btn-url-external');
-        this.iframe = this.container.querySelector('.url-iframe');
-        this.blockedEl = this.container.querySelector('.url-blocked');
-        this.openExternalBtn = this.container.querySelector('.btn-open-external');
-    }
-
-    bindEvents() {
-        this.backBtn.addEventListener('click', () => {
-            if (this.iframe.contentWindow) {
-                this.iframe.contentWindow.history.back();
-            }
-        });
-
-        this.forwardBtn.addEventListener('click', () => {
-            if (this.iframe.contentWindow) {
-                this.iframe.contentWindow.history.forward();
-            }
-        });
-
-        this.refreshBtn.addEventListener('click', () => {
-            if (this.iframe.src) {
-                this.iframe.src = this.iframe.src;
-            }
-        });
-
-        this.iframe.addEventListener('load', () => {
-            this.loadingEl?.classList.add('hidden');
-        });
-
-        this.iframe.addEventListener('error', () => {
-            this.showBlocked();
-        });
-
-        this.openExternalBtn.addEventListener('click', () => {
-            if (this.url) {
-                window.open(this.url, '_blank');
-            }
-        });
-    }
-
-    async loadContent() {
-        this.showLoading();
-
-        try {
-            const source = await this.fetchSource();
-            this.url = source.url;
-
-            if (this.url) {
-                this.urlInput.value = this.url;
-                this.externalBtn.href = this.url;
-                this.openExternalBtn.href = this.url;
-
-                // Set iframe src with a timeout to detect blocking
-                this.iframe.src = this.url;
-
-                // Show content after a short delay
-                setTimeout(() => {
-                    this.showContent();
-                }, 500);
-
-                // Check if the iframe was blocked
-                setTimeout(() => {
-                    if (this.iframe.contentWindow === null) {
-                        this.showBlocked();
-                    }
-                }, 2000);
-            } else {
-                this.showError('이 자료에는 URL이 없습니다');
-            }
-        } catch (error) {
-            this.showError('URL을 불러오는 중 오류가 발생했습니다: ' + error.message);
-        }
-    }
-
-    showBlocked() {
-        this.iframe.style.display = 'none';
-        this.blockedEl.style.display = 'flex';
-        this.loadingEl?.classList.add('hidden');
-    }
-}
-
 // 초기화
 document.addEventListener('DOMContentLoaded', () => {
     window.app = new OpenNotebook();
 });
+

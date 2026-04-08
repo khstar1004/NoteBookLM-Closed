@@ -17,30 +17,23 @@ import (
 	"google.golang.org/genai"
 )
 
-// LLMProvider defines the interface for LLM operations
-type LLMProvider interface {
-	// GenerateImage generates an image using the provider
+// ImageProvider defines the interface for image generation operations.
+type ImageProvider interface {
 	GenerateImage(ctx context.Context, model, prompt string, userID, imageType string) (string, error)
-
-	// GenerateTextWithModel generates text using a specific model
-	GenerateTextWithModel(ctx context.Context, prompt string, model string) (string, error)
-
-	// GenerateFromSinglePrompt generates text from a single prompt using the default LLM
-	GenerateFromSinglePrompt(ctx context.Context, llm llms.Model, prompt string, options ...llms.CallOption) (string, error)
 }
 
-// GeminiClient is the default implementation of LLMProvider using Google GenAI
+// GeminiClient handles Gemini-backed image generation and optional text generation.
 type GeminiClient struct {
-	googleAPIKey  string
+	apiKey        string
 	geminiBaseURL string
 	llm           llms.Model // maybe other llm except gemini for chat/summary etc.
 	imageMutex    sync.Mutex // Ensure serial execution of image generation
 }
 
 // NewGeminiClient creates a new GeminiClient
-func NewGeminiClient(googleAPIKey, geminiBaseURL string, llm llms.Model) *GeminiClient {
+func NewGeminiClient(apiKey, geminiBaseURL string, llm llms.Model) *GeminiClient {
 	return &GeminiClient{
-		googleAPIKey:  googleAPIKey,
+		apiKey:        apiKey,
 		geminiBaseURL: geminiBaseURL,
 		llm:           llm,
 	}
@@ -86,9 +79,9 @@ func (n *GeminiClient) GenerateImage(ctx context.Context, model, prompt string, 
 	n.imageMutex.Lock()
 	defer n.imageMutex.Unlock()
 
-	if n.googleAPIKey == "" {
-		golog.Errorf("google_api_key is not set")
-		return "", fmt.Errorf("google_api_key is not set")
+	if n.apiKey == "" {
+		golog.Errorf("gemini_api_key is not set")
+		return "", fmt.Errorf("gemini_api_key is not set")
 	}
 
 	httpClient := &http.Client{
@@ -155,7 +148,7 @@ func (n *GeminiClient) GenerateImage(ctx context.Context, model, prompt string, 
 			lastErr = err
 			continue
 		}
-		req.Header.Set("x-goog-api-key", n.googleAPIKey)
+		req.Header.Set("x-goog-api-key", n.apiKey)
 		req.Header.Set("Content-Type", "application/json")
 
 		// Send request
@@ -245,9 +238,9 @@ func (n *GeminiClient) GenerateImage(ctx context.Context, model, prompt string, 
 
 // GenerateTextWithModel generates text using the Google GenAI SDK with a specific model
 func (n *GeminiClient) GenerateTextWithModel(ctx context.Context, prompt string, model string) (string, error) {
-	if n.googleAPIKey == "" {
-		golog.Errorf("google_api_key is not set")
-		return "", fmt.Errorf("google_api_key is not set")
+	if n.apiKey == "" {
+		golog.Errorf("gemini_api_key is not set")
+		return "", fmt.Errorf("gemini_api_key is not set")
 	}
 
 	httpClient := &http.Client{
@@ -261,7 +254,7 @@ func (n *GeminiClient) GenerateTextWithModel(ctx context.Context, prompt string,
 	}
 
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey:     n.googleAPIKey,
+		APIKey:     n.apiKey,
 		Backend:    genai.BackendGeminiAPI,
 		HTTPClient: httpClient,
 		HTTPOptions: genai.HTTPOptions{

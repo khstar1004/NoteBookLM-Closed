@@ -62,8 +62,10 @@ func main() {
 	if err := backend.ValidateConfig(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "\n❌ Configuration Error:\n\n%v\n\n", err)
 		fmt.Fprintf(os.Stderr, "Required environment variables:\n")
-		fmt.Fprintf(os.Stderr, "  - OPENAI_API_KEY (for OpenAI) or\n")
-		fmt.Fprintf(os.Stderr, "  - OLLAMA_BASE_URL (for local Ollama)\n\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=openai with OPENAI_API_KEY, or\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=ollama with OLLAMA_BASE_URL, or\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=codex_cli with local Codex installed, or\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=local_http with LOCAL_LLM_BASE_URL\n\n")
 		fmt.Fprintf(os.Stderr, "Optional:\n")
 		fmt.Fprintf(os.Stderr, "  - VECTOR_STORE_TYPE (default: sqlite)\n")
 		fmt.Fprintf(os.Stderr, "  - STORE_PATH (default: ./data/checkpoints.db)\n")
@@ -100,11 +102,8 @@ func runServerMode(cfg backend.Config) {
 
 	fmt.Printf("\n✅ ArmyNotebook v%s\n", Version)
 	fmt.Printf("📡 Server: http://%s:%s\n", cfg.ServerHost, cfg.ServerPort)
-	llmLabel := cfg.OpenAIModel
-	if cfg.IsOllama() {
-		llmLabel = fmt.Sprintf("%s (Ollama)", cfg.OllamaModel)
-	}
-	fmt.Printf("🤖 LLM: %s\n", llmLabel)
+	fmt.Printf("🤖 LLM: %s\n", cfg.LLMLabel())
+	fmt.Printf("🧭 LLM Mode: %s\n", cfg.EffectiveLLMMode())
 	fmt.Printf("📦 Vector Store: %s\n\n", cfg.VectorStoreType)
 
 	if err := server.Start(); err != nil {

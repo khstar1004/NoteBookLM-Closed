@@ -39,9 +39,23 @@ func NewStore(cfg Config) (*Store, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	// Enable foreign key constraints
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		return nil, fmt.Errorf("failed to enable foreign keys: %w", err)
+	// SQLite background jobs contend on writes during PPT rendering. Keep one shared
+	// connection alive and configure WAL/busy timeout so note updates wait instead of failing.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxIdleTime(0)
+	db.SetConnMaxLifetime(0)
+
+	pragmas := []string{
+		"PRAGMA journal_mode = WAL",
+		"PRAGMA synchronous = NORMAL",
+		"PRAGMA foreign_keys = ON",
+		"PRAGMA busy_timeout = 10000",
+	}
+	for _, pragma := range pragmas {
+		if _, err := db.Exec(pragma); err != nil {
+			return nil, fmt.Errorf("failed to configure sqlite pragma %q: %w", pragma, err)
+		}
 	}
 
 	store := &Store{db: db, dbPath: cfg.StorePath}
@@ -52,6 +66,58 @@ func NewStore(cfg Config) (*Store, error) {
 	}
 
 	return store, nil
+}
+
+func isSQLiteBusyError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "database is locked") || strings.Contains(message, "sqlite_busy")
+}
+
+func retrySQLiteBusy(ctx context.Context, operation func() error) error {
+	const maxAttempts = 6
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	backoff := 50 * time.Millisecond
+	var lastErr error
+
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+
+		lastErr = operation()
+		if !isSQLiteBusyError(lastErr) {
+			return lastErr
+		}
+		if attempt == maxAttempts-1 {
+			break
+		}
+
+		timer := time.NewTimer(backoff)
+		select {
+		case <-timer.C:
+			timer.Stop()
+		case <-ctx.Done():
+			if !timer.Stop() {
+				<-timer.C
+			}
+			return ctx.Err()
+		}
+
+		if backoff < 400*time.Millisecond {
+			backoff *= 2
+		}
+	}
+
+	return lastErr
 }
 
 // initSchema creates the database schema
@@ -1163,6 +1229,14 @@ func (s *Store) ListPublicNotebooks(ctx context.Context) ([]NotebookWithStats, e
 			COALESCE((SELECT COUNT(*) FROM sources WHERE notebook_id = n.id), 0) as source_count,
 			COALESCE((SELECT COUNT(*) FROM notes WHERE notebook_id = n.id), 0) as note_count,
 			(
+				SELECT notes.id
+				FROM notes
+				WHERE notes.notebook_id = n.id AND notes.type = 'infograph'
+					AND json_extract(notes.metadata, '$.image_url') IS NOT NULL
+				ORDER BY notes.created_at DESC
+				LIMIT 1
+			) as cover_image_note_id,
+			(
 				SELECT json_extract(notes.metadata, '$.image_url')
 				FROM notes
 				WHERE notes.notebook_id = n.id AND notes.type = 'infograph'
@@ -1170,6 +1244,15 @@ func (s *Store) ListPublicNotebooks(ctx context.Context) ([]NotebookWithStats, e
 				ORDER BY notes.created_at DESC
 				LIMIT 1
 			) as cover_image_url,
+			(
+				SELECT notes.id
+				FROM notes
+				WHERE notes.notebook_id = n.id AND notes.type = 'ppt'
+					AND json_extract(notes.metadata, '$.slides') IS NOT NULL
+					AND json_array_length(json_extract(notes.metadata, '$.slides')) > 0
+				ORDER BY notes.created_at DESC
+				LIMIT 1
+			) as ppt_note_id,
 			(
 				SELECT json_extract(notes.metadata, '$.slides[0]')
 				FROM notes
@@ -1201,10 +1284,12 @@ func (s *Store) ListPublicNotebooks(ctx context.Context) ([]NotebookWithStats, e
 		var uid sql.NullString
 		var isPublic sql.NullInt64
 		var publicToken sql.NullString
+		var coverImageNoteID sql.NullString
 		var coverImageURL sql.NullString
+		var pptNoteID sql.NullString
 		var pptFirstSlide sql.NullString
 
-		if err := rows.Scan(&nb.ID, &uid, &nb.Name, &nb.Description, &isPublic, &publicToken, &createdAt, &updatedAt, &metadataJSON, &nb.SourceCount, &nb.NoteCount, &coverImageURL, &pptFirstSlide); err != nil {
+		if err := rows.Scan(&nb.ID, &uid, &nb.Name, &nb.Description, &isPublic, &publicToken, &createdAt, &updatedAt, &metadataJSON, &nb.SourceCount, &nb.NoteCount, &coverImageNoteID, &coverImageURL, &pptNoteID, &pptFirstSlide); err != nil {
 			return nil, err
 		}
 
@@ -1220,18 +1305,11 @@ func (s *Store) ListPublicNotebooks(ctx context.Context) ([]NotebookWithStats, e
 		nb.CreatedAt = time.Unix(createdAt, 0)
 		nb.UpdatedAt = time.Unix(updatedAt, 0)
 
-		// Use infograph image URL first, then PPT first slide
-		if coverImageURL.Valid && coverImageURL.String != "" {
-			// Convert to web path (authenticated API)
-			fileName := filepath.Base(coverImageURL.String)
-			nb.CoverImageURL = "/api/files/" + fileName
-		} else if pptFirstSlide.Valid && pptFirstSlide.String != "" {
-			// Parse JSON array and extract first slide URL
-			var slides []string
-			if err := json.Unmarshal([]byte(pptFirstSlide.String), &slides); err == nil && len(slides) > 0 {
-				fileName := filepath.Base(slides[0])
-				nb.CoverImageURL = "/api/files/" + fileName
-			}
+		// Use infograph image first, then PPT first slide.
+		if coverImageNoteID.Valid && coverImageURL.Valid && coverImageURL.String != "" {
+			nb.CoverImageURL = buildNoteAssetURL(coverImageNoteID.String, noteImageAssetKey, coverImageURL.String)
+		} else if pptNoteID.Valid && pptFirstSlide.Valid && pptFirstSlide.String != "" {
+			nb.CoverImageURL = buildNoteAssetURL(pptNoteID.String, buildNoteSlideAssetKey(0), pptFirstSlide.String)
 		}
 
 		if metadataJSON != "" {
@@ -1425,13 +1503,33 @@ func (s *Store) CreateNote(ctx context.Context, note *Note) error {
 	metadataJSON, _ := json.Marshal(note.Metadata)
 	sourceIDsJSON, _ := json.Marshal(note.SourceIDs)
 
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO notes (id, notebook_id, title, content, type, source_ids, created_at, updated_at, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, note.ID, note.NotebookID, note.Title, note.Content, note.Type, string(sourceIDsJSON),
-		now.Unix(), now.Unix(), string(metadataJSON))
+	return retrySQLiteBusy(ctx, func() error {
+		_, err := s.db.ExecContext(ctx, `
+			INSERT INTO notes (id, notebook_id, title, content, type, source_ids, created_at, updated_at, metadata)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, note.ID, note.NotebookID, note.Title, note.Content, note.Type, string(sourceIDsJSON),
+			now.Unix(), now.Unix(), string(metadataJSON))
+		return err
+	})
+}
 
-	return err
+// UpdateNote updates an existing note
+func (s *Store) UpdateNote(ctx context.Context, id, title, content string, metadata map[string]interface{}) (*Note, error) {
+	now := time.Now()
+	metadataJSON, _ := json.Marshal(metadata)
+
+	if err := retrySQLiteBusy(ctx, func() error {
+		_, err := s.db.ExecContext(ctx, `
+			UPDATE notes
+			SET title = ?, content = ?, updated_at = ?, metadata = ?
+			WHERE id = ?
+		`, title, content, now.Unix(), string(metadataJSON), id)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+
+	return s.GetNote(ctx, id)
 }
 
 // GetNote retrieves a note by ID

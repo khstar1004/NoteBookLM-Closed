@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +22,10 @@ type VectorStore struct {
 	docs []schema.Document
 	mu   sync.RWMutex
 }
+
+var vectorExecLookPath = exec.LookPath
+var vectorResolveMarkitdownCLIPath = resolveMarkitdownCLIPath
+var unreadableCIDTokenPattern = regexp.MustCompile(`(?i)\(cid:\d+\)`)
 
 // VectorStats contains statistics about the vector store
 type VectorStats struct {
@@ -69,18 +75,19 @@ func (vs *VectorStore) ExtractDocument(ctx context.Context, path string) (string
 	}
 
 	// Check if file needs markitdown conversion
-	if vs.cfg.EnableMarkitdown && vs.needsMarkitdown(ext) {
+	if vs.needsMarkitdown(ext) {
+		if !vs.cfg.EnableMarkitdown {
+			return "", fmt.Errorf("%s extraction requires markitdown, but ENABLE_MARKITDOWN=false", ext)
+		}
+
 		content, err := vs.convertWithMarkitdown(path)
 		if err != nil {
-			// markitdown failed, fall back to simple text extraction
-			golog.Warnf("[VectorStore] markitdown conversion failed for %s: %v, falling back to simple text extraction", path, err)
-			// Continue to fallback below
-		} else {
-			return content, nil
+			return "", err
 		}
+		return content, nil
 	}
 
-	// Direct read for text files or as fallback when markitdown fails
+	// Direct read only for plain text-ish files.
 	bytes, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -519,7 +526,13 @@ func (vs *VectorStore) ExtractFromURL(ctx context.Context, url string) (string, 
 	fmt.Printf("[VectorStore] Downloaded webpage to: %s\n", tmpHTMLFile)
 
 	// Step 2: Use markitdown to convert the local HTML file to markdown
-	cmd := exec.Command("markitdown", tmpHTMLFile, "-o", tmpMDFile)
+	markitdownPath, err := vectorResolveMarkitdownCLIPath()
+	if err != nil {
+		os.Remove(tmpHTMLFile)
+		return "", fmt.Errorf("markitdown not found. Install it before fetching URL content")
+	}
+
+	cmd := exec.Command(markitdownPath, tmpHTMLFile, "-o", tmpMDFile)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		fmt.Printf("[VectorStore] markitdown error: %s\n", string(output))
@@ -547,11 +560,16 @@ func (vs *VectorStore) ExtractFromURL(ctx context.Context, url string) (string, 
 func (vs *VectorStore) convertWithMarkitdown(filePath string) (string, error) {
 	fmt.Printf("[VectorStore] Converting with markitdown: %s\n", filePath)
 
+	markitdownPath, err := vectorResolveMarkitdownCLIPath()
+	if err != nil {
+		return "", fmt.Errorf("markitdown not found. Install it before uploading %s files", strings.ToUpper(strings.TrimPrefix(filepath.Ext(filePath), ".")))
+	}
+
 	// Create temporary output file
 	tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("markitdown_%s.md", filepath.Base(filePath)))
 
 	// Run markitdown command
-	cmd := exec.Command("markitdown", filePath, "-o", tmpFile)
+	cmd := exec.Command(markitdownPath, filePath, "-o", tmpFile)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		fmt.Printf("[VectorStore] markitdown error: %s\n", string(output))
@@ -567,8 +585,65 @@ func (vs *VectorStore) convertWithMarkitdown(filePath string) (string, error) {
 	// Clean up temporary file
 	os.Remove(tmpFile)
 
+	if strings.EqualFold(filepath.Ext(filePath), ".pdf") && isUnreadableExtractedDocument(string(content)) {
+		return "", fmt.Errorf("pdf text extraction produced unreadable cid dump; upload an OCRed PDF or a text source instead")
+	}
+
 	fmt.Printf("[VectorStore] markitdown conversion successful, output size: %d bytes\n", len(content))
 	return string(content), nil
+}
+
+func countUnreadableCIDTokens(content string) int {
+	return len(unreadableCIDTokenPattern.FindAllStringIndex(content, -1))
+}
+
+func isUnreadableExtractedDocument(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return true
+	}
+
+	cidCount := countUnreadableCIDTokens(trimmed)
+	if cidCount == 0 {
+		return false
+	}
+	if cidCount >= 20 {
+		return true
+	}
+
+	readableRemainder := strings.TrimSpace(unreadableCIDTokenPattern.ReplaceAllString(trimmed, " "))
+	return cidCount >= 5 && len(strings.Fields(readableRemainder)) < cidCount
+}
+
+func resolveMarkitdownCLIPath() (string, error) {
+	if resolved, err := vectorExecLookPath("markitdown"); err == nil {
+		return resolved, nil
+	}
+	if resolved, err := vectorExecLookPath("markitdown.exe"); err == nil {
+		return resolved, nil
+	}
+
+	if runtime.GOOS == "windows" {
+		if homeDir, err := os.UserHomeDir(); err == nil {
+			patterns := []string{
+				filepath.Join(homeDir, "AppData", "Local", "Programs", "Python", "Python*", "Scripts", "markitdown.exe"),
+				filepath.Join(homeDir, "AppData", "Roaming", "Python", "Python*", "Scripts", "markitdown.exe"),
+			}
+			for _, pattern := range patterns {
+				matches, globErr := filepath.Glob(pattern)
+				if globErr != nil {
+					continue
+				}
+				for _, match := range matches {
+					if fileInfo, statErr := os.Stat(match); statErr == nil && !fileInfo.IsDir() {
+						return match, nil
+					}
+				}
+			}
+		}
+	}
+
+	return "", exec.ErrNotFound
 }
 
 // isAudioFile checks if the file extension is an audio format

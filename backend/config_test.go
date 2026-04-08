@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,7 @@ func TestValidateConfigAllowsOllamaWithoutOpenAIKey(t *testing.T) {
 
 func TestValidateConfigAllowsOpenAI(t *testing.T) {
 	cfg := Config{
+		LLMMode:         "openai",
 		OpenAIAPIKey:    "sk-test",
 		OpenAIBaseURL:   "https://api.openai.com/v1",
 		VectorStoreType: "sqlite",
@@ -41,6 +43,79 @@ func TestValidateConfigAllowsOpenAI(t *testing.T) {
 
 	if got := cfg.GetBaseURL(); got != "https://api.openai.com/v1" {
 		t.Fatalf("GetBaseURL() = %q, want %q", got, "https://api.openai.com/v1")
+	}
+}
+
+func TestValidateConfigAllowsLocalHTTP(t *testing.T) {
+	cfg := Config{
+		LLMMode:         "local_http",
+		LocalLLMBaseURL: "http://127.0.0.1:8001/v1",
+		LocalLLMModel:   "gpt-oss-20b",
+		VectorStoreType: "sqlite",
+	}
+
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("ValidateConfig() error = %v, want nil", err)
+	}
+
+	if got := cfg.EffectiveLLMMode(); got != "local_http" {
+		t.Fatalf("EffectiveLLMMode() = %q, want %q", got, "local_http")
+	}
+
+	if got := cfg.GetBaseURL(); got != "http://127.0.0.1:8001/v1" {
+		t.Fatalf("GetBaseURL() = %q, want %q", got, "http://127.0.0.1:8001/v1")
+	}
+}
+
+func TestValidateConfigAllowsCodexCLI(t *testing.T) {
+	executable, err := os.CreateTemp(t.TempDir(), "codex-*.exe")
+	if err != nil {
+		t.Fatalf("CreateTemp() error = %v", err)
+	}
+	executable.Close()
+
+	cfg := Config{
+		LLMMode:              "codex_cli",
+		CodexCLIPath:         executable.Name(),
+		CodexModel:           "gpt-5.2",
+		CodexReasoningEffort: "xhigh",
+		CodexWorkDir:         t.TempDir(),
+		VectorStoreType:      "sqlite",
+	}
+
+	if err := ValidateConfig(cfg); err != nil {
+		t.Fatalf("ValidateConfig() error = %v, want nil", err)
+	}
+
+	if got := cfg.EffectiveLLMMode(); got != "codex_cli" {
+		t.Fatalf("EffectiveLLMMode() = %q, want %q", got, "codex_cli")
+	}
+}
+
+func TestValidateConfigRejectsInvalidCodexSimpleQAReasoning(t *testing.T) {
+	executable, err := os.CreateTemp(t.TempDir(), "codex-*.exe")
+	if err != nil {
+		t.Fatalf("CreateTemp() error = %v", err)
+	}
+	executable.Close()
+
+	cfg := Config{
+		LLMMode:                "codex_cli",
+		CodexCLIPath:           executable.Name(),
+		CodexModel:             "gpt-5.2",
+		CodexReasoningEffort:   "xhigh",
+		CodexSimpleQAEnabled:   true,
+		CodexSimpleQAReasoning: "turbo",
+		CodexWorkDir:           t.TempDir(),
+		VectorStoreType:        "sqlite",
+	}
+
+	err = ValidateConfig(cfg)
+	if err == nil {
+		t.Fatal("ValidateConfig() error = nil, want invalid simple QA reasoning rejection")
+	}
+	if !strings.Contains(err.Error(), "CODEX_SIMPLE_QA_REASONING_EFFORT") {
+		t.Fatalf("ValidateConfig() error = %q, want CODEX_SIMPLE_QA_REASONING_EFFORT guidance", err)
 	}
 }
 
@@ -78,5 +153,98 @@ func TestValidateConfigAllowsLocalhostWithWarnings(t *testing.T) {
 	warnings := cfg.SecurityWarnings()
 	if len(warnings) < 2 {
 		t.Fatalf("SecurityWarnings() = %v, want warnings for insecure defaults", warnings)
+	}
+}
+
+func TestValidateConfigRejectsHashIDAPIOnPublicHost(t *testing.T) {
+	cfg := Config{
+		ServerHost:         "0.0.0.0",
+		OllamaBaseURL:      "http://localhost:11434",
+		VectorStoreType:    "sqlite",
+		JWTSecret:          "test-secret",
+		LocalAdminPassword: "strong-password",
+		EnableHashIDAPI:    true,
+	}
+
+	err := ValidateConfig(cfg)
+	if err == nil {
+		t.Fatal("ValidateConfig() error = nil, want rejection for ENABLE_HASH_ID_API on public host")
+	}
+	if !strings.Contains(err.Error(), "ENABLE_HASH_ID_API") {
+		t.Fatalf("ValidateConfig() error = %q, want ENABLE_HASH_ID_API guidance", err)
+	}
+}
+
+func TestSecurityWarningsIncludeHashIDAPI(t *testing.T) {
+	cfg := Config{
+		ServerHost:      "127.0.0.1",
+		OllamaBaseURL:   "http://localhost:11434",
+		VectorStoreType: "sqlite",
+		EnableHashIDAPI: true,
+	}
+
+	warnings := cfg.SecurityWarnings()
+	found := false
+	for _, warning := range warnings {
+		if strings.Contains(warning, "ENABLE_HASH_ID_API") {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		t.Fatalf("SecurityWarnings() = %v, want ENABLE_HASH_ID_API warning", warnings)
+	}
+}
+
+func TestLoadConfigReadsGeminiImageAPIKey(t *testing.T) {
+	t.Setenv("GEMINI_IMAGE_MODEL_API_KEY", "image-test-key")
+	t.Setenv("GOOGLE_API_KEY", "legacy-text-key")
+
+	cfg := LoadConfig()
+
+	if got := cfg.GeminiImageAPIKey; got != "image-test-key" {
+		t.Fatalf("GeminiImageAPIKey = %q, want %q", got, "image-test-key")
+	}
+	if got := cfg.GeminiImageKey(); got != "image-test-key" {
+		t.Fatalf("GeminiImageKey() = %q, want %q", got, "image-test-key")
+	}
+	if got := cfg.GeminiTextKey(); got != "legacy-text-key" {
+		t.Fatalf("GeminiTextKey() = %q, want %q", got, "legacy-text-key")
+	}
+}
+
+func TestLoadConfigFallsBackToGoogleAPIKeyForGeminiImageKey(t *testing.T) {
+	t.Setenv("GEMINI_IMAGE_MODEL_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "fallback-google-key")
+
+	cfg := LoadConfig()
+
+	if got := cfg.GeminiImageAPIKey; got != "fallback-google-key" {
+		t.Fatalf("GeminiImageAPIKey = %q, want %q", got, "fallback-google-key")
+	}
+	if got := cfg.GeminiImageKey(); got != "fallback-google-key" {
+		t.Fatalf("GeminiImageKey() = %q, want %q", got, "fallback-google-key")
+	}
+}
+
+func TestLoadConfigFallsBackToGeminiAPIKeyAlias(t *testing.T) {
+	t.Setenv("GEMINI_IMAGE_MODEL_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("GEMINI_API_KEY", "alias-gemini-key")
+
+	cfg := LoadConfig()
+
+	if got := cfg.GoogleAPIKey; got != "alias-gemini-key" {
+		t.Fatalf("GoogleAPIKey = %q, want %q", got, "alias-gemini-key")
+	}
+	if got := cfg.GeminiImageAPIKey; got != "alias-gemini-key" {
+		t.Fatalf("GeminiImageAPIKey = %q, want %q", got, "alias-gemini-key")
+	}
+	if got := cfg.GeminiImageKey(); got != "alias-gemini-key" {
+		t.Fatalf("GeminiImageKey() = %q, want %q", got, "alias-gemini-key")
+	}
+	if got := cfg.GeminiTextKey(); got != "alias-gemini-key" {
+		t.Fatalf("GeminiTextKey() = %q, want %q", got, "alias-gemini-key")
 	}
 }

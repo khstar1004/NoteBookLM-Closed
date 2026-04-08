@@ -8,21 +8,36 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/kataras/golog"
 	"github.com/tmc/langchaingo/llms"
-	ollamallm "github.com/tmc/langchaingo/llms/ollama"
-	"github.com/tmc/langchaingo/llms/openai"
 	"github.com/tmc/langchaingo/prompts"
 )
+
+const defaultSourceContextBudget = 100000
+
+var pptPlaceholderTokenPattern = regexp.MustCompile(`\[[^\]\n]{1,40}\]`)
+var pptPlaceholderLetterPattern = regexp.MustCompile(`[A-Za-z가-힣]`)
+var pptPlaceholderDigitPattern = regexp.MustCompile(`\d`)
+var pptSlideHeaderPattern = regexp.MustCompile(`(?m)^(?:\s*#{1,6}\s*)?(?:Slide|슬라이드|第\d+장 슬라이드|##)\s*\d+[:\s]*.*$`)
+
+type transformationValidationError struct {
+	message string
+}
+
+func (e *transformationValidationError) Error() string {
+	return e.message
+}
 
 // Agent handles AI operations for generating notes and chat responses
 type Agent struct {
 	vectorStore   *VectorStore
 	llm           llms.Model
 	cfg           Config
-	provider      LLMProvider
+	imageProvider ImageProvider
+	geminiText    *GeminiClient
 	memoryManager *MemoryManager
 }
 
@@ -44,7 +59,7 @@ func NewAgent(cfg Config, vectorStore *VectorStore) (*Agent, error) {
 	}
 
 	// Select image provider based on config
-	var provider LLMProvider
+	var provider ImageProvider
 	switch cfg.ImageProvider {
 	case "glm":
 		if cfg.GLMAPIKey == "" {
@@ -57,68 +72,253 @@ func NewAgent(cfg Config, vectorStore *VectorStore) (*Agent, error) {
 		}
 		provider = NewZImageClient(cfg.ZImageAPIKey)
 	case "gemini":
-		provider = NewGeminiClient(cfg.GoogleAPIKey, cfg.GeminiBaseURL, llm)
+		provider = NewGeminiClient(cfg.GeminiImageKey(), cfg.GeminiBaseURL, llm)
 	default:
 		return nil, fmt.Errorf("unknown image provider: %s (supported: gemini, glm, zimage)", cfg.ImageProvider)
 	}
 
+	var geminiText *GeminiClient
+	if geminiKey := cfg.GeminiTextKey(); geminiKey != "" {
+		geminiText = NewGeminiClient(geminiKey, cfg.GeminiBaseURL, llm)
+	}
+
 	return &Agent{
-		vectorStore: vectorStore,
-		llm:         llm,
-		cfg:         cfg,
-		provider:    provider,
+		vectorStore:   vectorStore,
+		llm:           llm,
+		cfg:           cfg,
+		imageProvider: provider,
+		geminiText:    geminiText,
 	}, nil
 }
 
-// createLLM creates an LLM based on configuration
-func createLLM(cfg Config) (llms.Model, error) {
-	if cfg.IsOllama() {
-		return ollamallm.New(
-			ollamallm.WithModel(cfg.OllamaModel),
-			ollamallm.WithServerURL(cfg.OllamaBaseURL),
-		)
+func (a *Agent) generateText(ctx context.Context, prompt string, options ...llms.CallOption) (string, error) {
+	return llms.GenerateFromSinglePrompt(ctx, a.llm, prompt, options...)
+}
+
+func (a *Agent) generateTextWithModel(ctx context.Context, prompt, model string) (string, error) {
+	if a.geminiText != nil {
+		return a.geminiText.GenerateTextWithModel(ctx, prompt, model)
 	}
 
-	opts := []openai.Option{
-		openai.WithToken(cfg.OpenAIAPIKey),
-		openai.WithModel(cfg.OpenAIModel),
-	}
-	if cfg.OpenAIBaseURL != "" {
-		opts = append(opts, openai.WithBaseURL(cfg.OpenAIBaseURL))
+	return a.generateText(ctx, prompt)
+}
+
+func truncateRunes(text string, limit int) (string, bool) {
+	if limit <= 0 {
+		return "", strings.TrimSpace(text) != ""
 	}
 
-	return openai.New(opts...)
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text, false
+	}
+
+	return string(runes[:limit]), true
+}
+
+func (a *Agent) sourceContextBudget() int {
+	limit := a.cfg.MaxContextLength
+	if limit <= 0 {
+		return defaultSourceContextBudget
+	}
+	return limit
+}
+
+func (a *Agent) buildSourceContext(sources []Source) string {
+	var sourceContext strings.Builder
+	totalBudget := a.sourceContextBudget()
+	remaining := totalBudget
+
+	for i, src := range sources {
+		sourceContext.WriteString(fmt.Sprintf("\n## Source %d: %s\n", i+1, src.Name))
+
+		content := strings.TrimSpace(src.Content)
+		if content == "" {
+			content = fmt.Sprintf("[Source content: %s, type: %s]", src.Name, src.Type)
+		}
+
+		truncatedContent, truncated := truncateRunes(content, remaining)
+		if truncatedContent != "" {
+			sourceContext.WriteString(truncatedContent)
+			remaining -= utf8.RuneCountInString(truncatedContent)
+		}
+		if truncated {
+			sourceContext.WriteString(fmt.Sprintf("\n... [Content truncated, total length: %d]", utf8.RuneCountInString(content)))
+		}
+
+		sourceContext.WriteString("\n")
+		if remaining <= 0 {
+			if i < len(sources)-1 {
+				sourceContext.WriteString(fmt.Sprintf("\n... [Source context truncated after %d characters total]\n", totalBudget))
+			}
+			break
+		}
+	}
+
+	return sourceContext.String()
+}
+
+func countPPTPlaceholderTokens(content string) int {
+	matches := pptPlaceholderTokenPattern.FindAllString(content, -1)
+	count := 0
+	for _, match := range matches {
+		inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(match, "["), "]"))
+		if inner == "" {
+			continue
+		}
+		if !pptPlaceholderLetterPattern.MatchString(inner) {
+			continue
+		}
+		if pptPlaceholderDigitPattern.MatchString(inner) {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+func validatePPTTransformationSources(sources []Source) error {
+	var pendingSources []string
+	var failedSources []string
+	var emptySources []string
+	var unreadableSources []string
+
+	for _, src := range sources {
+		status := strings.ToLower(strings.TrimSpace(src.Status))
+		switch status {
+		case "pending", "processing":
+			pendingSources = append(pendingSources, src.Name)
+		case "error":
+			failedSources = append(failedSources, src.Name)
+		}
+
+		content := strings.TrimSpace(src.Content)
+		if content == "" {
+			if status == "" || status == "completed" {
+				emptySources = append(emptySources, src.Name)
+			}
+			continue
+		}
+
+		if isUnreadableExtractedDocument(content) {
+			unreadableSources = append(unreadableSources, src.Name)
+		}
+	}
+
+	if len(pendingSources) == 0 && len(failedSources) == 0 && len(emptySources) == 0 && len(unreadableSources) == 0 {
+		return nil
+	}
+
+	var reasons []string
+	if len(pendingSources) > 0 {
+		reasons = append(reasons, fmt.Sprintf("아직 처리 중인 자료: %s", strings.Join(pendingSources, ", ")))
+	}
+	if len(failedSources) > 0 {
+		reasons = append(reasons, fmt.Sprintf("처리에 실패한 자료: %s", strings.Join(failedSources, ", ")))
+	}
+	if len(emptySources) > 0 {
+		reasons = append(reasons, fmt.Sprintf("본문을 읽지 못한 자료: %s", strings.Join(emptySources, ", ")))
+	}
+	if len(unreadableSources) > 0 {
+		reasons = append(reasons, fmt.Sprintf("텍스트 추출이 깨진 자료: %s", strings.Join(unreadableSources, ", ")))
+	}
+
+	return &transformationValidationError{
+		message: fmt.Sprintf(
+			"PPT를 생성할 수 없습니다. %s. 자료 처리를 완료하거나 OCR된 PDF/텍스트 자료로 다시 업로드한 뒤 재시도하세요.",
+			strings.Join(reasons, " / "),
+		),
+	}
+}
+
+func validateGeneratedPPTContent(content string) error {
+	if len(strings.TrimSpace(content)) == 0 {
+		return &transformationValidationError{message: "PPT 생성 결과가 비어 있어 저장하지 않았습니다"}
+	}
+	if !pptSlideHeaderPattern.MatchString(content) {
+		return &transformationValidationError{message: "PPT 생성 결과에 슬라이드 구조가 없어 저장하지 않았습니다"}
+	}
+
+	placeholderCount := countPPTPlaceholderTokens(content)
+	if placeholderCount >= 5 {
+		return &transformationValidationError{
+			message: fmt.Sprintf(
+				"PPT 생성 결과에 플레이스홀더가 %d개 남아 있어 저장하지 않았습니다. 원본 자료 추출 품질을 확인한 뒤 다시 시도하세요.",
+				placeholderCount,
+			),
+		}
+	}
+
+	return nil
+}
+
+func (a *Agent) chatCodexExecutionProfile(message string, historyCount, docsCount int) (codexExecutionProfile, bool) {
+	if a.cfg.EffectiveLLMMode() != "codex_cli" || !a.cfg.CodexSimpleQAEnabled {
+		return codexExecutionProfile{}, false
+	}
+	if strings.TrimSpace(a.cfg.CodexSimpleQAModel) == "" {
+		return codexExecutionProfile{}, false
+	}
+
+	trimmed := strings.TrimSpace(message)
+	if trimmed == "" {
+		return codexExecutionProfile{}, false
+	}
+	if utf8.RuneCountInString(trimmed) > a.cfg.CodexSimpleQAMaxChars {
+		return codexExecutionProfile{}, false
+	}
+	if historyCount > a.cfg.CodexSimpleQAMaxHistory {
+		return codexExecutionProfile{}, false
+	}
+	if docsCount > a.cfg.CodexSimpleQAMaxDocs {
+		return codexExecutionProfile{}, false
+	}
+	if strings.Count(trimmed, "\n") > 2 {
+		return codexExecutionProfile{}, false
+	}
+
+	lowered := strings.ToLower(trimmed)
+	complexityHints := []string{
+		"step by step",
+		"detailed",
+		"deep dive",
+		"analyze",
+		"analysis",
+		"architecture",
+		"implement",
+		"refactor",
+		"상세",
+		"자세",
+		"깊게",
+		"분석",
+		"설계",
+		"구현",
+		"리팩터",
+		"비교",
+	}
+	for _, hint := range complexityHints {
+		if strings.Contains(lowered, hint) {
+			return codexExecutionProfile{}, false
+		}
+	}
+
+	return codexExecutionProfile{
+		model:  a.cfg.CodexSimpleQAModel,
+		effort: a.cfg.CodexSimpleQAReasoning,
+	}, true
 }
 
 // GenerateTransformation generates a note based on transformation type
 func (a *Agent) GenerateTransformation(ctx context.Context, req *TransformationRequest, sources []Source) (*TransformationResponse, error) {
-	// Build context from sources
-	var sourceContext strings.Builder
-	for i, src := range sources {
-		sourceContext.WriteString(fmt.Sprintf("\n## Source %d: %s\n", i+1, src.Name))
-
-		// Use MaxContextLength from config, or default to a safe large value if not set (or too small)
-		limit := a.cfg.MaxContextLength
-		if limit <= 0 {
-			limit = 100000 // Default to 100k chars if config is invalid
+	if req.Type == "ppt" {
+		if err := validatePPTTransformationSources(sources); err != nil {
+			return nil, err
 		}
-
-		if src.Content != "" {
-			if len(src.Content) <= limit {
-				sourceContext.WriteString(src.Content)
-			} else {
-				// Truncate content instead of replacing it entirely
-				sourceContext.WriteString(src.Content[:limit])
-				sourceContext.WriteString(fmt.Sprintf("\n... [Content truncated, total length: %d]", len(src.Content)))
-			}
-		} else {
-			sourceContext.WriteString(fmt.Sprintf("[Source content: %s, type: %s]", src.Name, src.Type))
-		}
-		sourceContext.WriteString("\n")
 	}
 
 	// Build prompt using f-string format (no Go template reserved names issue)
 	promptTemplate := getTransformationPromptWithStyle(req.Type, req.Style)
+	sourceContext := a.buildSourceContext(sources)
 
 	prompt := prompts.NewPromptTemplate(
 		promptTemplate,
@@ -127,7 +327,7 @@ func (a *Agent) GenerateTransformation(ctx context.Context, req *TransformationR
 	prompt.TemplateFormat = prompts.TemplateFormatFString
 
 	promptValue, err := prompt.Format(map[string]any{
-		"sources": sourceContext.String(),
+		"sources": sourceContext,
 		"type":    req.Type,
 		"length":  req.Length,
 		"format":  req.Format,
@@ -142,14 +342,16 @@ func (a *Agent) GenerateTransformation(ctx context.Context, req *TransformationR
 	var genErr error
 
 	if req.Type == "ppt" {
-		response, genErr = a.provider.GenerateTextWithModel(ctx, promptValue, "gemini-3-flash-preview")
+		ctx, cancel := context.WithTimeout(ctx, 600*time.Second)
+		defer cancel()
+		response, genErr = a.generateTextWithModel(ctx, promptValue, "gemini-3-flash-preview")
 	} else if req.Type == "insight" {
 		// For insight type: first generate a summary, then call DeepInsight
 		ctx, cancel := context.WithTimeout(ctx, 300*time.Second)
 		defer cancel()
 
 		// Step 1: Generate summary
-		summary, err := a.provider.GenerateFromSinglePrompt(ctx, a.llm, promptValue)
+		summary, err := a.generateText(ctx, promptValue)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate summary: %w", err)
 		}
@@ -162,11 +364,16 @@ func (a *Agent) GenerateTransformation(ctx context.Context, req *TransformationR
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, 300*time.Second)
 		defer cancel()
-		response, genErr = a.provider.GenerateFromSinglePrompt(ctx, a.llm, promptValue)
+		response, genErr = a.generateText(ctx, promptValue)
 	}
 
 	if genErr != nil {
 		return nil, fmt.Errorf("failed to generate response: %w", genErr)
+	}
+	if req.Type == "ppt" {
+		if err := validateGeneratedPPTContent(response); err != nil {
+			return nil, err
+		}
 	}
 
 	// Build source summaries
@@ -300,7 +507,12 @@ func (a *Agent) Chat(ctx context.Context, store *Store, notebookID, sessionID, m
 	responseCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel()
 
-	response, err := a.provider.GenerateFromSinglePrompt(responseCtx, a.llm, promptValue)
+	selectedProfile, useFastProfile := a.chatCodexExecutionProfile(message, len(history), len(docs))
+	if useFastProfile {
+		responseCtx = withCodexExecutionProfile(responseCtx, selectedProfile.model, selectedProfile.effort)
+	}
+
+	response, err := a.generateText(responseCtx, promptValue)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate response: %w", err)
 	}
@@ -334,14 +546,21 @@ func (a *Agent) Chat(ctx context.Context, store *Store, notebookID, sessionID, m
 		}
 	}
 
+	metadata := map[string]interface{}{
+		"docs_retrieved": len(docs),
+	}
+	if useFastProfile {
+		metadata["llm_profile"] = "codex_simple_qa"
+		metadata["llm_model"] = selectedProfile.model
+		metadata["llm_reasoning_effort"] = selectedProfile.effort
+	}
+
 	return &ChatResponse{
 		Message:   response,
 		Sources:   sourceSummaries,
 		SessionID: notebookID,
 		MessageID: messageID,
-		Metadata: map[string]interface{}{
-			"docs_retrieved": len(docs),
-		},
+		Metadata:  metadata,
 	}, nil
 }
 
@@ -501,30 +720,6 @@ func (a *Agent) GenerateSummary(ctx context.Context, sources []Source, length st
 func (a *Agent) GenerateNotebookOverview(ctx context.Context, sources []Source) (*NotebookOverviewResponse, error) {
 	golog.Infof("[GenerateNotebookOverview] Start - sourceCount: %d", len(sources))
 
-	// Build context from sources
-	var sourceContext strings.Builder
-	for i, src := range sources {
-		sourceContext.WriteString(fmt.Sprintf("\n## Source %d: %s\n", i+1, src.Name))
-
-		// Use MaxContextLength from config, or default to a safe large value
-		limit := a.cfg.MaxContextLength
-		if limit <= 0 {
-			limit = 100000
-		}
-
-		if src.Content != "" {
-			if len(src.Content) <= limit {
-				sourceContext.WriteString(src.Content)
-			} else {
-				sourceContext.WriteString(src.Content[:limit])
-				sourceContext.WriteString(fmt.Sprintf("\n... [Content truncated, total length: %d]", len(src.Content)))
-			}
-		} else {
-			sourceContext.WriteString(fmt.Sprintf("[Source content: %s, type: %s]", src.Name, src.Type))
-		}
-		sourceContext.WriteString("\n")
-	}
-
 	// Build prompt
 	promptTemplate := prompts.NewPromptTemplate(
 		translatePrompt(notebookOverviewPrompt()),
@@ -533,7 +728,7 @@ func (a *Agent) GenerateNotebookOverview(ctx context.Context, sources []Source) 
 	promptTemplate.TemplateFormat = prompts.TemplateFormatGoTemplate
 
 	promptValue, err := promptTemplate.Format(map[string]any{
-		"sources": sourceContext.String(),
+		"sources": a.buildSourceContext(sources),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to format prompt: %w", err)
@@ -543,7 +738,7 @@ func (a *Agent) GenerateNotebookOverview(ctx context.Context, sources []Source) 
 	responseCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel()
 
-	response, err := a.provider.GenerateFromSinglePrompt(responseCtx, a.llm, promptValue)
+	response, err := a.generateText(responseCtx, promptValue)
 	if err != nil {
 		golog.Errorf("[GenerateNotebookOverview] Failed - error: %v", err)
 		return nil, fmt.Errorf("failed to generate overview: %w", err)

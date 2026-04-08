@@ -7,7 +7,7 @@ import (
 // User represents a registered user
 type User struct {
 	ID        string    `json:"id"`
-	HashID    string    `json:"hash_id"` // Base62 encoded user ID for public API access
+	HashID    string    `json:"hash_id"` // Optional hash_id API credential (returned only when enabled)
 	Email     string    `json:"email"`
 	Name      string    `json:"name"`
 	AvatarURL string    `json:"avatar_url"`
@@ -25,6 +25,7 @@ type Source struct {
 	URL        string                 `json:"url,omitempty"`
 	Content    string                 `json:"content,omitempty"`
 	FileName   string                 `json:"file_name,omitempty"`
+	FileURL    string                 `json:"file_url,omitempty"`
 	FileSize   int64                  `json:"file_size,omitempty"`
 	ChunkCount int                    `json:"chunk_count"`
 	Status     string                 `json:"status"`   // "pending", "processing", "completed", "error"
@@ -182,6 +183,8 @@ type NotebookOverviewResponse struct {
 
 // ConfigResponse represents the client configuration
 type ConfigResponse struct {
+	LLMMode  string `json:"llm_mode"`
+	LLMLabel string `json:"llm_label"`
 }
 
 // ActivityLog represents a user activity log entry

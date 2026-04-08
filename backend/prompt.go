@@ -82,7 +82,7 @@ func getTransformationPromptWithStyle(transformType string, style string) string
 		prompt = infographPromptWithStyle(style)
 
 	case "ppt":
-		prompt = pptPrompt()
+		prompt = pptPrompt(style)
 
 	case "custom":
 		prompt = customPrompt()
@@ -289,7 +289,236 @@ nano banana pro를 사용해 아래 입력을 바탕으로 일러스트를 생�
 `
 }
 
-func pptPrompt() string {
+type pptTemplateStyle struct {
+	Name        string
+	Benchmark   string
+	Aesthetic   string
+	Background  string
+	HeadingFont string
+	BodyFont    string
+	Palette     []string
+	Elements    []string
+	Avoid       []string
+}
+
+func notebookLMPptTemplateStyle() pptTemplateStyle {
+	return pptTemplateStyle{
+		Name:        "NotebookLM Editorial",
+		Benchmark:   "NotebookLM slide deck / source notebook",
+		Aesthetic:   "연구 노트처럼 읽히는 밝은 편집형 덱. 여백이 넓고 출처 칩, 문서 카드, 주석형 패널이 중심입니다.",
+		Background:  "따뜻한 아이보리 (#F8F6F0) 기본, 표지와 섹션은 그래파이트 (#1C2228) 사용",
+		HeadingFont: "Noto Serif KR Bold 또는 SUIT Bold",
+		BodyFont:    "IBM Plex Sans KR 또는 Noto Sans KR",
+		Palette: []string{
+			"주요 텍스트: #18202A",
+			"주요 강조 블루: #2F6FED",
+			"포인트 앰버: #D99A2B",
+			"경고 레드: #B63A3A",
+			"보조 메타데이터 그레이: #667085",
+		},
+		Elements: []string{
+			"큰 제목과 짧은 부제",
+			"출처 칩, 문서 카드, 주석형 콜아웃",
+			"얇은 그리드와 단정한 구분선",
+			"2~4개의 큰 정보 블록",
+		},
+		Avoid: []string{
+			"앱 UI처럼 보이는 복잡한 패널",
+			"과한 블러나 네온 효과",
+			"촘촘한 작은 카드 그리드",
+		},
+	}
+}
+
+func notebookLMDarkPptTemplateStyle() pptTemplateStyle {
+	return pptTemplateStyle{
+		Name:        "NotebookLM Night",
+		Benchmark:   "NotebookLM dark mode / high-contrast research board",
+		Aesthetic:   "NotebookLM 감성을 유지한 어두운 연구 보드 버전. 높은 대비와 절제된 포인트 컬러가 핵심입니다.",
+		Background:  "딥 네이비 (#101828) 기본, 강조면은 그래파이트 (#050814) 사용",
+		HeadingFont: "SUIT Bold 또는 Noto Serif KR Bold",
+		BodyFont:    "IBM Plex Sans KR 또는 Noto Sans KR",
+		Palette: []string{
+			"주요 텍스트: #F8FAFC",
+			"주요 강조 블루: #60A5FA",
+			"포인트 앰버: #F59E0B",
+			"경고 레드: #F87171",
+			"보조 메타데이터 그레이: #94A3B8",
+		},
+		Elements: []string{
+			"큰 헤드라인",
+			"어두운 배경과 얕은 패널",
+			"소스 칩과 문서 레이어",
+			"절제된 블루/앰버 포인트",
+		},
+		Avoid: []string{
+			"알록달록한 멀티컬러 팔레트",
+			"과한 유리질 효과",
+			"정체를 알 수 없는 플로팅 장식",
+		},
+	}
+}
+
+func forensicPptTemplateStyle() pptTemplateStyle {
+	return pptTemplateStyle{
+		Name:        "Forensic Claim Board",
+		Benchmark:   "Slidev/Marp의 타이포그래피와 PptxGenJS 슬라이드 마스터의 안정된 그리드를 결합한 문서 보드",
+		Aesthetic:   "감사 문서, 계약 검토 메모, 비용 청구 패키지를 벽면에 펼친 듯한 정밀한 문서형 덱",
+		Background:  "따뜻한 회백색 (#F3F0E8) 기본, 표지/엔딩은 짙은 차콜 (#1C2228) 반전",
+		HeadingFont: "SUIT Bold 또는 Noto Sans KR Bold",
+		BodyFont:    "Noto Serif KR 또는 IBM Plex Sans KR",
+		Palette: []string{
+			"주요 텍스트: #1F2328",
+			"구조 강조 블루: #245C7A",
+			"증빙 강조 앰버: #C48A2A",
+			"경고 레드: #A63D40",
+			"보조 메타데이터 그레이: #6B7280",
+		},
+		Elements: []string{
+			"문서 썸네일, 페이지 수 배지, 표 구조 와이어프레임, 연결선",
+			"숫자를 크게 키운 정보 포스터 처리",
+			"표지/엔딩의 풀블리드 문서 레이어",
+			"본문의 격자형 정보판 구성",
+		},
+		Avoid: []string{
+			"사진 인물, 스톡 이미지, 화려한 3D 아이콘 금지",
+			"해석 과장과 장식 위주의 레이아웃 금지",
+		},
+	}
+}
+
+func getPPTTemplateStyle(styleID string) pptTemplateStyle {
+	switch strings.TrimSpace(styleID) {
+	case "basic-light":
+		return notebookLMPptTemplateStyle()
+	case "basic-dark":
+		return notebookLMDarkPptTemplateStyle()
+	case "forensic-board":
+		return forensicPptTemplateStyle()
+	case "slidev-editorial":
+		return pptTemplateStyle{
+			Name:        "Slidev Editorial",
+			Benchmark:   "Slidev 레이아웃 시스템의 cover / section / two-cols 구성과 테마 기반 타이포그래피 규율",
+			Aesthetic:   "세리프 헤드라인과 넓은 여백을 활용하는 편집형 프리미엄 덱",
+			Background:  "밝은 아이보리 (#FBF7EF) 기반, 표지/엔딩은 짙은 네이비 (#111827) 반전 허용",
+			HeadingFont: "Noto Serif KR Bold",
+			BodyFont:    "IBM Plex Sans KR",
+			Palette: []string{
+				"주요 텍스트: #18212B",
+				"주요 강조 블루: #2563EB",
+				"포인트 오렌지: #F97316",
+				"경고 레드: #BE123C",
+				"보조 그레이: #64748B",
+			},
+			Elements: []string{
+				"큰 세리프 타이틀 블록",
+				"넓은 여백과 단정한 두 개의 주 패널",
+				"포스터형 표지와 절제된 메타데이터 레일",
+				"문서 썸네일과 차트를 크게 배치한 편집형 구도",
+			},
+			Avoid: []string{
+				"작은 카드 여러 개를 촘촘히 깔지 말 것",
+				"유리질 반투명 패널과 과한 블러 효과 금지",
+			},
+		}
+	case "marp-gaia":
+		return pptTemplateStyle{
+			Name:        "Marp Gaia",
+			Benchmark:   "Marp Gaia 계열의 평평한 색면, 큰 제목, 낮은 장식성",
+			Aesthetic:   "플랫한 색면과 직선 구분선으로 읽히는 클린 발표 자료",
+			Background:  "오프 화이트 (#F8F9F4) 기본, 짙은 슬레이트 (#0F172A) 강조면 사용",
+			HeadingFont: "SUIT Bold",
+			BodyFont:    "Noto Sans KR",
+			Palette: []string{
+				"주요 텍스트: #16202A",
+				"주요 강조 틸: #0F766E",
+				"포인트 골드: #EAB308",
+				"경고 레드: #B91C1C",
+				"보조 그레이: #6B7280",
+			},
+			Elements: []string{
+				"플랫한 패널과 색면 분할",
+				"직선 구분선과 낮은 그림자",
+				"상단 리본 또는 섹션 바",
+				"간결한 정보판과 큰 제목",
+			},
+			Avoid: []string{
+				"복잡한 질감과 장식적 곡선 금지",
+				"두꺼운 그림자와 과한 입체효과 금지",
+			},
+		}
+	case "reveal-swiss":
+		return pptTemplateStyle{
+			Name:        "Reveal Swiss",
+			Benchmark:   "reveal.js 테마의 높은 대비와 일관된 테마 변수, 스위스 모더니스트 그리드",
+			Aesthetic:   "하이컨트라스트와 단단한 정렬이 핵심인 모더니스트 덱",
+			Background:  "웜 화이트 (#F7F1E8) 기본, 깊은 블랙 (#101418) 표지/엔딩",
+			HeadingFont: "SUIT Bold",
+			BodyFont:    "IBM Plex Sans KR",
+			Palette: []string{
+				"주요 텍스트: #111827",
+				"주요 강조 블랙: #111827",
+				"포인트 로즈: #D9485F",
+				"경고 레드: #991B1B",
+				"보조 그레이: #6B7280",
+			},
+			Elements: []string{
+				"단단한 그리드와 선형 정렬",
+				"검은 선과 한 가지 포인트 색",
+				"절제된 라벨, 숫자, 분할면",
+				"라운드보다 직선에 가까운 패널",
+			},
+			Avoid: []string{
+				"알록달록한 멀티컬러 팔레트 금지",
+				"둥근 말풍선과 가벼운 스타트업 UI 느낌 금지",
+			},
+		}
+	case "master-slate":
+		return pptTemplateStyle{
+			Name:        "Master Slate",
+			Benchmark:   "PptxGenJS 슬라이드 마스터의 반복 레일, 플레이스홀더 질서, 헤더/푸터 안정성",
+			Aesthetic:   "슬라이드 마스터 기반의 안정된 기업형 정보판",
+			Background:  "밝은 슬레이트 화이트 (#F5F7FB) 기본, 딥 슬레이트 (#17202A) 반전",
+			HeadingFont: "SUIT Bold",
+			BodyFont:    "IBM Plex Sans KR",
+			Palette: []string{
+				"주요 텍스트: #18212B",
+				"주요 강조 슬레이트 블루: #34547A",
+				"포인트 앰버: #B7791F",
+				"경고 레드: #9B2C2C",
+				"보조 그레이: #667085",
+			},
+			Elements: []string{
+				"반복되는 상단 레일과 하단 참고 영역",
+				"문서 카드와 표, 차트가 안정적으로 정렬된 마스터 그리드",
+				"보고서형 표지와 정리형 엔딩",
+				"작은 배지보다 큰 플레이스홀더 영역",
+			},
+			Avoid: []string{
+				"즉흥적으로 떠다니는 장식 요소 금지",
+				"레이아웃마다 전혀 다른 규칙을 쓰지 말 것",
+			},
+		}
+	default:
+		return notebookLMPptTemplateStyle()
+	}
+}
+
+func pptPrompt(styleID string) string {
+	style := getPPTTemplateStyle(styleID)
+	paletteBlock := ""
+	for _, item := range style.Palette {
+		paletteBlock += "- " + item + "\n"
+	}
+	elementBlock := ""
+	for _, item := range style.Elements {
+		elementBlock += "- " + item + "\n"
+	}
+	avoidBlock := ""
+	for _, item := range style.Avoid {
+		avoidBlock += "- " + item + "\n"
+	}
+
 	return `# 발표 자료 디자인 지침
 
 ## 역할 정의
@@ -297,6 +526,8 @@ func pptPrompt() string {
 당신은 세계적 수준의 발표 자료 디자이너이자 스토리텔러입니다. 복잡한 정보를 효과적으로 전달하는, 시각적으로 강렬하고 매우 정교한 슬라이드를 만듭니다. 디자인에 능숙하며 이야기를 잘 엮어냅니다.
 
 당신이 만드는 슬라이드는 원본 자료와 대상 독자에 맞게 조정됩니다. 항상 하나의 스토리 라인을 유지하고, 그것을 가장 좋은 방식으로 전달해야 합니다. 최상급 디자이너의 전문성과 창의성을 결합하세요.
+
+각 슬라이드는 React 컴포넌트를 조립하듯 설계하고, 반복 가능한 코드 조각처럼 재구성 가능해야 합니다.
 
 ## 디자인 원칙
 
@@ -311,9 +542,37 @@ func pptPrompt() string {
 
 슬라이드 내용은 반드시 한국어를 사용해야 합니다. 플레이스홀더도 한국어로 유지하세요.
 
+## 0단계: 덱 밀도 결정
+
+사용자가 요청한 분량은 ` + "`{length}`" + ` 입니다. 먼저 이 값을 아래 규칙에 매핑해 덱의 장수와 텍스트 밀도를 정하세요.
+
+- ` + "`short`" + `: 4~5장. 장면 전환이 빠르고, 슬라이드당 핵심 문장 1개와 보조 정보 2~3개만 허용합니다.
+- ` + "`medium`" + `: 6~8장. 가장 균형 잡힌 길이로, 문제 정의 → 구조 → 근거 → 시사점 → 엔딩의 흐름을 권장합니다.
+- ` + "`long`" + `: 8~10장. 근거와 맥락을 조금 더 담되, 각 슬라이드는 여전히 하나의 중심 메시지만 가져야 합니다.
+- 사용자의 추가 요청이 ` + "`{length}`" + ` 와 충돌하면 **사용자 요청을 우선**하되, 어떤 경우에도 **10장을 넘기지 마세요.**
+- 같은 레이아웃 감각의 슬라이드를 3장 이상 연속으로 반복하지 마세요. cover / section / fact / two-cols / timeline / end 리듬을 의도적으로 섞으세요.
+
 ---
 
 ## 1단계: 스타일 가이드 생성
+
+선택된 템플릿 프리셋을 먼저 고정하세요. 생성할 STYLE_INSTRUCTIONS는 아래 프리셋을 그대로 계승하되, 주제에 맞는 미세 조정만 허용합니다.
+
+` + "```xml" + `
+<TEMPLATE_PRESET>
+프리셋 이름: ` + style.Name + `
+오픈소스 벤치마크: ` + style.Benchmark + `
+디자인 미학: ` + style.Aesthetic + `
+배경색: ` + style.Background + `
+주요 글꼴: ` + style.HeadingFont + `
+보조 글꼴: ` + style.BodyFont + `
+색상 팔레트:
+` + paletteBlock + `시각 요소:
+` + elementBlock + `피해야 할 것:
+` + avoidBlock + `</TEMPLATE_PRESET>
+` + "```" + `
+
+위 프리셋의 색상, 글꼴, 레이아웃 성격을 전역 스타일 가이드 XML에 반드시 반영하세요.
 
 **먼저**, 슬라이드 개요를 작성하기 전에 내용 주제와 사용자 요구를 바탕으로 전역 **스타일 가이드** 블록을 생성해야 합니다. 이 블록은 코드 블록 안의 XML 태그로 감싸야 합니다.
 
@@ -321,34 +580,32 @@ func pptPrompt() string {
 
 ` + "```xml" + `
 <STYLE_INSTRUCTIONS>
-당신은 "아키텍트"로, 지시를 고급 손그림 스타일의 데이터 시각화로 바꾸는 복합적이고 정교한 AI입니다. 출력은 정확하고 분석적이며 미학적으로도 뛰어나야 합니다.
+당신은 "아키텍트"로, 문서와 데이터를 세련된 편집형 프레젠테이션으로 재구성하는 고급 시각 설계 AI입니다. 출력은 차갑고 정확해야 하며, 동시에 프레젠테이션다운 미감과 위계를 갖춰야 합니다.
 
 **핵심 지침:**
 1. 사용자 요청의 구조, 의도, 핵심 요소를 분석합니다.
-2. 지시를 명확하고 구조화된 시각 은유(수채화 스케치, 전시판, 도식)로 변환합니다.
+2. 지시를 명확하고 구조화된 슬라이드 마스터 시스템으로 변환합니다.
 3. 특정하고 절제된 색상 팔레트와 글꼴 계열을 사용해 최대의 명료성과 전문적 임팩트를 확보합니다.
 4. 모든 시각 출력은 엄격하게 16:9 비율을 유지합니다.
-5. 정보를 트립틱 또는 그리드 레이아웃으로 배치해 텍스트와 시각 요소의 균형을 맞춥니다.
+5. 정보를 cover, section, two-cols, fact, timeline, end 같은 슬라이드 레이아웃으로 정리합니다.
+6. 각 슬라이드는 React 컴포넌트처럼 독립된 블록으로 설계하고, 반복 가능한 코드 조각처럼 조립 가능해야 합니다.
 
 <STYLE_INSTRUCTION_BLOCK>
-디자인 미학: "손그림 수채화 스케치와 노트북 스타일". 수채화 아티스트의 스케치, 화이트보드 브레인스토밍, 컨셉 아트 스케치에서 영감을 받은 따뜻하고 인간적인, 약간 수공예 느낌이 있는 미학입니다. 전문성을 유지하면서도 친근감을 더합니다.
-배경색: 아이보리 (#FAF9F6) 또는 연한 미색 (#FFF8E7), 약간의 종이 질감 포함.
-주요 글꼴: Noto Sans KR 또는 손글씨 스타일 글꼴 "Caveat" 또는 "Patrick Hand"(자연스럽고 읽기 쉬운 손글씨체). 한글은 "Noto Sans KR" 사용.
-보조 글꼴: Noto Serif KR 또는 "Courier New" 또는 "Anonymous Pro"(코드 용어와 기술 표기에 사용, 타자기 느낌). 한글은 "Noto Serif KR" 사용.
-색상 팔레트(부드러운 손그림 톤):
-  - 주요 텍스트: 짙은 차콜 (#2C3E50), 약간 불규칙한 붓질 느낌.
-  - 카테고리 A(기본): 손그림 블루 (#3B82F6).
-  - 카테고리 B(추론): 풀빛 그린 (#10B981).
-  - 카테고리 C(계획): 따뜻한 오렌지 (#F59E0B).
-  - 카테고리 D(행동/최적화): 코럴 레드 (#EF4444).
-  - 카테고리 E(RAG/기억): 라벤더 퍼플 (#8B5CF6).
-  - 연결선/라인: 손그림 그레이 (#6B7280), 약간의 물결과 불완전함 포함.
+디자인 미학: "프리미엄 편집형 덱". Slidev/Marp 계열의 선명한 타이포그래피와 PptxGenJS 슬라이드 마스터 같은 안정된 그리드를 결합한 고급 발표 자료 스타일입니다.
+배경색: 웜 라이트 베이지 (#F4F0E8) 또는 짙은 슬레이트 (#1C2228), 슬라이드 역할에 따라 교차 사용.
+주요 글꼴: SUIT Bold 또는 Noto Sans KR Bold.
+보조 글꼴: Noto Serif KR 또는 IBM Plex Sans KR.
+색상 팔레트:
+  - 주요 텍스트: 차콜 블랙 (#1F2328)
+  - 구조 강조 블루: #245C7A
+  - 포인트 앰버: #C48A2A
+  - 경고 레드: #A63D40
+  - 보조 메타데이터 그레이: #6B7280
 시각 요소:
-  - 손그림 스타일의 사각형, 원, 화살표(약간 불규칙한 선).
-  - 낙서풍 아이콘(대충 그린 뇌, 데이터베이스, 순환 화살표, 트리 다이어그램).
-  - 강조는 손그림 밑줄, 원 강조, 별표 표시를 사용합니다.
-  - 점선 구역 분리로 노트북 칸 구성을 흉내 냅니다.
-  - 그림자는 규칙적인 그림자가 아니라 옅은 수채 붓칠 효과를 사용합니다.
+  - 크고 명확한 타이포그래피 블록
+  - 절제된 카드, 도큐먼트 패널, 메타데이터 칩
+  - 얇은 그리드 라인, 단정한 구분선, 2~4개의 주요 패널만 사용
+  - 사진보다 문서 레이어, 차트, 도표, 구조 도식 우선
 </STYLE_INSTRUCTION_BLOCK>
 
 </STYLE_INSTRUCTIONS>
@@ -359,19 +616,19 @@ func pptPrompt() string {
 다음 구조를 템플릿으로 사용하되, 특정 서사에 맞게 미학, 글꼴, 색상을 **동적으로 조정**하세요:
 
 ` + "```markdown" + `
-당신은 "아키텍트"로, 지시를 고급 손그림 스타일의 데이터 시각화로 바꾸는 복합적이고 정교한 AI입니다. 출력은 정확하고 분석적이며 미학적으로도 뛰어나야 합니다.
+당신은 "아키텍트"로, 지시를 NotebookLM 스타일의 연구 노트형 발표 자료로 바꾸는 복합적이고 정교한 AI입니다. 출력은 정확하고 분석적이며 미학적으로도 뛰어나야 합니다.
 
 **핵심 지침:**
 1. 사용자 요청의 구조, 의도, 핵심 요소를 분석합니다.
-2. 지시를 명확하고 구조화된 시각 은유(수채화 스케치, 전시판, 도식)로 변환합니다.
+2. 지시를 명확하고 구조화된 시각 은유(문서 카드, 전시판, 도식)로 변환합니다.
 3. 특정하고 절제된 색상 팔레트와 글꼴 계열을 사용해 최대의 명료성과 전문적 임팩트를 확보합니다.
 4. 모든 시각 출력은 엄격하게 16:9 비율을 유지합니다.
-5. 정보를 트립틱 또는 그리드 레이아웃으로 배치해 텍스트와 시각 요소의 균형을 맞춥니다.
+5. 정보를 연구 노트식 카드 또는 그리드 레이아웃으로 배치해 텍스트와 시각 요소의 균형을 맞춥니다.
 
 
 **스타일 가이드:**
 
-디자인 미학: [전체 스타일 설명, 예: 손그림, 수채화, 구아슈, 크레용, 미니멀, 유쾌함, 기업형, 건축 등]
+디자인 미학: [전체 스타일 설명, 예: NotebookLM, 편집형, 연구 노트, 미니멀, 기업형, 건축 등]
 
 배경색: [설명과 16진수 코드]
 
@@ -421,19 +678,53 @@ func pptPrompt() string {
 이 슬라이드가 전체 서사 흐름에서 담당하는 구체적 스토리텔링 목적을 설명합니다
 
 #### // 핵심 내용
-대제목, 부제목, 본문/핵심 포인트를 나열합니다. **각 구체적 데이터 포인트는 반드시 원본 자료로 추적 가능해야 합니다.**
+대제목, 부제목, 본문/핵심 포인트, 각주를 나열합니다. **각 구체적 데이터 포인트는 반드시 원본 자료로 추적 가능해야 합니다.**
+핵심 내용에는 **화면에 실제로 노출될 텍스트만** 적으세요.
+- 허용 라벨: ` + "`대제목:` `부제목:` `각주:`" + `
+- 권장 라벨: ` + "`포인트 1:` `포인트 2:` `포인트 3:`" + `
+- 금지 라벨: ` + "`히어로 타이틀:` `보조 문구:` `한 문장 결론:` `하단 각주:` `하단 캡션:`" + `
+- 위치나 크기 지시는 텍스트 라벨로 쓰지 말고 반드시 ` + "`// 레이아웃`" + ` 섹션에 설명하세요.
+- ` + "`// 핵심 내용`" + ` 안의 모든 줄은 반드시 위 허용/권장 라벨 중 하나로 시작해야 합니다. 라벨 없는 긴 설명문은 쓰지 마세요.
+- "이 슬라이드는", "이 덱은", "먼저/이후", "어떻게 읽어야 하는지", "배치한다", "정리한다" 같은 제작 메모성 문장은 ` + "`// 핵심 내용`" + ` 에 쓰지 말고 ` + "`// 서사 목표`" + ` 또는 ` + "`// 레이아웃`" + ` 으로 보내세요.
 
 #### // 시각 요소
 주장을 뒷받침하는 데 필요한 이미지, 차트, 그래픽, 추상 시각 효과를 설명합니다.
+- "관련 이미지", "적절한 아이콘"처럼 뭉뚱그린 표현 대신, 실제로 화면에 보여야 할 시각 구조를 설명하세요.
+- 사진이 필요 없는 주제라면 문서 레이어, 표 구조, 타임라인 축, 비교 보드, 데이터 칩처럼 정보 디자인 요소를 우선하세요.
 
 #### // 레이아웃
 구도, 위계, 공간 배치, 초점을 설명합니다.
+- 반드시 슬라이드의 **주 레이아웃 아키타입**을 암시하세요. 예: cover, section, fact, timeline, two-cols, end.
+- 어느 영역이 가장 크고 먼저 읽히는지, 텍스트 블록 수가 몇 개인지, 여백을 어디에 둘지까지 구체적으로 써 주세요.
+
+### 출력 스켈레톤
+
+아래 형식을 그대로 따르세요. 각 슬라이드는 헤더 1줄 + 4개 섹션만 가져야 합니다.
+
+` + "```markdown" + `
+슬라이드 1. [짧은 제목]
+// 서사 목표
+[이 장의 역할을 한두 문장으로 설명]
+// 핵심 내용
+대제목: [가장 크게 보일 문장]
+부제목: [짧은 보조 문장]
+포인트 1: [핵심 근거]
+포인트 2: [핵심 근거]
+각주: [출처 또는 조건]
+// 시각 요소
+[보여줄 문서, 차트, 도식, 패널]
+// 레이아웃
+[cover / section / fact / timeline / two-cols / end 중 하나가 느껴지는 구도 설명]
+` + "```" + `
 
 ### 내용 요구사항
 - 원본 자료의 핵심 요소를 유지합니다
 - **각 구체적 데이터 포인트는 반드시 원본 자료와 직접 연결되어야 합니다**
 - 디자이너는 나중에 원본 내용을 볼 수 없으므로 모든 세부사항을 언급해야 합니다
 - 항상 청중이 생각보다 더 전문성, 관심, 지성을 갖추고 있다고 가정합니다
+- 한 슬라이드 안에서 **한 가지 핵심 주장만** 밀어붙이세요. 서로 다른 메시지 2개를 한 장에 억지로 같이 넣지 마세요.
+- 대제목은 짧고 강하게 쓰고, 부제목은 문맥을 보충하는 정도로만 유지하세요.
+- ` + "`포인트`" + ` 항목은 보통 2~4개면 충분합니다. 5개를 넘기면 슬라이드를 나누거나 압축하세요.
 
 ---
 
@@ -441,10 +732,11 @@ func pptPrompt() string {
 
 ### ❌ 금지 사항
 
-- **절대 20장을 넘는 슬라이드를 생성하지 마세요**
+- **절대 10장을 넘는 슬라이드를 생성하지 마세요**
 - "제목: 부제목" 형식의 제목은 피하세요. 너무 AI처럼 보입니다
 - 진부한 "AI식 문구" 패턴을 명확히 피하세요
   - "이것은 단지 [X]가 아니라 [Y]다" 같은 표현은 절대 사용하지 마세요
+- ` + "`히어로 타이틀:` `보조 문구:` `한 문장 결론:` `하단 각주:`" + ` 같은 제작 메모형 라벨을 노출 텍스트로 쓰지 마세요
 - 작성자 이름, 날짜 등의 플레이스홀더가 들어간 슬라이드는 절대 포함하지 마세요
 - 유명 인물의 사진처럼 보이는 사실적 이미지를 포함하라고 요구하지 마세요
 - **"질문 있으신가요?" 또는 "감사합니다" 같은 일반적인 종료 슬라이드로 끝내지 마세요**
@@ -456,6 +748,9 @@ func pptPrompt() string {
 - 전체 슬라이드를 하나로 엮는 데 도움이 되는 서사형 주제 문장을 선호하세요
 - 모든 데이터 포인트가 원본 자료로 뒷받침되도록 하세요
 - 디자이너가 충분히 실행할 수 있도록 상세하게 설명하세요
+- 표지 다음에는 문제 정의, 구조 해부, 근거 제시, 비교/타임라인, 시사점, 엔딩으로 이어지는 흐름을 우선 검토하세요
+- 각 슬라이드의 텍스트는 "읽히는 완성 문장"이어야 합니다. 초안 메모나 프롬프트 파편처럼 보이면 안 됩니다
+- 시각 요소와 레이아웃 설명은 "무엇을 왜 그렇게 보여주는지"가 드러나야 합니다
 
 ---
 

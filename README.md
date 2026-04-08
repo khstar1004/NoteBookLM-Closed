@@ -22,7 +22,7 @@ An AI-powered knowledge management application that lets you create notebooks fr
 - 📊 **Infographic Generation** - Create beautiful, hand-drawn style infographics from your content using Google's Gemini Nano Banana
 - 🎙️ **Podcast Generation** - Create engaging podcast scripts from your content
 - 💾 **Full Privacy** - Local SQLite storage, optional cloud backends
-- 🔄 **Multi-Model Support** - Works with OpenAI, Ollama, and other compatible APIs
+- 🔄 **Multi-Model Support** - Works with OpenAI, Ollama, local Codex CLI, and OpenAI-compatible local HTTP APIs
 - 🎨 **Academic Brutalist Design** - Distinctive, research-focused interface
 
 ## 🚀 Quick Start
@@ -30,7 +30,7 @@ An AI-powered knowledge management application that lets you create notebooks fr
 ### Prerequisites
 
 - Go 1.23 or later
-- An LLM API key (OpenAI) or Ollama running locally
+- An OpenAI API key, local Ollama, local Codex CLI, or an OpenAI-compatible local HTTP server
 - [markitdown](https://github.com/microsoft/markitdown) (optional, for better document conversion)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (optional, for extracting subtitles from YouTube and Bilibili videos)
 - [vosk-transcriber](https://github.com/alphacep/vosk-transcriber) (optional, for transcribing audio files to text)
@@ -65,10 +65,11 @@ cp .env.example .env
 
 Before first run, set `JWT_SECRET` and `LOCAL_ADMIN_PASSWORD` in `.env`.
 If you later expose the app beyond your machine by changing `SERVER_HOST` to `0.0.0.0`, the server now rejects the built-in defaults for those values.
+`ENABLE_HASH_ID_API` is disabled by default. Only enable it for trusted local automation, pass the secret through the `X-Hash-ID` header, and keep the server bound to localhost.
 
 ### Step 2: Configure Your LLM Provider
 
-Edit the `.env` file and configure **one** of the following LLM providers:
+Edit the `.env` file, set `LLM_MODE`, and configure **one** of the following text backends:
 
 #### Option A: Using OpenAI (Cloud-based)
 
@@ -79,6 +80,7 @@ OpenAI provides high-quality models but requires an API key and charges per usag
 
 ```env
 # OpenAI Configuration
+LLM_MODE=openai
 OPENAI_API_KEY=sk-your-actual-api-key-here
 OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_MODEL=gpt-4o-mini
@@ -107,6 +109,7 @@ Ollama runs locally on your machine and is completely free, but requires a capab
 
 ```env
 # Ollama Configuration
+LLM_MODE=ollama
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=llama3.2
 ```
@@ -124,14 +127,49 @@ OLLAMA_MODEL=llama3.2
 - Make sure Ollama is running before starting ArmyNotebook
 - Larger models require more RAM and CPU
 
-### Step 3: Optional Google Gemini (for Infographics)
+#### Option C: Using Codex CLI (Local)
 
-To use the infographic generation feature with Google's Gemini Nano Banana:
+Codex CLI lets the app use a locally installed Codex runtime in an isolated read-only working directory.
 
 ```env
-GOOGLE_API_KEY=your-google-api-key-here
+LLM_MODE=codex_cli
+CODEX_CLI_PATH=
+CODEX_MODEL=gpt-5.2
+CODEX_REASONING_EFFORT=xhigh
+CODEX_SIMPLE_QA_ENABLED=false
+CODEX_SIMPLE_QA_MODEL=gpt-5.3-codex-spark
+CODEX_SIMPLE_QA_REASONING_EFFORT=low
+CODEX_WORKDIR=./data/codex-runtime
 ```
 
+If `CODEX_CLI_PATH` is empty on Windows, ArmyNotebook first looks for the bundled native `codex.exe` from the npm installation path.
+Codex CLI also needs valid local OpenAI/Codex credentials. If you use a restricted API key, make sure it includes the `api.model.read` scope, otherwise Codex startup can fail before the first response is generated.
+When the local Codex auth mode is ChatGPT, ArmyNotebook now strips inherited `OPENAI_*` variables from the child `codex.exe` process so a restricted `OPENAI_API_KEY` in `.env` does not accidentally override the local Codex login.
+If chat latency matters more than maximum reasoning on short questions, enable `CODEX_SIMPLE_QA_ENABLED=true` so brief notebook Q&A can use the faster `gpt-5.3-codex-spark` profile while longer requests stay on the main Codex model.
+
+#### Option D: Using an OpenAI-Compatible Local HTTP Server
+
+Use this mode when the LLM must stay inside your network, for example on an internal defense network.
+
+```env
+LLM_MODE=local_http
+LOCAL_LLM_BASE_URL=http://<current-ip>:8001/v1
+LOCAL_LLM_MODEL=gpt-oss-20b
+LOCAL_LLM_API_KEY=
+```
+
+Only set `LOCAL_LLM_BASE_URL` if that endpoint is actually reachable. If the server runs on the same machine, prefer `http://127.0.0.1:<port>/v1`.
+
+### Step 3: Optional Google Gemini (for Infographics and PPT Slides)
+
+To use the infographic and slide image generation features with Google's Gemini models:
+
+```env
+GEMINI_IMAGE_MODEL=gemini-3.1-flash-image-preview
+GEMINI_IMAGE_MODEL_API_KEY=your-gemini-image-api-key-here
+```
+
+If you already set `GOOGLE_API_KEY`, the app will keep using it as a fallback for Gemini image generation.
 Get your key from [https://makersuite.google.com/app/apikey](https://makersuite.google.com/app/apikey)
 
 ### Step 4: Run the Application
