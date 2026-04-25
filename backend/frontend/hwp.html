@@ -66,18 +66,45 @@
     </div>
     <script>
         const params = new URLSearchParams(location.search);
-        const notebookId = params.get('notebook_id') || '';
-        const notebookName = params.get('notebook_name') || '';
+        const draft = readDraft(params.get('draft_key'));
+        const notebookId = params.get('notebook_id') || draft?.notebook_id || '';
+        const notebookName = params.get('notebook_name') || draft?.notebook_name || '';
         const bar = document.getElementById('notebookBar');
         const statusEl = document.getElementById('notebookStatus');
+        const frame = document.getElementById('hwpFrame');
 
         if (notebookId) {
             bar.classList.add('active');
-            statusEl.innerHTML = `<strong>${escapeHtml(notebookName || '현재 노트북')}</strong>에 저장 시 자료로 자동 추가됩니다.`;
+            statusEl.innerHTML = draft
+                ? `<strong>${escapeHtml(notebookName || '현재 노트북')}</strong> 자료로 AI 초안을 불러오는 중입니다.`
+                : `<strong>${escapeHtml(notebookName || '현재 노트북')}</strong>에 저장 시 자료로 자동 추가됩니다.`;
+        }
+
+        if (draft) {
+            frame.addEventListener('load', () => {
+                const requestId = Date.now();
+                frame.contentWindow?.postMessage({
+                    type: 'rhwp-request',
+                    id: requestId,
+                    method: 'createFromText',
+                    params: {
+                        title: draft.title || 'AI 한글 문서.hwp',
+                        text: draft.content || ''
+                    }
+                }, '*');
+            }, { once: true });
         }
 
         window.addEventListener('message', async (event) => {
             const msg = event.data;
+            if (msg?.type === 'rhwp-response' && draft && msg.error) {
+                statusEl.textContent = `AI 초안 불러오기 실패: ${msg.error}`;
+                return;
+            }
+            if (msg?.type === 'rhwp-response' && draft && !msg.error && msg.result?.pageCount) {
+                statusEl.innerHTML = `<strong>${escapeHtml(draft.title || 'AI 한글 문서')}</strong> 초안을 편집기에 불러왔습니다. 저장하면 노트북 자료로 자동 추가됩니다.`;
+                return;
+            }
             if (!msg || msg.type !== 'rhwp-document-saved' || !notebookId) return;
             try {
                 statusEl.textContent = `${msg.fileName || '한글 문서'} 업로드 중...`;
@@ -114,6 +141,18 @@
                 '"': '&quot;',
                 "'": '&#39;'
             }[ch]));
+        }
+
+        function readDraft(key) {
+            if (!key) return null;
+            try {
+                const raw = localStorage.getItem(key);
+                if (!raw) return null;
+                localStorage.removeItem(key);
+                return JSON.parse(raw);
+            } catch {
+                return null;
+            }
         }
     </script>
 </body>

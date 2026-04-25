@@ -1,6 +1,9 @@
 package backend
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 func translatePrompt(text string) string {
 	replacements := []struct {
@@ -84,6 +87,9 @@ func getTransformationPromptWithStyle(transformType string, style string) string
 	case "ppt":
 		prompt = pptPrompt(style)
 
+	case "hwp_document":
+		prompt = hwpDocumentPrompt()
+
 	case "custom":
 		prompt = customPrompt()
 
@@ -151,6 +157,25 @@ func outlinePrompt() string {
 - 모든 주요 주제와 하위 주제 포함
 - 각 주요 섹션의 간단한 설명 포함
 - 상세 수준은 {length}`
+}
+
+func hwpDocumentPrompt() string {
+	return `당신은 공공기관과 군 업무 문서를 한글(HWP) 형식에 맞게 작성하는 전문 문서 작성자입니다. 아래 자료와 사용자 요청을 바탕으로 실제 한글 문서 편집기에 바로 넣을 수 있는 최종 문서 본문을 작성해 주세요.
+**주의: 원본 자료의 언어와 상관없이 반드시 한국어로 답변해 주세요. 결과를 ` + "```markdown" + ` 코드 블록으로 감싸지 마세요.**
+
+자료:
+{sources}
+
+사용자 요청:
+{prompt}
+
+작성 기준:
+1. 제목을 첫 줄에 쓰고, 그 아래에 목적, 배경, 주요 내용, 검토/분석, 결론, 조치사항을 문서 성격에 맞게 구성하세요.
+2. 보고서, 검토 메모, 회의록, 브리핑 등 사용자 요청의 문서 유형을 우선 반영하세요.
+3. 한글 문서에 붙여넣었을 때 자연스럽도록 일반 문단과 번호 목록 중심으로 작성하세요.
+4. 표가 필요하면 탭이나 간단한 텍스트 표로 표현하세요.
+5. 내부 지시문, 작성 설명, "아래는" 같은 안내 문구를 출력하지 말고 최종 문서 본문만 출력하세요.
+6. 분량은 {length} 수준으로 맞추되, 근거와 조치사항은 구체적으로 작성하세요.`
 }
 
 func podcastPrompt() string {
@@ -442,6 +467,214 @@ func pptSceneGrammarPrompt() string {
 - Two-cols: 왼쪽은 주장, 오른쪽은 근거/표/문서/도표입니다. 두 영역의 역할이 명확해야 합니다.
 - Image-right: 오른쪽 시각 패널이 전체의 절반 가까이를 차지하고, 왼쪽 카피는 짧게 유지합니다.
 - End: 감사 인사가 아니라 전체 결론을 고정하는 마지막 주장입니다. 다음 행동이나 핵심 참고 자료가 있으면 작게 둡니다.`
+}
+
+type pptHTMLSlidePlan struct {
+	Role       string
+	Layout     string
+	VisualLead string
+	Density    string
+	Rhythm     string
+}
+
+func pptHTMLSlidePlanFor(slideNumber, totalSlides int) pptHTMLSlidePlan {
+	if slideNumber <= 1 {
+		return pptHTMLSlidePlan{
+			Role:       "cover",
+			Layout:     "poster cover / typographic identity",
+			VisualLead: "one oversized title block plus one symbolic motif from the source, such as an archival seal, command mark, document stack, map grid, data axis, or typographic monogram",
+			Density:    "very low density; one headline, one supporting line, and up to two metadata chips",
+			Rhythm:     "open the deck with a visually decisive scene, not a table of contents",
+		}
+	}
+	if totalSlides > 1 && slideNumber == totalSlides {
+		return pptHTMLSlidePlan{
+			Role:       "end",
+			Layout:     "closing statement / visual resolution",
+			VisualLead: "one closing claim or conclusion supported by a quiet evidence rail or symbolic final mark",
+			Density:    "low density; one final statement and one restrained support line",
+			Rhythm:     "finish with a designed conclusion, never a generic thank-you slide",
+		}
+	}
+
+	switch (slideNumber - 2) % 6 {
+	case 0:
+		return pptHTMLSlidePlan{
+			Role:       "system map",
+			Layout:     "editorial atlas / architecture map",
+			VisualLead: "a large structural diagram that shows how the main actors, documents, dates, or concepts relate",
+			Density:    "medium density; one headline, one short lead, and three to four labeled nodes",
+			Rhythm:     "after the cover, reveal the structure of the topic instead of repeating the title style",
+		}
+	case 1:
+		return pptHTMLSlidePlan{
+			Role:       "fact",
+			Layout:     "large fact / key claim poster",
+			VisualLead: "one oversized number, date, legal phrase, rank, claim, or keyword taken from the sources",
+			Density:    "low to medium density; the fact is the visual protagonist, with at most two supporting captions",
+			Rhythm:     "break the grid with a large typographic moment",
+		}
+	case 2:
+		return pptHTMLSlidePlan{
+			Role:       "timeline",
+			Layout:     "temporal axis / transition sequence",
+			VisualLead: "three to five dated milestones on a single strong axis with compact annotations",
+			Density:    "medium density; milestone labels must be short, not paragraph cards",
+			Rhythm:     "make time or causality visible with one continuous axis",
+		}
+	case 3:
+		return pptHTMLSlidePlan{
+			Role:       "evidence board",
+			Layout:     "two-column dossier / evidence comparison",
+			VisualLead: "layered document panels, source tabs, seals, table fragments, or comparison plaques",
+			Density:    "medium density; two to four major panels only",
+			Rhythm:     "turn source material into an evidence composition rather than a dashboard",
+		}
+	case 4:
+		return pptHTMLSlidePlan{
+			Role:       "matrix",
+			Layout:     "ledger / matrix / decision board",
+			VisualLead: "a disciplined matrix, rank ladder, responsibility map, or structured table excerpt",
+			Density:    "medium to high density, but with clear hierarchy and large readable labels",
+			Rhythm:     "use precise alignment and repetition as the visual interest",
+		}
+	default:
+		return pptHTMLSlidePlan{
+			Role:       "manifesto",
+			Layout:     "quote / manifesto / section divider",
+			VisualLead: "one sentence or phrase set as a large editorial statement, with a small evidence strip",
+			Density:    "low density; let whitespace carry tension",
+			Rhythm:     "give the deck a breathing slide before returning to evidence",
+		}
+	}
+}
+
+func buildPPTHTMLSlidePrompt(req TransformationRequest, style pptTemplateStyle, sourceContext, previousContext string, slideNumber, totalSlides int) string {
+	plan := pptHTMLSlidePlanFor(slideNumber, totalSlides)
+	paletteBlock := ""
+	for _, item := range style.Palette {
+		paletteBlock += "- " + item + "\n"
+	}
+	elementBlock := ""
+	for _, item := range style.Elements {
+		elementBlock += "- " + item + "\n"
+	}
+	avoidBlock := ""
+	for _, item := range style.Avoid {
+		avoidBlock += "- " + item + "\n"
+	}
+
+	var prompt strings.Builder
+	prompt.WriteString("당신은 Claude Design/Genspark처럼 주제에 맞는 HTML/CSS 슬라이드를 직접 설계하는 시니어 발표자료 디자이너입니다.\n")
+	prompt.WriteString("아래 자료를 바탕으로 전체 덱 중 한 장만 완성하세요. 기존 템플릿에 끼워 넣지 말고, 이 장의 내용에 맞는 장면과 CSS를 새로 설계하세요.\n")
+	prompt.WriteString("이 지침은 고급 HTML 슬라이드 레퍼런스의 핵심 규칙을 한국어로 옮긴 것입니다. 제작자, 도구, reference 같은 메타 이름은 화면에 절대 노출하지 마세요.\n\n")
+
+	prompt.WriteString("출력 규칙:\n")
+	prompt.WriteString("- 코드블록, 설명, markdown 없이 <style>...</style>와 <section class=\"slide slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString(" ...\">...</section>만 출력하세요.\n")
+	prompt.WriteString("- script, 외부 CDN, 외부 이미지, 외부 폰트는 금지입니다. 오프라인 내부망에서 그대로 열려야 합니다.\n")
+	prompt.WriteString("- 이 슬라이드는 독립 iframe에서 렌더링됩니다. 필요한 CSS 변수, 기본 타이포그래피, 배경, 장식 규칙은 이 장의 <style>에 모두 포함하세요.\n")
+	prompt.WriteString("- CSS 선택자는 .slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString(" 접두를 중심으로 작성해 다른 장과 충돌하지 않게 하세요.\n")
+	prompt.WriteString("- 모든 화면 텍스트는 한국어여야 합니다. 내부 라벨, 제작 메모, 레이아웃명, 디자인 철학명은 화면에 쓰지 마세요.\n")
+	prompt.WriteString("- 한 장은 16:9입니다. 제목/근거/시각 은유를 실제 HTML 구조와 CSS로 완성하세요.\n")
+	prompt.WriteString("- 고정 캔버스 규칙: 기준 크기는 1600px x 900px입니다. .slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString("는 width:1600px; height:900px; position:relative; overflow:hidden으로 설계하세요. 렌더러가 전체 캔버스를 축소/확대하므로 vw/vh, 100vh, 100vw, clamp(), 화면폭 기반 media query에 기대지 마세요.\n")
+	prompt.WriteString("- 레이아웃 안정성: 주요 위치, 그리드, 타이포그래피는 px 단위로 고정하세요. 퍼센트는 큰 영역 분할에만 쓰고, 핵심 텍스트 박스 폭은 반드시 고정하거나 min-width를 확보하세요.\n")
+	prompt.WriteString("- 안전 영역: 바깥 72px은 비워두고, 모든 텍스트/도형은 1600x900 안에 완전히 들어와야 합니다. 한국어 본문 열은 최소 220px 이상, 제목은 최대 2줄, 카드 본문은 1~3줄로 제한하세요.\n")
+	prompt.WriteString("- 텍스트는 반드시 최종 슬라이드 문장처럼 보이게 쓰세요. '대제목:', '포인트 1:', '레이아웃:' 같은 프롬프트 파편은 금지입니다.\n\n")
+
+	prompt.WriteString("슬라이드 제작 순서와 장면 역할:\n")
+	prompt.WriteString(fmt.Sprintf("- 순서: %d/%d\n", slideNumber, totalSlides))
+	prompt.WriteString("- 역할: ")
+	prompt.WriteString(plan.Role)
+	prompt.WriteString("\n- 권장 구도: ")
+	prompt.WriteString(plan.Layout)
+	prompt.WriteString("\n- 이 장의 시각 주인공: ")
+	prompt.WriteString(plan.VisualLead)
+	prompt.WriteString("\n- 정보 밀도: ")
+	prompt.WriteString(plan.Density)
+	prompt.WriteString("\n- 덱 리듬: ")
+	prompt.WriteString(plan.Rhythm)
+	prompt.WriteString("\n\n")
+
+	prompt.WriteString("고급 HTML 슬라이드 제작 규칙:\n")
+	prompt.WriteString("- HTML이 원본 산출물입니다. PDF/PPTX는 나중의 파생물이라고 가정하고, 브라우저에서 보이는 완성도를 최우선으로 하세요.\n")
+	prompt.WriteString("- 한 장은 독립 HTML 파일처럼 생각하세요. 다른 장의 CSS나 공통 컴포넌트에 기대지 말고, 이 장만 열어도 완성작이어야 합니다.\n")
+	prompt.WriteString("- 먼저 디자인 시스템을 상상하세요: 배경은 최대 2종, 제목/본문 폰트 역할은 2종 이하, 색상은 주색/보조색/강조색/중립색으로 제한합니다.\n")
+	prompt.WriteString("- 덱에는 intentional variety가 필요합니다. 같은 크기 카드 반복, 같은 박스 구조 반복, 같은 제목 위치 반복은 피하세요.\n")
+	prompt.WriteString("- 각 장의 시각 주인공 유형을 바꾸세요: 표지는 큰 타이포, 구조 장은 지도/관계도, 근거 장은 문서 보드, 수치 장은 대형 숫자, 시간 장은 축, 결론 장은 큰 문장.\n")
+	prompt.WriteString("- PPT 스케일을 지키세요: 제목은 60~120px 체감, 히어로 문자는 140px 이상 가능, 본문은 24px 미만처럼 보이면 실패입니다.\n")
+	prompt.WriteString("- 한 장에 1개 핵심 주장만 둡니다. 보조점은 2~4개가 상한입니다. 많으면 작은 배경 hint로 낮추고 주인공을 유지하세요.\n")
+	prompt.WriteString("- Mood, not layout: 위치를 기계적으로 채우지 말고, 자료가 풍기는 감정과 도메인을 시각 언어로 번역하세요.\n")
+	prompt.WriteString("- 디자인 검수 기준: 철학 일관성, 시각 위계, 정렬/간격 디테일, 기능성, 독창성을 모두 통과해야 합니다.\n\n")
+
+	prompt.WriteString("디자인 철학 후보를 내부적으로 고르세요. 이름은 화면에 쓰지 말고 구체 특성만 실행하세요:\n")
+	prompt.WriteString("- Typographic Identity: 흑백과 1개 포인트 색, 거대한 글자, 60% 이상 여백, 글자가 곧 이미지입니다.\n")
+	prompt.WriteString("- Scientific Data: 과학 저널처럼 차분하고 정밀한 데이터, 각주, 축, 주석선, 출처 라벨이 중심입니다.\n")
+	prompt.WriteString("- Swiss Modern: 8pt 그리드, 엄격한 정렬, 제한된 색, 큰 숫자와 선형 질서로 힘을 만듭니다.\n")
+	prompt.WriteString("- System Design: 리서치 보드, 시스템 맵, 모듈, 연결선으로 복잡한 관계를 조용하게 설명합니다.\n")
+	prompt.WriteString("- Quiet Minimal: 넓은 여백, 종이감, 낮은 대비, 작은 캡션과 한 문장으로 신뢰를 만듭니다.\n")
+	prompt.WriteString("- Book Architecture: 책의 지면처럼 경계, 페이지감, 비대칭 여백, 예기치 않은 색 조합으로 정보를 물성화합니다.\n")
+	prompt.WriteString("- Cartographic Data: 지도처럼 레이어, 경로, 밀도, 등고선, 좌표 라벨로 관계를 보여줍니다.\n")
+	prompt.WriteString("- Conceptual Minimal: 하나의 아이디어를 하나의 형식으로 밀어붙이고, 문자와 기하만으로 강하게 말합니다.\n\n")
+
+	prompt.WriteString("선택된 출발 스타일은 참고 재료입니다. 그대로 복사하지 말고 자료에 맞게 재설계하세요:\n")
+	prompt.WriteString("- 이름: ")
+	prompt.WriteString(style.Name)
+	prompt.WriteString("\n- 벤치마크: ")
+	prompt.WriteString(style.Benchmark)
+	prompt.WriteString("\n- 미학: ")
+	prompt.WriteString(style.Aesthetic)
+	prompt.WriteString("\n- 배경: ")
+	prompt.WriteString(style.Background)
+	prompt.WriteString("\n- 제목 폰트 방향: ")
+	prompt.WriteString(style.HeadingFont)
+	prompt.WriteString("\n- 본문 폰트 방향: ")
+	prompt.WriteString(style.BodyFont)
+	prompt.WriteString("\n- 팔레트:\n")
+	prompt.WriteString(paletteBlock)
+	prompt.WriteString("- 시각 요소:\n")
+	prompt.WriteString(elementBlock)
+	prompt.WriteString("- 피해야 할 것:\n")
+	prompt.WriteString(avoidBlock)
+	prompt.WriteString("\n")
+
+	if guide := strings.TrimSpace(req.Prompt); guide != "" {
+		prompt.WriteString("사용자 추가 지시:\n")
+		prompt.WriteString(guide)
+		prompt.WriteString("\n\n")
+	}
+
+	if previousContext != "" {
+		prompt.WriteString("이미 생성된 이전 슬라이드 HTML 일부입니다. 디자인 DNA는 이어가되 구도와 시각 주인공은 반복하지 마세요:\n")
+		prompt.WriteString(previousContext)
+		prompt.WriteString("\n\n")
+	}
+
+	prompt.WriteString("주제별 아트 디렉션:\n")
+	prompt.WriteString("- 군사/정책/역사/지휘체계 자료라면 프리미엄 전략 브리핑 보드처럼 처리하세요. 깊은 네이비/올리브/차콜/브라스, 계급·문서·지도·연혁·권한 구조의 상징을 쓰되 인물 사진과 가짜 로고는 피하세요.\n")
+	prompt.WriteString("- 법무/감사/계약/증빙 자료라면 에디토리얼 증거 보드처럼 처리하세요. 문서 스택, 페이지 탭, 주석선, 표 조각, 도장, 비교 패널을 사용하세요.\n")
+	prompt.WriteString("- 데이터/연구 자료라면 차트가 장식이 아니라 주인공이어야 합니다. 축, 범례, 수치, 주석이 실제 의미를 가져야 합니다.\n")
+	prompt.WriteString("- 추상 개념/전략 자료라면 큰 문장, 비대칭 그리드, 하나의 은유적 도형으로 밀어붙이세요.\n\n")
+
+	prompt.WriteString("공통 디자인 원칙:\n")
+	prompt.WriteString(designContextContractPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(antiAISlopBlacklistPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(scaleAndLegibilityPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(designCritiqueRubricPrompt())
+	prompt.WriteString("\n\n")
+
+	prompt.WriteString("자료:\n")
+	prompt.WriteString(sourceContext)
+
+	return prompt.String()
 }
 
 func infographSceneGrammarPrompt() string {

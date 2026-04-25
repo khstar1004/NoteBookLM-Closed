@@ -14,6 +14,8 @@
         this.pptCompletionNotified = new Map();
         this.pptNotificationPermissionRequested = false;
         this.pptStageScaleObserver = null;
+        this.pptHtmlFrameResizeObserver = null;
+        this.pptHtmlFrameResizeHandler = null;
         this.secondaryTransformsExpanded = false;
         this.noteFilters = {
             query: '',
@@ -56,6 +58,7 @@
             infograph: '인포그래픽',
             ppt: '슬라이드',
             insight: '인사이트 보고서',
+            hwp_document: '한글 문서',
             data_table: '데이터 표',
             data_chart: '데이터 차트'
         };
@@ -698,6 +701,42 @@
                     },
                 ],
                 guidePlaceholder: '예: 보고서 목차 초안용, 3단 구조로, 중복 항목 제거',
+            },
+            hwp_document: {
+                title: '한글 문서 생성',
+                subtitle: '무슨 한글 문서를 만들지 지시하면 로컬 Ollama가 초안을 만들고 편집기로 엽니다.',
+                presetLabel: '문서 유형',
+                defaultPreset: 'report',
+                defaultLength: 'long',
+                generateLabel: '한글 문서 초안 생성',
+                guidePlaceholder: '예: 지휘관 보고용으로 2쪽 분량, 표 1개 포함, 결론과 조치사항을 마지막에 정리',
+                guideHelp: '생성 후 HWP 편집기에서 직접 다듬고 저장하면 현재 노트북 자료로 자동 추가됩니다.',
+                presetOptions: [
+                    {
+                        id: 'report',
+                        title: '보고서',
+                        description: '목적, 배경, 분석, 결론과 조치사항을 갖춘 업무 문서입니다.',
+                        instruction: '공공기관/군 업무 보고서 형식으로 작성하세요. 목적, 배경, 핵심 내용, 판단, 조치사항을 포함하세요.',
+                    },
+                    {
+                        id: 'brief',
+                        title: '브리핑',
+                        description: '핵심 판단과 요점이 먼저 보이는 간결한 보고 문서입니다.',
+                        instruction: '상급자 브리핑용 한글 문서 초안으로 작성하세요. 핵심 판단, 주요 근거, 요청 사항을 앞부분에 배치하세요.',
+                    },
+                    {
+                        id: 'memo',
+                        title: '검토 메모',
+                        description: '쟁점, 검토 의견, 후속 과제를 빠르게 확인하는 문서입니다.',
+                        instruction: '검토 메모 형식으로 작성하세요. 쟁점, 검토 의견, 리스크, 후속 과제를 명확히 구분하세요.',
+                    },
+                    {
+                        id: 'minutes',
+                        title: '회의록',
+                        description: '논의 내용, 결정 사항, 담당자와 기한을 정리합니다.',
+                        instruction: '회의록 형식의 한글 문서로 작성하세요. 안건, 논의 요지, 결정 사항, 조치 과제를 포함하세요.',
+                    },
+                ],
             },
             podcast: {
                 title: '팟캐스트 설정',
@@ -2945,18 +2984,69 @@
         return status === 'completed' || status === 'partial' || status === 'error' || status === 'skipped';
     }
 
+    isPptImagePreviewUnavailableMessage(message = '') {
+        const text = String(message || '').trim();
+        if (!text) {
+            return false;
+        }
+
+        const lower = text.toLowerCase();
+        return text.includes('슬라이드 이미지 생성기가 설정되지 않았습니다')
+            || text.includes('IMAGE_PROVIDER')
+            || text.includes('관련 API 키')
+            || text.includes('이미지 생성이 비활성화')
+            || lower.includes('gemini_api_key is not set')
+            || lower.includes('image provider')
+            || lower.includes('api key');
+    }
+
+    hasDisplayablePptDeckContent(note) {
+        if (note?.type !== 'ppt') {
+            return false;
+        }
+
+        const content = String(note?.content || '');
+        if (this.isPptHtmlDeck(note)) {
+            return this.getPptHtmlSlideSnippets(note).length > 0 || this.countPptHtmlSlides(content) > 0;
+        }
+
+        if (this.countReadyPptSlides(this.normalizePptSlides(note?.metadata?.slides)) > 0) {
+            return true;
+        }
+
+        return this.parsePptOutline(content).length > 0;
+    }
+
+    shouldSuppressPptImagePreviewWarning(note) {
+        if (note?.type !== 'ppt') {
+            return false;
+        }
+
+        const message = String(note?.metadata?.image_error || '');
+        const disabled = note?.metadata?.image_generation_disabled === true
+            || String(note?.metadata?.image_generation_disabled || '').toLowerCase() === 'true';
+        return (disabled || this.isPptImagePreviewUnavailableMessage(message)) && this.hasDisplayablePptDeckContent(note);
+    }
+
     buildPptRenderCompletionNotice(note) {
+        if (this.shouldSuppressPptImagePreviewWarning(note)) {
+            return null;
+        }
+
         const metrics = this.getPptRenderMetrics(note);
         const status = this.getPptRenderStatus(note);
         const total = metrics.totalSlides || metrics.slideSlots.length || metrics.processedSlides || 0;
         const ready = Math.max(metrics.readySlides, metrics.generatedSlides);
         const failed = metrics.failedSlides;
+        const isHtmlDeck = this.isPptHtmlDeck(note);
 
         if (status === 'completed') {
             return {
-                title: '슬라이드 생성 완료',
+                title: isHtmlDeck ? 'HTML 슬라이드 생성 완료' : '슬라이드 생성 완료',
                 body: `${note.title} · ${ready}/${total || ready}장 준비 완료`,
-                toast: `슬라이드 이미지 생성이 완료되었습니다 (${ready}/${total || ready}장)`,
+                toast: isHtmlDeck
+                    ? `HTML 슬라이드 생성이 완료되었습니다 (${ready}/${total || ready}장)`
+                    : `슬라이드 이미지 생성이 완료되었습니다 (${ready}/${total || ready}장)`,
                 tone: 'success',
             };
         }
@@ -2992,6 +3082,11 @@
         }
 
         const notice = this.buildPptRenderCompletionNotice(note);
+        if (!notice) {
+            this.pptCompletionNotified.set(note.id, nextStatus);
+            return;
+        }
+
         this.showToast(notice.toast, notice.tone === 'success' ? 'success' : 'warn');
         this.setStatus(notice.toast);
 
@@ -3837,10 +3932,15 @@
 
         const status = this.getPptRenderStatus(note);
         const metrics = this.getPptRenderMetrics(note);
-        const errorMessage = String(note.metadata?.image_error || '').trim();
+        const suppressImagePreviewWarning = this.shouldSuppressPptImagePreviewWarning(note);
+        const errorMessage = suppressImagePreviewWarning ? '' : String(note.metadata?.image_error || '').trim();
         const contentIssue = this.getPptContentIssue(note);
         const isMasterDeck = this.isPptMasterDeck(note);
         const isHtmlDeck = this.isPptHtmlDeck(note);
+
+        if (suppressImagePreviewWarning && !contentIssue && (status === 'error' || status === 'partial' || status === 'skipped')) {
+            return '';
+        }
 
         if (!status && !errorMessage && !contentIssue) {
             return '';
@@ -4922,7 +5022,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .deck{display:grid;gap:28px;padding:28px;place-items:center;background:#f5f3ee}
-.slide{position:relative;width:min(1280px,100%);aspect-ratio:16/9;overflow:hidden;background:var(--paper);border-radius:14px}
+.slide{position:relative;width:1600px;height:900px;max-width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--paper);border-radius:14px}
 </style>
 </head>
 <body>
@@ -4987,14 +5087,14 @@ ${snippets.join('\n')}
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=1600, height=900, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;">
 ${styleBlocks}
 <style id="notex-single-slide-frame">
 *{box-sizing:border-box}
-html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#f5f3ee;color:#111827;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.deck{width:100vw;height:100vh;margin:0;padding:0;overflow:hidden;background:#f5f3ee}
-.slide{width:100vw!important;height:100vh!important;max-width:none!important;min-height:0!important;aspect-ratio:auto!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;position:relative!important;overflow:hidden!important}
+html,body{width:1600px!important;height:900px!important;margin:0!important;overflow:hidden!important;background:#f5f3ee;color:#111827;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.deck{width:1600px!important;height:900px!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#f5f3ee}
+.slide{width:1600px!important;height:900px!important;min-width:1600px!important;max-width:1600px!important;min-height:900px!important;max-height:900px!important;aspect-ratio:16/9!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;position:relative!important;overflow:hidden!important}
 </style>
 <title>Slide ${slideNumber}</title>
 </head>
@@ -5031,7 +5131,7 @@ ${section}
 html,body{min-height:100%;background:#f5f3ee!important;}
 body{overflow:auto!important;}
 .deck{width:100%!important;max-width:100%!important;display:grid!important;gap:28px!important;padding:28px!important;place-items:center!important;background:#f5f3ee!important;}
-.slide{width:min(1280px,100%)!important;max-width:1280px!important;aspect-ratio:16/9!important;min-height:auto!important;}
+.slide{width:1600px!important;height:900px!important;max-width:100%!important;aspect-ratio:16/9!important;min-height:auto!important;}
 .slide-loading{display:grid!important;place-items:center!important;}
 @media (max-width:720px){.deck{gap:18px!important;padding:16px!important;}.slide{border-radius:10px!important;}}
 </style>`;
@@ -5161,6 +5261,61 @@ body{overflow:auto!important;}
         `;
     }
 
+    getPptHtmlFrameBaseSize() {
+        return { width: 1600, height: 900 };
+    }
+
+    syncPptHtmlFrameScale(host) {
+        if (!host) {
+            return;
+        }
+
+        const frame = host.querySelector('.ppt-html-slide-frame');
+        if (!frame) {
+            return;
+        }
+
+        const { width, height } = this.getPptHtmlFrameBaseSize();
+        const hostWidth = Math.max(1, host.clientWidth || host.getBoundingClientRect().width || width);
+        const scale = Math.max(0.1, hostWidth / width);
+        host.style.setProperty('--ppt-html-frame-scale', String(scale));
+        host.style.minHeight = `${Math.round(height * scale)}px`;
+        frame.style.width = `${width}px`;
+        frame.style.height = `${height}px`;
+        frame.style.transform = `scale(${scale})`;
+    }
+
+    observePptHtmlFrameScales(wrap) {
+        if (this.pptHtmlFrameResizeObserver) {
+            this.pptHtmlFrameResizeObserver.disconnect();
+            this.pptHtmlFrameResizeObserver = null;
+        }
+        if (this.pptHtmlFrameResizeHandler) {
+            window.removeEventListener('resize', this.pptHtmlFrameResizeHandler);
+            this.pptHtmlFrameResizeHandler = null;
+        }
+
+        const hosts = Array.from(wrap?.querySelectorAll('.ppt-html-slide-frame-host') || []);
+        if (!hosts.length) {
+            return;
+        }
+
+        const syncAll = () => {
+            hosts.forEach(host => this.syncPptHtmlFrameScale(host));
+        };
+
+        if (typeof ResizeObserver !== 'undefined') {
+            this.pptHtmlFrameResizeObserver = new ResizeObserver(entries => {
+                entries.forEach(entry => this.syncPptHtmlFrameScale(entry.target));
+            });
+            hosts.forEach(host => this.pptHtmlFrameResizeObserver.observe(host));
+        }
+
+        this.pptHtmlFrameResizeHandler = syncAll;
+        window.addEventListener('resize', syncAll, { passive: true });
+        requestAnimationFrame(syncAll);
+    }
+
     hydratePptHtmlDeck(note) {
         if (!this.isPptHtmlDeck(note)) {
             return;
@@ -5192,13 +5347,18 @@ body{overflow:auto!important;}
             frame.setAttribute('title', `${note?.title || 'HTML 슬라이드'} ${index + 1}`);
             frame.setAttribute('sandbox', '');
             frame.setAttribute('loading', index === 0 ? 'eager' : 'lazy');
+            frame.setAttribute('width', '1600');
+            frame.setAttribute('height', '900');
             frame.srcdoc = html;
             frame.addEventListener('load', () => {
                 host.classList.add('is-loaded');
+                this.syncPptHtmlFrameScale(host);
             }, { once: true });
             host.appendChild(frame);
+            this.syncPptHtmlFrameScale(host);
         });
 
+        this.observePptHtmlFrameScales(wrap);
         wrap.dataset.renderedSlides = String(slideSnippets.length);
     }
 
@@ -5538,12 +5698,6 @@ body{overflow:auto!important;}
             return;
         }
 
-        if (type === 'hwp_document') {
-            window.open(this.getLinkedHwpEditorURL(), '_blank');
-            this.setStatus('현재 노트북과 연결된 한글 문서 편집기를 열었습니다');
-            return;
-        }
-
         if (type === 'custom') {
             const quickPrompt = document.getElementById('customPrompt').value.trim();
             if (!quickPrompt) {
@@ -5631,7 +5785,10 @@ body{overflow:auto!important;}
             document.getElementById('customPrompt').value = '';
 
             // 인포그래픽 생성 실패 여부 확인
-            if (type === 'infograph' && note.metadata?.image_error) {
+            if (type === 'hwp_document') {
+                this.openGeneratedHwpDocument(createdNote);
+                this.setStatus('한글 문서 초안을 편집기로 열었습니다');
+            } else if (type === 'infograph' && note.metadata?.image_error) {
                 this.showWarn(`인포그래픽 이미지 생성 실패: ${note.metadata.image_error}\n\n생성된 프롬프트는 노트에서 확인할 수 있습니다`);
             } else if (type === 'ppt' && this.isPptRenderPending(createdNote)) {
                 this.setStatus('HTML 슬라이드를 한 장씩 생성 중');
@@ -5657,6 +5814,37 @@ body{overflow:auto!important;}
             placeholder.remove(); // 실패하면 플레이스홀더 제거
             this.showError(error.message);
         }
+    }
+
+    openGeneratedHwpDocument(note) {
+        this.openNoteInHwpEditor(note);
+    }
+
+    openNoteInHwpEditor(note) {
+        if (!note) {
+            this.showError('한글 편집기로 보낼 노트를 찾지 못했습니다');
+            return;
+        }
+        if (!this.currentNotebook || this.currentPublicToken) {
+            this.showError('현재 노트북에서만 한글 편집기로 보낼 수 있습니다');
+            return;
+        }
+
+        const key = `notex_hwp_draft_${note.id}_${Date.now()}`;
+        const titleBase = (note.title || 'AI 한글 문서').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'AI 한글 문서';
+        const draft = {
+            title: titleBase.endsWith('.hwp') ? titleBase : `${titleBase}.hwp`,
+            content: note.content || '',
+            notebook_id: this.currentNotebook?.id || '',
+            notebook_name: this.currentNotebook?.name || '',
+            note_id: note.id,
+        };
+        localStorage.setItem(key, JSON.stringify(draft));
+
+        const url = new URL(this.getLinkedHwpEditorURL(), window.location.origin);
+        url.searchParams.set('draft_key', key);
+        window.open(`${url.pathname}${url.search}`, '_blank');
+        this.setStatus('노트 내용을 한글 문서 편집기로 보냈습니다');
     }
 
     // 채팅 메서드

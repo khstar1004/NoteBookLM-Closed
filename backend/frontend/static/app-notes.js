@@ -669,6 +669,26 @@ Object.assign(OpenNotebook.prototype, {
 
         const isReadOnly = Boolean(this.currentPublicToken);
         const isPinned = this.isNotePinned(note);
+        const hwpEditorActionHTML = !isReadOnly && note.type === 'hwp_document' ? `
+                            <button class="btn-hwp-note-open" id="btnOpenNoteInHwp" title="이 노트 내용을 한글 문서 편집기로 열기">
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                                    <path d="M4 2.5h5l3 3V13a1 1 0 0 1-1 1H4.8A1.3 1.3 0 0 1 3.5 12.7V3.8A1.3 1.3 0 0 1 4.8 2.5Z"/>
+                                    <path d="M9 2.5V6h3"/>
+                                    <path d="M6 9h4"/>
+                                    <path d="M6 11.3h3"/>
+                                </svg>
+                                <span>한글 편집기로 열기</span>
+                            </button>
+                        ` : '';
+        const hwpInlineActionHTML = !isReadOnly && note.type === 'hwp_document' ? `
+                        <div class="hwp-note-bridge">
+                            <div>
+                                <strong>이 노트 본문을 그대로 한글 문서 편집기로 보냅니다.</strong>
+                                <p>편집기에서 저장하면 현재 노트북 자료로 자동 추가됩니다.</p>
+                            </div>
+                            <button class="btn-primary btn-sm" id="btnOpenNoteInHwpInline">한글 편집기 열기</button>
+                        </div>
+                    ` : '';
 
         // Create note view container and insert it after chat-messages-wrapper
         const noteViewHTML = `
@@ -681,6 +701,7 @@ Object.assign(OpenNotebook.prototype, {
                         <span class="note-view-meta-text">${this.formatDate(note.updated_at || note.created_at)}</span>
                     </div>
                     <div class="note-view-actions">
+                        ${hwpEditorActionHTML}
                         ${isReadOnly ? '' : `
                             <button class="btn-icon" id="btnToggleNotePin" title="${isPinned ? '고정 해제' : '상단 고정'}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -730,6 +751,7 @@ Object.assign(OpenNotebook.prototype, {
                     </div>
                 </div>
                 <div class="note-view-content">
+                    ${hwpInlineActionHTML}
                     <div class="note-edit-form hidden" id="noteEditForm">
                         <input type="text" id="noteTitleEditor" class="note-edit-title" maxlength="120" value="${this.escapeHtml(note.title)}">
                         <textarea id="noteContentEditor" class="note-edit-textarea" spellcheck="false">${this.escapeHtml(note.content || '')}</textarea>
@@ -1026,6 +1048,16 @@ Object.assign(OpenNotebook.prototype, {
         if (exportPdfBtn) {
             exportPdfBtn.addEventListener('click', () => this.exportCurrentNoteAsPdf(note));
         }
+
+        const openHwpButtons = [
+            document.getElementById('btnOpenNoteInHwp'),
+            document.getElementById('btnOpenNoteInHwpInline'),
+        ].filter(Boolean);
+        openHwpButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                this.openNoteInHwpEditor(note);
+            });
+        });
 
         const togglePinBtn = document.getElementById('btnToggleNotePin');
         if (togglePinBtn) {

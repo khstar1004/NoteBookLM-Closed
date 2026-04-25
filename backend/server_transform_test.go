@@ -80,8 +80,9 @@ func newPPTTransformTestServer(t *testing.T, provider ImageProvider) (*Server, *
 		store: cached,
 		agent: &Agent{imageProvider: provider},
 		cfg: Config{
-			ImageProvider:    "gemini",
-			GeminiImageModel: "gemini-test",
+			ImageProvider:     "gemini",
+			GeminiImageAPIKey: "test-image-key",
+			GeminiImageModel:  "gemini-test",
 		},
 	}
 
@@ -475,6 +476,74 @@ func TestMaybeResumePPTSlideGenerationRestartsStalledDeckOnce(t *testing.T) {
 			t.Fatalf("slide generation did not complete, latest status = %v", updated.Metadata["slide_generation_status"])
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestMaybeResumePPTSlideGenerationCompletesMasterDeckWhenImageProviderDisabled(t *testing.T) {
+	ctx := context.Background()
+	server, cached, note := newPPTTransformTestServer(t, nil)
+	server.cfg.ImageProvider = "none"
+
+	content := `<STYLE_INSTRUCTIONS>
+전략 브리핑
+</STYLE_INSTRUCTIONS>
+슬라이드 1. 지휘 구조 개요
+// 핵심 내용
+대제목: 지휘 구조 개요
+부제목: 권한과 보고 체계
+
+슬라이드 2. 임기 제도
+// 핵심 내용
+대제목: 임기 제도
+부제목: 전시와 평시의 차이`
+	metadata := map[string]interface{}{
+		"ppt_render_mode":           pptRenderModeMaster,
+		"slide_generation_status":   "pending",
+		"generated_slide_count":     0,
+		"processed_slide_count":     0,
+		"failed_slide_count":        0,
+		"slide_generation_progress": 0,
+		"slides":                    []string{"", ""},
+		"image_error":               "슬라이드 이미지 생성기가 설정되지 않았습니다. IMAGE_PROVIDER와 관련 API 키를 확인하세요.",
+		"slide_generation_message":  "0/2 슬라이드 이미지를 생성 대기 중입니다",
+		"slide_generation_renderer": "image-preview",
+		"image_generation_disabled": false,
+	}
+	if _, err := cached.UpdateNote(ctx, note.ID, note.Title, content, metadata); err != nil {
+		t.Fatalf("UpdateNote() error = %v", err)
+	}
+
+	loaded, err := cached.GetNote(ctx, note.ID)
+	if err != nil {
+		t.Fatalf("GetNote() error = %v", err)
+	}
+
+	if started := server.maybeResumePPTSlideGeneration(loaded); started {
+		t.Fatal("maybeResumePPTSlideGeneration() = true, want false")
+	}
+
+	updated, err := cached.GetNote(ctx, note.ID)
+	if err != nil {
+		t.Fatalf("GetNote() after resume error = %v", err)
+	}
+
+	if got := updated.Metadata["slide_generation_status"]; got != "completed" {
+		t.Fatalf("slide_generation_status = %v, want completed", got)
+	}
+	if got := metadataIntValue(updated.Metadata["processed_slide_count"]); got != 2 {
+		t.Fatalf("processed_slide_count = %v, want 2", got)
+	}
+	if got := metadataIntValue(updated.Metadata["failed_slide_count"]); got != 0 {
+		t.Fatalf("failed_slide_count = %v, want 0", got)
+	}
+	if got := metadataIntValue(updated.Metadata["slide_generation_progress"]); got != 100 {
+		t.Fatalf("slide_generation_progress = %v, want 100", got)
+	}
+	if _, exists := updated.Metadata["image_error"]; exists {
+		t.Fatalf("image_error unexpectedly set: %v", updated.Metadata["image_error"])
+	}
+	if got := updated.Metadata["image_generation_disabled"]; got != true {
+		t.Fatalf("image_generation_disabled = %v, want true", got)
 	}
 }
 

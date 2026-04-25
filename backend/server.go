@@ -1682,7 +1682,7 @@ func buildProgressivePPTHTMLDocument(slideSnippets []string, total int, status s
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .deck{display:grid;gap:32px;padding:32px;place-items:center;background:radial-gradient(circle at 18% 0,rgba(169,4,11,.08),transparent 28%),var(--deck-bg)}
-.slide{position:relative;width:min(1440px,100%);aspect-ratio:16/9;overflow:hidden;background:var(--paper);border:1px solid rgba(24,19,15,.1);border-radius:14px;box-shadow:0 24px 70px rgba(24,19,15,.16)}
+.slide{position:relative;width:1600px;height:900px;max-width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--paper);border:1px solid rgba(24,19,15,.1);border-radius:14px;box-shadow:0 24px 70px rgba(24,19,15,.16)}
 .slide-loading{display:grid;place-items:center;padding:72px;background:linear-gradient(135deg,#f8f1e4,#ebe2d2);color:#18130f;text-align:left}
 .slide-loading .inner{width:min(820px,80%);border-top:3px solid #a9040b;padding-top:28px}
 .slide-loading .loader{width:52px;height:52px;margin:0 0 28px;border-radius:50%;border:5px solid rgba(169,4,11,.16);border-top-color:#a9040b;animation:notexSpin 1s linear infinite}
@@ -1839,64 +1839,9 @@ func (s *Server) generatePPTHTMLSlideSnippet(ctx context.Context, req Transforma
 	if len(previousSnippets) > 0 {
 		previousContext = truncateForPrompt(strings.Join(previousSnippets, "\n"), 2600)
 	}
-	role := "content"
-	switch {
-	case slideNumber == 1:
-		role = "cover"
-	case slideNumber == totalSlides:
-		role = "end"
-	case slideNumber%3 == 0:
-		role = "timeline/fact"
-	case slideNumber%2 == 0:
-		role = "split/evidence"
-	default:
-		role = "section/manifesto"
-	}
 
-	var prompt strings.Builder
-	prompt.WriteString("당신은 Claude Design/Genspark처럼 주제에 맞는 HTML 슬라이드를 직접 코딩하는 시니어 발표자료 디자이너입니다.\n")
-	prompt.WriteString("아래 자료를 바탕으로 전체 덱 중 한 장만 완성하세요. 템플릿 채우기가 아니라 이 장에 맞는 HTML/CSS를 직접 설계하세요.\n\n")
-	prompt.WriteString("출력 규칙:\n")
-	prompt.WriteString("- 코드블록, 설명, markdown 없이 <style>...</style>와 <section class=\"slide slide-")
-	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
-	prompt.WriteString(" ...\">...</section>만 출력하세요.\n")
-	prompt.WriteString("- script, 외부 CDN, 외부 이미지, 외부 폰트는 금지입니다.\n")
-	prompt.WriteString("- CSS 선택자는 되도록 .slide-")
-	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
-	prompt.WriteString(" 접두를 사용해 이 장에만 적용되게 하세요.\n")
-	prompt.WriteString("- 모든 화면 텍스트는 한국어여야 하며, 서사 목표/핵심 내용/레이아웃 같은 제작 라벨은 화면에 노출하지 마세요.\n")
-	prompt.WriteString("- 한 장은 16:9이며 .slide 기본 클래스가 이미 있습니다. 이 섹션 안에서 제목, 근거, 시각 은유를 완성하세요.\n")
-	prompt.WriteString("- 이 장 하나만 봐도 고급 PPT 완성본처럼 보여야 합니다.\n\n")
-	prompt.WriteString(fmt.Sprintf("슬라이드 순서: %d/%d\n", slideNumber, totalSlides))
-	prompt.WriteString("이 장의 역할: ")
-	prompt.WriteString(role)
-	prompt.WriteString("\n")
-	prompt.WriteString("선택된 출발 스타일:\n")
-	prompt.WriteString(style.Name)
-	prompt.WriteString(" / ")
-	prompt.WriteString(style.Aesthetic)
-	prompt.WriteString("\n\n")
-	if guide := strings.TrimSpace(req.Prompt); guide != "" {
-		prompt.WriteString("사용자 추가 지시:\n")
-		prompt.WriteString(guide)
-		prompt.WriteString("\n\n")
-	}
-	if previousContext != "" {
-		prompt.WriteString("이미 생성된 이전 슬라이드 HTML 일부입니다. 내용과 구도를 반복하지 마세요:\n")
-		prompt.WriteString(previousContext)
-		prompt.WriteString("\n\n")
-	}
-	prompt.WriteString("디자인 원칙:\n")
-	prompt.WriteString(designContextContractPrompt())
-	prompt.WriteString("\n")
-	prompt.WriteString(antiAISlopBlacklistPrompt())
-	prompt.WriteString("\n")
-	prompt.WriteString(scaleAndLegibilityPrompt())
-	prompt.WriteString("\n\n")
-	prompt.WriteString("자료:\n")
-	prompt.WriteString(sourceContext)
-
-	response, err := s.agent.generateTextWithModel(ctx, prompt.String(), "gemini-3-flash-preview")
+	prompt := buildPPTHTMLSlidePrompt(req, style, sourceContext, previousContext, slideNumber, totalSlides)
+	response, err := s.agent.generateTextWithModel(ctx, prompt, "gemini-3-flash-preview")
 	if err != nil {
 		return "", err
 	}
@@ -1932,6 +1877,10 @@ func (s *Server) maybeResumePPTSlideGeneration(note *Note) bool {
 	}
 
 	metadata := note.Metadata
+	if metadataStringValue(metadata["ppt_render_mode"]) == pptRenderModeHTML || strings.Contains(metadataStringValue(metadata["slide_generation_renderer"]), "html") {
+		return false
+	}
+
 	status := strings.ToLower(strings.TrimSpace(metadataStringValue(metadata["slide_generation_status"])))
 	if status != "pending" && status != "running" {
 		return false
@@ -1945,6 +1894,11 @@ func (s *Server) maybeResumePPTSlideGeneration(note *Note) bool {
 		return false
 	}
 
+	if !s.isPPTSlideImageGenerationConfigured() {
+		s.markPPTSlideImageGenerationUnavailable(note, slides)
+		return false
+	}
+
 	assetUserID := strings.TrimSpace(metadataStringValue(metadata[internalNoteAssetUserKey]))
 	if started := s.startPPTSlideGeneration(note.ID, slides, assetUserID); started {
 		golog.Infof("resumed ppt slide generation for note %s (%d slides)", note.ID, len(slides))
@@ -1952,6 +1906,38 @@ func (s *Server) maybeResumePPTSlideGeneration(note *Note) bool {
 	}
 
 	return false
+}
+
+func (s *Server) markPPTSlideImageGenerationUnavailable(note *Note, slides []Slide) bool {
+	if s == nil || note == nil || len(slides) == 0 {
+		return false
+	}
+
+	count := len(slides)
+	metadata := cloneMetadata(note.Metadata)
+	slideSlots := coerceMetadataStringSlice(metadata["slides"], count)
+	metadata["ppt_render_mode"] = pptRenderModeMaster
+	metadata["slide_count"] = count
+	metadata["slides"] = slideSlots
+	metadata["generated_slide_count"] = countNonEmptyStrings(slideSlots)
+	metadata["processed_slide_count"] = count
+	metadata["failed_slide_count"] = 0
+	metadata["slide_generation_progress"] = 100
+	metadata["slide_generation_status"] = "completed"
+	metadata["slide_generation_message"] = fmt.Sprintf("%d개 슬라이드 마스터 덱을 표시합니다", count)
+	metadata["image_generation_disabled"] = true
+	delete(metadata, "image_error")
+
+	updated, err := s.store.UpdateNote(context.Background(), note.ID, note.Title, note.Content, metadata)
+	if err != nil {
+		golog.Warnf("failed to mark ppt image generation unavailable for note %s: %v", note.ID, err)
+		return false
+	}
+
+	note.Title = updated.Title
+	note.Content = updated.Content
+	note.Metadata = updated.Metadata
+	return true
 }
 
 func buildPPTDeckMetadata(slides []Slide) map[string]interface{} {
@@ -2027,6 +2013,10 @@ func (s *Server) shouldGeneratePPTSlideImages(slides []Slide) bool {
 	if len(slides) == 0 || len(slides) > maxPPTSlideImageCount {
 		return false
 	}
+	return s.isPPTSlideImageGenerationConfigured()
+}
+
+func (s *Server) isPPTSlideImageGenerationConfigured() bool {
 	if s == nil || s.agent == nil || s.agent.imageProvider == nil {
 		return false
 	}
@@ -3299,20 +3289,21 @@ func cloneMetadata(metadata map[string]interface{}) map[string]interface{} {
 
 func getTitleForType(t string) string {
 	titles := map[string]string{
-		"summary":     "요약",
-		"faq":         "자주 묻는 질문",
-		"study_guide": "학습 가이드",
-		"outline":     "개요",
-		"podcast":     "팟캐스트 스크립트",
-		"timeline":    "타임라인",
-		"glossary":    "용어집",
-		"quiz":        "퀴즈",
-		"infograph":   "인포그래픽",
-		"ppt":         "슬라이드",
-		"mindmap":     "마인드맵",
-		"insight":     "인사이트 보고서",
-		"data_table":  "데이터 표",
-		"data_chart":  "데이터 차트",
+		"summary":      "요약",
+		"faq":          "자주 묻는 질문",
+		"study_guide":  "학습 가이드",
+		"outline":      "개요",
+		"podcast":      "팟캐스트 스크립트",
+		"timeline":     "타임라인",
+		"glossary":     "용어집",
+		"quiz":         "퀴즈",
+		"infograph":    "인포그래픽",
+		"ppt":          "슬라이드",
+		"hwp_document": "한글 문서",
+		"mindmap":      "마인드맵",
+		"insight":      "인사이트 보고서",
+		"data_table":   "데이터 표",
+		"data_chart":   "데이터 차트",
 	}
 	if title, ok := titles[t]; ok {
 		return title

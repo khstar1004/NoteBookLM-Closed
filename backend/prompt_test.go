@@ -179,3 +179,42 @@ func TestDesignPromptsIncludeContextAndAntiSlopContracts(t *testing.T) {
 		t.Fatalf("infograph prompt = %q, should not expose untranslated Chinese text", infographPrompt)
 	}
 }
+
+func TestBuildPPTHTMLSlidePromptUsesReferenceDrivenSlideGrammar(t *testing.T) {
+	prompt := buildPPTHTMLSlidePrompt(
+		TransformationRequest{
+			Prompt: "육군참모총장 연혁을 고급 브리핑 덱으로 구성",
+			Style:  "muller-swiss",
+		},
+		getPPTTemplateStyle("muller-swiss"),
+		"대한민국 육군참모총장. 1991년 군 지휘체계 전환. 군조직법 및 군인사법.",
+		"",
+		3,
+		6,
+	)
+
+	checks := []string{
+		"기존 템플릿에 끼워 넣지 말고",
+		"이 슬라이드는 독립 iframe에서 렌더링됩니다",
+		"intentional variety",
+		"디자인 철학 후보",
+		"Swiss Modern",
+		"군사/정책/역사/지휘체계 자료라면 프리미엄 전략 브리핑 보드",
+		"역할: fact",
+		"one oversized number",
+	}
+	for _, want := range checks {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want %q", prompt, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(prompt), "playwright") {
+		t.Fatalf("prompt = %q, should not include Playwright dependency guidance", prompt)
+	}
+	if regexp.MustCompile(`[\x{4E00}-\x{9FFF}]`).MatchString(prompt) {
+		t.Fatalf("prompt = %q, should not expose untranslated Chinese text", prompt)
+	}
+	if strings.Contains(strings.ToLower(prompt), "huashu") {
+		t.Fatalf("prompt = %q, should not expose huashu name to generated slide model", prompt)
+	}
+}
