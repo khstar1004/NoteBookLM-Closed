@@ -62,8 +62,10 @@ func main() {
 	if err := backend.ValidateConfig(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "\n❌ Configuration Error:\n\n%v\n\n", err)
 		fmt.Fprintf(os.Stderr, "Required environment variables:\n")
-		fmt.Fprintf(os.Stderr, "  - OPENAI_API_KEY (for OpenAI) or\n")
-		fmt.Fprintf(os.Stderr, "  - OLLAMA_BASE_URL (for local Ollama)\n\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=ollama with OLLAMA_BASE_URL and OLLAMA_MODEL, or\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=openai with OPENAI_API_KEY, or\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=codex_cli with local Codex installed, or\n")
+		fmt.Fprintf(os.Stderr, "  - LLM_MODE=local_http with LOCAL_LLM_BASE_URL\n\n")
 		fmt.Fprintf(os.Stderr, "Optional:\n")
 		fmt.Fprintf(os.Stderr, "  - VECTOR_STORE_TYPE (default: sqlite)\n")
 		fmt.Fprintf(os.Stderr, "  - STORE_PATH (default: ./data/checkpoints.db)\n")
@@ -100,11 +102,8 @@ func runServerMode(cfg backend.Config) {
 
 	fmt.Printf("\n✅ ArmyNotebook v%s\n", Version)
 	fmt.Printf("📡 Server: http://%s:%s\n", cfg.ServerHost, cfg.ServerPort)
-	llmLabel := cfg.OpenAIModel
-	if cfg.IsOllama() {
-		llmLabel = fmt.Sprintf("%s (Ollama)", cfg.OllamaModel)
-	}
-	fmt.Printf("🤖 LLM: %s\n", llmLabel)
+	fmt.Printf("🤖 LLM: %s\n", cfg.LLMLabel())
+	fmt.Printf("🧭 LLM Mode: %s\n", cfg.EffectiveLLMMode())
 	fmt.Printf("📦 Vector Store: %s\n\n", cfg.VectorStoreType)
 
 	if err := server.Start(); err != nil {
@@ -206,8 +205,12 @@ func printUsage() {
 	fmt.Println("\n  # Ingest a file")
 	fmt.Println("  notex -ingest document.pdf -notebook 'My Notes'")
 	fmt.Println("\nEnvironment Variables:")
-	fmt.Println("  OPENAI_API_KEY      Your OpenAI API key")
+	fmt.Println("  LLM_MODE            Text LLM mode (default: ollama)")
 	fmt.Println("  OLLAMA_BASE_URL     Ollama server URL (default: http://localhost:11434)")
+	fmt.Println("  OLLAMA_MODEL        Ollama model (default: qwen3.5:9b)")
+	fmt.Println("  OLLAMA_THINK        Include Ollama thinking output (default: false)")
+	fmt.Println("  OLLAMA_NUM_PREDICT  Ollama response token budget (default: 8192)")
+	fmt.Println("  OPENAI_API_KEY      Your OpenAI API key")
 	fmt.Println("  OPENAI_MODEL        Model name (default: gpt-4o-mini)")
 	fmt.Println("  VECTOR_STORE_TYPE   Vector store type (default: sqlite)")
 	fmt.Println("  SERVER_PORT         Server port (default: 8080)")

@@ -37,9 +37,9 @@
 
     /* Radius */
     --radius-sm: 6px;
-    --radius-md: 10px;
-    --radius-lg: 16px;
-    --radius-xl: 20px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
     --radius-full: 9999px;
 
     /* Spacing */
@@ -203,6 +203,61 @@ body {
 
 .btn-new-notebook:active {
     transform: translateY(0);
+}
+
+.btn-hwp-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 44px;
+    padding: 0.45rem 0.9rem 0.45rem 0.55rem;
+    border: 1px solid #1d4ed8;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #0f172a;
+    text-decoration: none;
+    box-shadow: 0 8px 20px rgba(29, 78, 216, 0.12);
+    transition: transform var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+}
+
+.btn-hwp-primary:hover {
+    transform: translateY(-1px);
+    background: #f8fbff;
+    box-shadow: 0 10px 24px rgba(29, 78, 216, 0.18);
+}
+
+.btn-hwp-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 1rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.btn-hwp-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+.btn-hwp-copy strong {
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0;
+}
+
+.btn-hwp-copy small {
+    color: #475569;
+    font-size: 0.68rem;
+    letter-spacing: 0;
 }
 
 /* Main Grid */
@@ -554,7 +609,7 @@ body {
     border: 1px solid var(--border-color);
     border-radius: var(--radius-full);
     padding: 2px 4px 2px 16px;
-    margin-top: var(--space-lg);
+    margin-top: 0;
     transition: border-color var(--transition-normal);
 }
 
@@ -712,6 +767,18 @@ body {
     color: var(--text-primary);
     background: var(--bg-hover);
     border-color: var(--accent-primary);
+}
+
+.btn-danger-outline {
+    color: var(--accent-red);
+    border-color: rgba(239, 68, 68, 0.25);
+    background: rgba(239, 68, 68, 0.04);
+}
+
+.btn-danger-outline:hover {
+    color: #fff;
+    border-color: var(--accent-red);
+    background: var(--accent-red);
 }
 
 .btn-text {
@@ -1131,6 +1198,77 @@ body {
     color: var(--text-muted);
 }
 
+.notes-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+    padding: var(--space-md);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--bg-primary);
+}
+
+.notes-toolbar:empty {
+    display: none;
+}
+
+.notes-toolbar-main {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    flex-wrap: wrap;
+    flex: 1;
+}
+
+.notes-search {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-width: min(280px, 100%);
+    padding: 0 var(--space-sm);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+}
+
+.notes-search svg {
+    color: var(--text-light);
+    flex-shrink: 0;
+}
+
+.notes-search-input,
+.notes-filter-select {
+    font: inherit;
+    color: var(--text-primary);
+    border: none;
+    background: transparent;
+    outline: none;
+}
+
+.notes-search-input {
+    width: 100%;
+    min-height: 38px;
+}
+
+.notes-filter-select {
+    min-height: 38px;
+    padding: 0 var(--space-sm);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+}
+
+.notes-toolbar-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
 .compact-note-card {
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
@@ -1170,6 +1308,29 @@ body {
     transform: translateY(-2px);
     box-shadow: var(--shadow-md);
     border-color: var(--accent-primary);
+}
+
+.compact-note-card.is-pinned {
+    border-left-color: var(--accent-secondary);
+}
+
+.compact-note-card.selected {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12), var(--shadow-md);
+}
+
+.note-pinned-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    width: fit-content;
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    background: rgba(245, 158, 11, 0.12);
+    color: #b45309;
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    font-weight: 600;
 }
 
 .compact-note-card .note-type {
@@ -1282,6 +1443,90 @@ body {
     overflow-x: auto;
 }
 
+.ppt-status-banner {
+    margin: 0 0 1.25rem;
+    padding: 0.95rem 1rem;
+    border-radius: 18px;
+    border: 1px solid rgba(36, 92, 122, 0.18);
+    background: linear-gradient(135deg, rgba(36, 92, 122, 0.08), rgba(255, 255, 255, 0.96));
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+}
+
+.ppt-status-banner.is-warn {
+    border-color: rgba(166, 61, 64, 0.18);
+    background: linear-gradient(135deg, rgba(166, 61, 64, 0.08), rgba(255, 248, 246, 0.96));
+}
+
+.ppt-status-banner strong {
+    display: block;
+    font-size: 0.92rem;
+    margin-bottom: 0.25rem;
+}
+
+.ppt-status-banner p {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.ppt-status-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.9rem;
+}
+
+.ppt-status-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.45rem;
+}
+
+.ppt-status-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.42rem 0.72rem;
+    border-radius: 999px;
+    background: rgba(36, 92, 122, 0.1);
+    color: var(--ppt-primary, #245c7a);
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.ppt-status-banner.is-warn .ppt-status-pill {
+    background: rgba(166, 61, 64, 0.1);
+    color: #a63d40;
+}
+
+.ppt-status-progress {
+    margin-top: 0.9rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgba(36, 92, 122, 0.12);
+}
+
+.ppt-status-progress span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #245c7a 0%, #3c84a5 100%);
+    transition: width 240ms ease;
+}
+
+.ppt-status-banner.is-warn .ppt-status-progress {
+    background: rgba(166, 61, 64, 0.12);
+}
+
+.ppt-status-banner.is-warn .ppt-status-progress span {
+    background: linear-gradient(90deg, #a63d40 0%, #cf686b 100%);
+}
+
 .infographic-container {
     margin: 1.5rem 0;
     padding: var(--space-md);
@@ -1307,87 +1552,2573 @@ body {
     transform: scale(1.01);
 }
 
-/* PPT Viewer Styles */
-.ppt-viewer-container {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    background: #000;
-    border-radius: var(--radius-lg);
-    overflow: hidden;
+/* PPT Deck Styles */
+.ppt-deck-shell {
+    --ppt-surface: #f3f0e8;
+    --ppt-surface-strong: #1c2228;
+    --ppt-ink: #1f2328;
+    --ppt-primary: #245c7a;
+    --ppt-accent: #c48a2a;
+    --ppt-danger: #a63d40;
+    --ppt-muted: #6b7280;
+    --ppt-font-body: "SUIT", "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.055em;
+    --ppt-kicker-tracking: 0.18em;
+    --ppt-panel-radius: 24px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.76);
+    --ppt-panel-border: rgba(31, 35, 40, 0.08);
+    --ppt-panel-shadow: 0 12px 30px rgba(31, 35, 40, 0.08);
+    --ppt-poster-panel-bg: rgba(255, 255, 255, 0.08);
+    --ppt-poster-panel-border: rgba(255, 255, 255, 0.12);
+    --ppt-poster-panel-shadow: none;
+    --ppt-rail-gradient: linear-gradient(90deg, var(--ppt-primary), var(--ppt-accent));
+    --ppt-chip-bg: rgba(36, 92, 122, 0.09);
+    --ppt-chip-border: rgba(36, 92, 122, 0.12);
+    --ppt-doc-row-bg: rgba(36, 92, 122, 0.06);
+    --ppt-doc-row-strong-bg: rgba(36, 92, 122, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(36, 92, 122, 0.2), rgba(196, 138, 42, 0.24));
+    --ppt-surface-end: #fbfaf7;
+    --ppt-surface-glow: rgba(36, 92, 122, 0.08);
+    --ppt-poster-glow: rgba(255, 255, 255, 0.08);
     margin: 1.5rem 0;
+    padding: clamp(1rem, 2vw, 1.5rem);
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 24px;
     box-shadow: var(--shadow-lg);
 }
 
-.ppt-slides-wrapper {
-    width: 100%;
-    height: 100%;
-    position: relative;
+.ppt-deck-shell[data-ppt-template="basic-light"] {
+    --ppt-font-body: "Noto Sans KR", "IBM Plex Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "Noto Serif KR", "SUIT", serif;
+    --ppt-title-tracking: -0.055em;
+    --ppt-kicker-tracking: 0.24em;
+    --ppt-panel-radius: 3px;
+    --ppt-panel-bg: rgba(238, 229, 212, 0.72);
+    --ppt-panel-border: rgba(24, 19, 15, 0.08);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(169, 4, 11, 0.08);
+    --ppt-chip-border: rgba(169, 4, 11, 0.16);
+    --ppt-doc-row-bg: rgba(238, 229, 212, 0.72);
+    --ppt-doc-row-strong-bg: rgba(169, 4, 11, 0.08);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(169, 4, 11, 0.88), rgba(200, 164, 106, 0.34));
+    --ppt-rail-gradient: #a9040b;
+    --ppt-surface-end: #f0e7d8;
+    --ppt-surface-glow: rgba(169, 4, 11, 0.035);
+    --ppt-poster-glow: rgba(246, 241, 231, 0.08);
 }
 
-.ppt-slide {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    display: none;
+.ppt-deck-shell[data-ppt-template="forensic-board"] {
+    --ppt-font-body: "SUIT", "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif;
+}
+
+.ppt-deck-shell[data-ppt-template="pentagram-grid"] {
+    --ppt-font-body: "IBM Plex Sans KR", "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.075em;
+    --ppt-kicker-tracking: 0.16em;
+    --ppt-panel-radius: 6px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.94);
+    --ppt-panel-border: rgba(17, 17, 17, 0.16);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(217, 35, 35, 0.08);
+    --ppt-chip-border: rgba(217, 35, 35, 0.16);
+    --ppt-doc-row-bg: rgba(17, 17, 17, 0.04);
+    --ppt-doc-row-strong-bg: rgba(217, 35, 35, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(17, 17, 17, 0.9), rgba(217, 35, 35, 0.74));
+    --ppt-rail-gradient: #111111;
+    --ppt-surface-end: #f4f3ee;
+    --ppt-surface-glow: rgba(17, 17, 17, 0.03);
+    --ppt-poster-glow: rgba(217, 35, 35, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="fathom-data"] {
+    --ppt-font-body: "IBM Plex Sans KR", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "Noto Sans KR", "SUIT", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.045em;
+    --ppt-panel-radius: 14px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.9);
+    --ppt-panel-border: rgba(36, 59, 90, 0.14);
+    --ppt-panel-shadow: 0 12px 28px rgba(36, 59, 90, 0.07);
+    --ppt-chip-bg: rgba(43, 140, 153, 0.08);
+    --ppt-chip-border: rgba(43, 140, 153, 0.16);
+    --ppt-doc-row-bg: rgba(36, 59, 90, 0.05);
+    --ppt-doc-row-strong-bg: rgba(217, 130, 43, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(36, 59, 90, 0.2), rgba(43, 140, 153, 0.28));
+    --ppt-rail-gradient: linear-gradient(90deg, #243b5a, #2b8c99);
+    --ppt-surface-end: #f2f5f3;
+    --ppt-surface-glow: rgba(43, 140, 153, 0.08);
+    --ppt-poster-glow: rgba(43, 140, 153, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="muller-swiss"] {
+    --ppt-font-body: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.08em;
+    --ppt-kicker-tracking: 0.18em;
+    --ppt-panel-radius: 0;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.92);
+    --ppt-panel-border: rgba(17, 17, 17, 0.18);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(211, 54, 45, 0.08);
+    --ppt-chip-border: rgba(211, 54, 45, 0.16);
+    --ppt-doc-row-bg: rgba(17, 17, 17, 0.04);
+    --ppt-doc-row-strong-bg: rgba(31, 95, 168, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, #111111, #d3362d);
+    --ppt-rail-gradient: #d3362d;
+    --ppt-surface-end: #f0eee7;
+    --ppt-surface-glow: rgba(211, 54, 45, 0.06);
+    --ppt-poster-glow: rgba(211, 54, 45, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="takram-system"] {
+    --ppt-font-body: "IBM Plex Sans KR", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "IBM Plex Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.055em;
+    --ppt-panel-radius: 18px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.88);
+    --ppt-panel-border: rgba(50, 103, 168, 0.13);
+    --ppt-panel-shadow: 0 14px 32px rgba(23, 33, 43, 0.07);
+    --ppt-chip-bg: rgba(50, 103, 168, 0.08);
+    --ppt-chip-border: rgba(50, 103, 168, 0.14);
+    --ppt-doc-row-bg: rgba(50, 103, 168, 0.05);
+    --ppt-doc-row-strong-bg: rgba(47, 143, 131, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(50, 103, 168, 0.24), rgba(47, 143, 131, 0.26));
+    --ppt-rail-gradient: linear-gradient(90deg, #3267a8, #2f8f83);
+    --ppt-surface-end: #eef3f7;
+    --ppt-surface-glow: rgba(50, 103, 168, 0.08);
+    --ppt-poster-glow: rgba(50, 103, 168, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="quiet-minimal"] {
+    --ppt-font-body: "Noto Sans KR", "IBM Plex Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "Noto Serif KR", "SUIT", serif;
+    --ppt-title-tracking: -0.05em;
+    --ppt-panel-radius: 10px;
+    --ppt-panel-bg: rgba(255, 252, 244, 0.72);
+    --ppt-panel-border: rgba(42, 39, 34, 0.1);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(168, 181, 160, 0.13);
+    --ppt-chip-border: rgba(168, 181, 160, 0.18);
+    --ppt-doc-row-bg: rgba(42, 39, 34, 0.035);
+    --ppt-doc-row-strong-bg: rgba(168, 181, 160, 0.11);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(42, 39, 34, 0.18), rgba(168, 181, 160, 0.24));
+    --ppt-rail-gradient: rgba(42, 39, 34, 0.26);
+    --ppt-surface-end: #f2ecdf;
+    --ppt-surface-glow: rgba(42, 39, 34, 0.025);
+    --ppt-poster-glow: rgba(168, 181, 160, 0.06);
+}
+
+.ppt-deck-shell[data-ppt-template="slidev-editorial"] {
+    --ppt-font-body: "IBM Plex Sans KR", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "Noto Serif KR", "SUIT", serif;
+    --ppt-title-tracking: -0.065em;
+    --ppt-panel-radius: 28px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.82);
+    --ppt-panel-shadow: 0 18px 42px rgba(15, 23, 42, 0.1);
+    --ppt-chip-bg: rgba(37, 99, 235, 0.08);
+    --ppt-chip-border: rgba(37, 99, 235, 0.14);
+    --ppt-doc-row-bg: rgba(37, 99, 235, 0.05);
+    --ppt-doc-row-strong-bg: rgba(249, 115, 22, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(37, 99, 235, 0.22), rgba(249, 115, 22, 0.26));
+}
+
+.ppt-deck-shell[data-ppt-template="marp-gaia"] {
+    --ppt-font-body: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-panel-radius: 18px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.96);
+    --ppt-panel-shadow: 0 10px 24px rgba(15, 118, 110, 0.08);
+    --ppt-chip-bg: rgba(15, 118, 110, 0.08);
+    --ppt-chip-border: rgba(15, 118, 110, 0.14);
+    --ppt-doc-row-bg: rgba(15, 118, 110, 0.06);
+    --ppt-doc-row-strong-bg: rgba(234, 179, 8, 0.12);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(15, 118, 110, 0.18), rgba(234, 179, 8, 0.24));
+}
+
+.ppt-deck-shell[data-ppt-template="reveal-swiss"] {
+    --ppt-font-body: "IBM Plex Sans KR", "SUIT", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "IBM Plex Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.07em;
+    --ppt-panel-radius: 16px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.86);
+    --ppt-panel-border: rgba(17, 24, 39, 0.12);
+    --ppt-panel-shadow: 0 16px 30px rgba(17, 24, 39, 0.08);
+    --ppt-chip-bg: rgba(17, 24, 39, 0.06);
+    --ppt-chip-border: rgba(17, 24, 39, 0.12);
+    --ppt-doc-row-bg: rgba(17, 24, 39, 0.05);
+    --ppt-doc-row-strong-bg: rgba(217, 72, 95, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(17, 24, 39, 0.22), rgba(217, 72, 95, 0.26));
+}
+
+.ppt-deck-shell[data-ppt-template="master-slate"] {
+    --ppt-font-body: "IBM Plex Sans KR", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "IBM Plex Sans KR", "Segoe UI", sans-serif;
+    --ppt-panel-radius: 20px;
+    --ppt-panel-bg: rgba(248, 250, 252, 0.94);
+    --ppt-panel-shadow: 0 16px 34px rgba(52, 84, 122, 0.08);
+    --ppt-chip-bg: rgba(52, 84, 122, 0.08);
+    --ppt-chip-border: rgba(52, 84, 122, 0.14);
+    --ppt-doc-row-bg: rgba(52, 84, 122, 0.06);
+    --ppt-doc-row-strong-bg: rgba(183, 121, 31, 0.12);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(52, 84, 122, 0.18), rgba(183, 121, 31, 0.24));
+}
+
+.ppt-deck-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-lg);
+    margin-bottom: var(--space-lg);
+}
+
+.ppt-deck-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    min-width: 0;
+}
+
+.ppt-deck-kicker {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ppt-primary);
+}
+
+.ppt-deck-title {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.ppt-deck-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.ppt-deck-badge {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-}
-
-.ppt-slide.active {
-    display: flex;
-}
-
-.ppt-slide img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-}
-
-.ppt-slide-counter {
-    position: absolute;
-    bottom: var(--space-md);
-    right: var(--space-md);
-    background: rgba(0, 0, 0, 0.5);
-    color: white;
-    padding: 2px 10px;
-    border-radius: var(--radius-full);
-    font-family: var(--font-mono);
+    padding: 0.45rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--ppt-chip-border);
+    background: var(--ppt-chip-bg);
+    color: var(--ppt-primary);
     font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
 }
 
-.ppt-controls {
-    position: absolute;
-    top: 50%;
-    width: 100%;
+.ppt-deck-layout {
+    display: grid;
+    grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+    gap: var(--space-xl);
+    align-items: start;
+}
+
+.ppt-slide-nav {
+    position: sticky;
+    top: var(--space-md);
     display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: calc(100vh - 220px);
+    overflow-y: auto;
+    padding-right: 0.25rem;
+}
+
+.ppt-nav-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.75rem;
+    align-items: center;
+    width: 100%;
+    padding: 0.9rem 1rem;
+    border-radius: 18px;
+    border: 1px solid var(--border-color);
+    background: #ffffff;
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+}
+
+.ppt-nav-item:hover {
+    transform: translateY(-1px);
+    border-color: var(--ppt-chip-border);
+    box-shadow: var(--shadow-sm);
+}
+
+.ppt-nav-item.active {
+    border-color: var(--ppt-chip-border);
+    background: var(--ppt-chip-bg);
+    box-shadow: var(--shadow-sm);
+}
+
+.ppt-nav-index {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 999px;
+    background: var(--ppt-surface);
+    color: var(--ppt-primary);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.ppt-nav-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+
+.ppt-nav-copy strong {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ppt-nav-copy span {
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+
+.ppt-nav-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.3rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(107, 114, 128, 0.12);
+    color: var(--text-secondary);
+    font-size: 0.68rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.ppt-nav-state.is-ready {
+    background: rgba(36, 92, 122, 0.12);
+    color: var(--ppt-primary);
+}
+
+.ppt-nav-state.is-live {
+    background: rgba(196, 138, 42, 0.16);
+    color: var(--ppt-accent);
+}
+
+.ppt-stage-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    min-width: 0;
+}
+
+.ppt-stage-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    scroll-margin-top: 1rem;
+}
+
+.ppt-stage-meta {
+    display: flex;
+    align-items: flex-start;
     justify-content: space-between;
-    transform: translateY(-50%);
-    padding: 0 var(--space-md);
+    flex-wrap: wrap;
+    gap: var(--space-md);
+}
+
+.ppt-stage-caption {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.ppt-stage-index {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ppt-primary);
+}
+
+.ppt-stage-title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.ppt-stage-summary {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.ppt-stage-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    padding: 0.45rem 0.7rem;
+    border-radius: 999px;
+    background: rgba(107, 114, 128, 0.12);
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.ppt-stage-state.is-ready {
+    background: rgba(36, 92, 122, 0.12);
+    color: var(--ppt-primary);
+}
+
+.ppt-stage-state.is-live {
+    background: rgba(196, 138, 42, 0.16);
+    color: var(--ppt-accent);
+}
+
+.ppt-stage-open {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem 0.8rem;
+    border-radius: 999px;
+    background: var(--ppt-chip-bg);
+    color: var(--ppt-primary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.ppt-stage-open:hover {
+    background: color-mix(in srgb, var(--ppt-primary) 14%, white);
+}
+
+.ppt-stage-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    --ppt-stage-base-width: 1600;
+    --ppt-stage-base-height: 900;
+    --ppt-stage-scale: 1;
+    overflow: hidden;
+    border-radius: 24px;
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    box-shadow: var(--shadow-lg);
+}
+
+.ppt-stage-canvas {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: calc(var(--ppt-stage-base-width) * 1px);
+    height: calc(var(--ppt-stage-base-height) * 1px);
+    transform-origin: top left;
+    transform: scale(var(--ppt-stage-scale));
+    will-change: transform;
+}
+
+.ppt-stage-frame--image {
+    background: #0f1720;
+}
+
+.ppt-stage-frame--image img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #0f1720;
+}
+
+.ppt-stage-frame--outline {
+    background: linear-gradient(145deg, var(--ppt-surface) 0%, var(--ppt-surface-end) 100%);
+    color: var(--ppt-ink);
+}
+
+.ppt-stage-frame--outline.is-poster {
+    background: linear-gradient(145deg, var(--ppt-surface-strong) 0%, #2a333d 68%, #1c2228 100%);
+    color: #f8f4ec;
+}
+
+.ppt-stage-frame--rendering {
+    position: relative;
+    background:
+        radial-gradient(circle at 18% 20%, rgba(255, 197, 92, 0.16), transparent 22%),
+        linear-gradient(135deg, #0f1a28 0%, #1b2636 52%, #22334b 100%);
+    color: #f4ead8;
+}
+
+.ppt-stage-frame--rendering.is-poster {
+    background:
+        radial-gradient(circle at 50% 12%, rgba(255, 197, 92, 0.18), transparent 20%),
+        linear-gradient(135deg, #0b1420 0%, #182230 56%, #24364f 100%);
+}
+
+.ppt-render-slide {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+    padding: 2rem;
+    overflow: hidden;
+}
+
+.ppt-render-grid,
+.ppt-render-glow {
+    position: absolute;
+    inset: 0;
     pointer-events: none;
 }
 
-.btn-ppt-nav {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.2);
-    backdrop-filter: blur(4px);
-    border: none;
-    color: white;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all var(--transition-normal);
-    pointer-events: auto;
+.ppt-render-grid {
+    background-image:
+        linear-gradient(rgba(223, 188, 120, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(223, 188, 120, 0.08) 1px, transparent 1px);
+    background-size: 28px 28px;
+    opacity: 0.22;
 }
 
-.btn-ppt-nav:hover {
-    background: rgba(255, 255, 255, 0.4);
-    transform: scale(1.1);
+.ppt-render-glow {
+    background:
+        linear-gradient(90deg, transparent 0 56%, rgba(255, 255, 255, 0.06) 56% 74%, transparent 74% 100%),
+        radial-gradient(circle at 82% 28%, rgba(255, 197, 92, 0.22), transparent 18%);
+}
+
+.ppt-render-topbar {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.ppt-render-kicker {
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #7ea2ff;
+}
+
+.ppt-render-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #ffd39a;
+    font-size: 0.72rem;
+    font-weight: 800;
+    white-space: nowrap;
+    backdrop-filter: blur(10px);
+}
+
+.ppt-render-body {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+    gap: 1rem;
+    flex: 1;
+    min-height: 0;
+}
+
+.ppt-render-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    justify-content: center;
+    min-width: 0;
+}
+
+.ppt-render-title {
+    margin: 0;
+    max-width: 10ch;
+    font-family: "Noto Serif KR", "SUIT", serif;
+    font-size: 4.5rem;
+    line-height: 0.96;
+    letter-spacing: -0.065em;
+    color: #f7eddc;
+    text-shadow: 0 12px 32px rgba(9, 14, 22, 0.38);
+}
+
+.ppt-render-caption {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: rgba(244, 234, 216, 0.78);
+}
+
+.ppt-render-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+}
+
+.ppt-render-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 1.9rem;
+    padding: 0.34rem 0.72rem;
+    border-radius: 999px;
+    border: 1px solid rgba(223, 188, 120, 0.16);
+    background: rgba(255, 197, 92, 0.08);
+    color: #f4d8a1;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.ppt-render-panels {
+    position: relative;
+    display: grid;
+    gap: 0.9rem;
+    align-content: stretch;
+    min-width: 0;
+}
+
+.ppt-render-panels.is-cover,
+.ppt-render-panels.is-end,
+.ppt-render-panels.is-section,
+.ppt-render-panels.is-board {
+    grid-template-rows: 1.2fr 1fr auto;
+}
+
+.ppt-render-panels.is-timeline {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: 1fr auto;
+    align-items: end;
+}
+
+.ppt-render-panel {
+    position: relative;
+    display: block;
+    min-height: 0;
+    border-radius: 24px;
+    border: 1px solid rgba(223, 188, 120, 0.16);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04)),
+        rgba(18, 28, 42, 0.72);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.ppt-render-panel::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 4px;
+    border-radius: 24px 24px 0 0;
+    background: linear-gradient(90deg, #5a8cff, #ff9f53);
+}
+
+.ppt-render-panel.is-hero {
+    min-height: 180px;
+}
+
+.ppt-render-panel.is-side {
+    min-height: 110px;
+}
+
+.ppt-render-panel.is-footer {
+    min-height: 60px;
+}
+
+.ppt-render-panels.is-timeline .ppt-render-panel.is-hero,
+.ppt-render-panels.is-timeline .ppt-render-panel.is-side,
+.ppt-render-panels.is-timeline .ppt-render-panel.is-footer {
+    min-height: 140px;
+}
+
+.ppt-forensic-backdrop {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.ppt-forensic-paper,
+.ppt-forensic-grid {
+    position: absolute;
+    border-radius: 28px;
+}
+
+.ppt-forensic-paper {
+    background: rgba(255, 255, 255, 0.34);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.ppt-forensic-paper.paper-a {
+    inset: 10% 36% 42% 8%;
+    transform: rotate(-2.5deg);
+}
+
+.ppt-forensic-paper.paper-b {
+    inset: 16% 8% 18% 52%;
+    transform: rotate(2deg);
+}
+
+.ppt-forensic-grid {
+    inset: 0;
+    background-image:
+        linear-gradient(rgba(36, 92, 122, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(36, 92, 122, 0.06) 1px, transparent 1px);
+    background-size: 36px 36px;
+    opacity: 0.45;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-paper {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-grid {
+    background-image:
+        linear-gradient(rgba(248, 244, 236, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(248, 244, 236, 0.08) 1px, transparent 1px);
+    opacity: 0.36;
+}
+
+.ppt-forensic-slide {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+    padding: 1.9rem;
+}
+
+.ppt-forensic-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.ppt-forensic-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    min-width: 0;
+}
+
+.ppt-forensic-kicker {
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ppt-primary);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-kicker {
+    color: rgba(248, 244, 236, 0.72);
+}
+
+.ppt-forensic-title {
+    margin: 0;
+    font-size: 3rem;
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+    color: currentColor;
+}
+
+.ppt-forensic-live {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem 0.7rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.6);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    font-size: 0.72rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.ppt-forensic-live.is-live {
+    color: var(--ppt-accent);
+}
+
+.ppt-forensic-live.is-outline {
+    color: var(--ppt-muted);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-live {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: rgba(248, 244, 236, 0.78);
+}
+
+.ppt-forensic-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+
+.ppt-forensic-body--poster,
+.ppt-forensic-body--timeline,
+.ppt-forensic-body--board,
+.ppt-forensic-body--summary {
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.ppt-forensic-poster-grid,
+.ppt-forensic-summary-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
+    gap: 1rem;
+    flex: 1;
+    min-height: 0;
+}
+
+.ppt-forensic-copy-block,
+.ppt-forensic-brief-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    min-width: 0;
+    padding: 1rem 1.1rem;
+    border-radius: 22px;
+    background: rgba(255, 255, 255, 0.58);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.ppt-forensic-brief-card {
+    min-height: 0;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-copy-block,
+.ppt-stage-frame--outline.is-poster .ppt-forensic-brief-card {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-forensic-brief-eyebrow {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ppt-muted);
+}
+
+.ppt-forensic-subtitle {
+    margin: 0;
+    font-size: 1.14rem;
+    line-height: 1.6;
+    color: currentColor;
+    opacity: 0.92;
+}
+
+.ppt-forensic-narrative {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.72;
+    color: inherit;
+    opacity: 0.82;
+}
+
+.ppt-forensic-metric-strip,
+.ppt-forensic-tag-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+}
+
+.ppt-forensic-metric-pill,
+.ppt-forensic-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.2rem;
+    padding: 0.45rem 0.8rem;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.62);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    color: inherit;
+    font-size: 0.8rem;
+    font-weight: 800;
+    line-height: 1.2;
+}
+
+.ppt-forensic-tag {
+    min-height: 2rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-metric-pill,
+.ppt-stage-frame--outline.is-poster .ppt-forensic-tag {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-forensic-card-collection {
+    display: grid;
+    gap: 0.8rem;
+    align-content: start;
+}
+
+.ppt-forensic-card-collection.is-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ppt-forensic-card-collection.is-stack {
+    grid-template-columns: 1fr;
+}
+
+.ppt-forensic-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-height: 0;
+    padding: 0.95rem 1rem;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.64);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+}
+
+.ppt-forensic-card.is-plain {
+    justify-content: center;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-card {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-forensic-card-label {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ppt-muted);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-card-label {
+    color: rgba(248, 244, 236, 0.68);
+}
+
+.ppt-forensic-card-value {
+    font-size: 0.94rem;
+    line-height: 1.58;
+    color: currentColor;
+}
+
+.ppt-forensic-timeline-rail {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.8rem;
+}
+
+.ppt-forensic-timeline-rail::before {
+    content: "";
+    position: absolute;
+    left: 1.2rem;
+    right: 1.2rem;
+    top: 1.45rem;
+    height: 2px;
+    background: linear-gradient(90deg, rgba(36, 92, 122, 0.24), rgba(196, 138, 42, 0.28));
+}
+
+.ppt-forensic-timeline-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-height: 0;
+    padding: 2.2rem 1rem 1rem;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.66);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+}
+
+.ppt-forensic-timeline-card::before {
+    content: "";
+    position: absolute;
+    top: 1.08rem;
+    left: 1rem;
+    width: 0.72rem;
+    height: 0.72rem;
+    border-radius: 999px;
+    background: var(--ppt-accent);
+    box-shadow: 0 0 0 6px rgba(196, 138, 42, 0.12);
+}
+
+.ppt-forensic-timeline-marker {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--ppt-primary);
+}
+
+.ppt-forensic-timeline-heading {
+    font-size: 0.92rem;
+    line-height: 1.45;
+    color: currentColor;
+}
+
+.ppt-forensic-timeline-card p {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.58;
+    color: inherit;
+    opacity: 0.84;
+}
+
+.ppt-forensic-body--board .ppt-forensic-card-collection.is-grid {
+    flex: 1;
+}
+
+.ppt-forensic-body--summary .ppt-forensic-tag-cloud,
+.ppt-forensic-body--timeline .ppt-forensic-tag-cloud,
+.ppt-forensic-body--poster .ppt-forensic-tag-cloud {
+    margin-top: auto;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-forensic-timeline-card {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-master-slide {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+    padding: 2rem;
+    font-family: var(--ppt-font-body);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0)),
+        radial-gradient(circle at top left, var(--ppt-surface-glow), transparent 42%),
+        linear-gradient(180deg, var(--ppt-surface) 0%, var(--ppt-surface-end) 100%);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame {
+    border-radius: 10px;
+    border: 1px solid rgba(24, 19, 15, 0.12);
+    box-shadow: 0 28px 70px rgba(70, 55, 34, 0.16);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline {
+    background: #f6f1e7;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster {
+    background: #a9040b;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide {
+    gap: 1.15rem;
+    padding: 2.25rem 2.45rem 2.05rem;
+    background:
+        radial-gradient(circle at 8% 10%, rgba(169, 4, 11, 0.045), transparent 18%),
+        linear-gradient(180deg, #f8f2e7 0%, #f1e7d8 100%);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-slide {
+    background:
+        linear-gradient(90deg, rgba(0, 0, 0, 0.06) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+        #a9040b;
+    background-size: 42px 42px, 42px 42px, auto;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide::before {
+    inset: 1.05rem;
+    border-radius: 7px;
+    border-color: rgba(24, 19, 15, 0.12);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-slide::before {
+    border-color: rgba(246, 241, 231, 0.26);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-topbar {
+    position: relative;
+    z-index: 1;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(24, 19, 15, 0.14);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-topbar {
+    border-bottom-color: rgba(246, 241, 231, 0.3);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-kicker {
+    color: var(--ppt-primary);
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-kicker,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-eyebrow {
+    color: rgba(246, 241, 231, 0.72);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-title {
+    position: relative;
+    z-index: 1;
+    max-width: 13ch;
+    color: #18130f;
+    font-size: 4.7rem;
+    font-weight: 900;
+    line-height: 0.94;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide.is-cover .ppt-master-title,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide.is-end .ppt-master-title {
+    max-width: 8.5ch;
+    font-size: 6.4rem;
+    line-height: 0.9;
+    color: #f8f2e7;
+}
+
+.ppt-master-big-number {
+    display: block;
+    margin: -0.4rem 0 0.25rem;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 8.6rem;
+    line-height: 0.85;
+    font-weight: 900;
+    letter-spacing: -0.09em;
+    color: var(--ppt-primary);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-big-number {
+    color: #f8f2e7;
+    text-shadow: 0 18px 50px rgba(0, 0, 0, 0.2);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-layout.is-cover {
+    grid-template-columns: minmax(0, 0.82fr) minmax(420px, 1.18fr);
+    gap: 1.25rem;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-main-grid {
+    grid-template-columns: minmax(0, 0.84fr) minmax(420px, 1.16fr);
+    gap: 1rem;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-hero,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-copy-panel,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-footnote,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card {
+    border-radius: 4px;
+    border: 1px solid rgba(24, 19, 15, 0.09);
+    background: rgba(238, 229, 212, 0.76);
+    box-shadow: none;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-hero,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-copy-panel,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-doc,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-footnote,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-card {
+    background: rgba(246, 241, 231, 0.1);
+    border-color: rgba(246, 241, 231, 0.2);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-hero {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    background: transparent;
+    border: 0;
+    padding: 0.2rem 0 0;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card::before,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-summary-strip::before,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-footnote::before,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc::before {
+    height: 2px;
+    border-radius: 0;
+    background: var(--ppt-primary);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card-label,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-timeline-marker,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc-head {
+    color: var(--ppt-primary);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card-value,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc-row p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-copy-panel p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-lead,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-body {
+    color: #18130f;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-card-value,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-doc-row p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-copy-panel p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-lead,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-body {
+    color: #f8f2e7;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc-row {
+    border-radius: 2px;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-chip {
+    border-radius: 2px;
+    min-height: 1.7rem;
+    color: var(--ppt-primary);
+}
+
+.ppt-publication-slide {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid rgba(24, 19, 15, 0.16);
+    border-radius: 10px;
+    background:
+        linear-gradient(90deg, rgba(169, 4, 11, 0.045) 1px, transparent 1px) 0 0 / 56px 100%,
+        linear-gradient(rgba(24, 19, 15, 0.035) 1px, transparent 1px) 0 0 / 100% 34px,
+        radial-gradient(circle at 88% 18%, rgba(169, 4, 11, 0.1), transparent 28%),
+        #f7f0e3;
+    color: #18130f;
+    box-shadow: 0 22px 55px rgba(24, 19, 15, 0.08);
+    padding: 36px 42px 34px;
+}
+
+.ppt-publication-slide::before {
+    content: '';
+    position: absolute;
+    inset: 18px;
+    border: 1px solid rgba(169, 4, 11, 0.12);
+    pointer-events: none;
+}
+
+.ppt-publication-slide.is-cover,
+.ppt-publication-slide.is-end {
+    background:
+        linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 56px 100%,
+        linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px) 0 0 / 100% 34px,
+        radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.18), transparent 30%),
+        #a9040b;
+    color: #fff8ea;
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.ppt-publication-header {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #1e63ff;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-header,
+.ppt-publication-slide.is-end .ppt-publication-header {
+    color: rgba(255, 248, 234, 0.88);
+}
+
+.ppt-publication-rule {
+    position: relative;
+    z-index: 1;
+    height: 2px;
+    margin: 20px 0 18px;
+    background: linear-gradient(90deg, #1e63ff 0 74%, #a9040b 74% 100%);
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-rule,
+.ppt-publication-slide.is-end .ppt-publication-rule {
+    background: linear-gradient(90deg, #fff8ea 0 64%, rgba(255, 248, 234, 0.36) 64% 100%);
+}
+
+.ppt-publication-body {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1.02fr) minmax(360px, 0.98fr);
+    gap: 28px;
+    min-height: 620px;
+}
+
+.ppt-publication-index {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+}
+
+.ppt-publication-index strong {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(5rem, 8.4vw, 8.6rem);
+    line-height: 0.78;
+    color: #a9040b;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-index strong,
+.ppt-publication-slide.is-end .ppt-publication-index strong {
+    color: #fff8ea;
+}
+
+.ppt-publication-metrics {
+    display: grid;
+    gap: 7px;
+}
+
+.ppt-publication-metrics span {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    border-top: 1px solid rgba(169, 4, 11, 0.22);
+    padding-top: 7px;
+}
+
+.ppt-publication-metrics b {
+    font-size: 0.92rem;
+}
+
+.ppt-publication-metrics small {
+    color: #7c7163;
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+
+.ppt-publication-copy {
+    min-width: 0;
+}
+
+.ppt-publication-copy h3 {
+    max-width: 760px;
+    margin: 0;
+    font-family: Georgia, 'Noto Serif KR', 'Times New Roman', serif;
+    font-size: clamp(3.35rem, 5.7vw, 6rem);
+    font-weight: 900;
+    line-height: 0.88;
+    letter-spacing: 0;
+    word-break: keep-all;
+}
+
+.ppt-publication-lead {
+    max-width: 690px;
+    margin: 24px 0 0;
+    font-size: 1rem;
+    font-weight: 750;
+    line-height: 1.58;
+    color: rgba(24, 19, 15, 0.84);
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-lead,
+.ppt-publication-slide.is-end .ppt-publication-lead {
+    color: rgba(255, 248, 234, 0.9);
+}
+
+.ppt-publication-evidence {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(112px, auto);
+    gap: 14px;
+    align-content: start;
+}
+
+.ppt-publication-note {
+    min-width: 0;
+    border-top: 3px solid #1e63ff;
+    background: rgba(246, 232, 211, 0.72);
+    padding: 15px 17px 18px;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-note,
+.ppt-publication-slide.is-end .ppt-publication-note {
+    border-top-color: #fff8ea;
+    background: rgba(255, 248, 234, 0.14);
+}
+
+.ppt-publication-note-index {
+    display: block;
+    margin-bottom: 10px;
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.6rem;
+    font-weight: 900;
+    line-height: 1;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-note-index,
+.ppt-publication-slide.is-end .ppt-publication-note-index {
+    color: #fff8ea;
+}
+
+.ppt-publication-note p {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 720;
+    line-height: 1.5;
+    color: inherit;
+    word-break: keep-all;
+}
+
+.ppt-publication-footer {
+    position: absolute;
+    z-index: 1;
+    left: 42px;
+    right: 42px;
+    bottom: 24px;
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    color: rgba(24, 19, 15, 0.58);
+    font-size: 0.68rem;
+    font-weight: 750;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-footer,
+.ppt-publication-slide.is-end .ppt-publication-footer {
+    color: rgba(255, 248, 234, 0.68);
+}
+
+.ppt-publication-state {
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 4px 10px;
+}
+
+.ppt-deck-shell--html {
+    background: #f7f7f4;
+}
+
+.ppt-html-deck-wrap {
+    width: 100%;
+    height: min(82vh, 980px);
+    min-height: 620px;
+    overflow: hidden;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 14px;
+    background: #111;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
+}
+
+.ppt-html-deck-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #111;
+}
+
+.ppt-publication-slide.is-family-command {
+    background:
+        linear-gradient(90deg, rgba(198, 163, 91, 0.08) 1px, transparent 1px) 0 0 / 54px 100%,
+        linear-gradient(rgba(198, 163, 91, 0.06) 1px, transparent 1px) 0 0 / 100% 32px,
+        radial-gradient(circle at 78% 18%, rgba(198, 163, 91, 0.22), transparent 26%),
+        #17221d;
+    color: #f8eed8;
+    border-color: rgba(198, 163, 91, 0.34);
+}
+
+.ppt-publication-slide.is-family-dossier {
+    background:
+        linear-gradient(90deg, rgba(37, 92, 122, 0.05) 1px, transparent 1px) 0 0 / 50px 100%,
+        linear-gradient(rgba(36, 92, 122, 0.035) 1px, transparent 1px) 0 0 / 100% 30px,
+        #f4efe4;
+    color: #20242a;
+    border-color: rgba(36, 92, 122, 0.24);
+}
+
+.ppt-publication-slide.is-family-data {
+    background:
+        linear-gradient(90deg, rgba(43, 140, 153, 0.06) 1px, transparent 1px) 0 0 / 44px 100%,
+        linear-gradient(rgba(23, 32, 51, 0.04) 1px, transparent 1px) 0 0 / 100% 28px,
+        radial-gradient(circle at 80% 22%, rgba(43, 140, 153, 0.16), transparent 24%),
+        #f7f9f7;
+    color: #172033;
+    border-color: rgba(43, 140, 153, 0.25);
+}
+
+.ppt-publication-slide.is-family-swiss {
+    background:
+        linear-gradient(90deg, rgba(17, 17, 17, 0.05) 1px, transparent 1px) 0 0 / 62px 100%,
+        #fbfaf5;
+    color: #111111;
+    border-color: rgba(17, 17, 17, 0.24);
+}
+
+.ppt-publication-slide.is-family-quiet {
+    background:
+        linear-gradient(90deg, rgba(42, 39, 34, 0.035) 1px, transparent 1px) 0 0 / 72px 100%,
+        #f9f4ea;
+    color: #1d1b18;
+    border-color: rgba(42, 39, 34, 0.14);
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-header,
+.ppt-publication-slide.is-family-command .ppt-publication-note-index,
+.ppt-publication-slide.is-family-command .ppt-publication-index strong,
+.ppt-publication-slide.is-family-command .ppt-publication-super {
+    color: #c6a35b;
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-rule,
+.ppt-publication-slide.is-family-command .ppt-publication-note {
+    border-color: #c6a35b;
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-rule {
+    background: linear-gradient(90deg, #c6a35b 0 68%, rgba(248, 238, 216, 0.28) 68% 100%);
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-note {
+    background: rgba(248, 238, 216, 0.1);
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-lead,
+.ppt-publication-slide.is-family-command .ppt-publication-footer,
+.ppt-publication-slide.is-family-command .ppt-publication-metrics small {
+    color: rgba(248, 238, 216, 0.72);
+}
+
+.ppt-publication-slide.is-family-dossier .ppt-publication-header,
+.ppt-publication-slide.is-family-dossier .ppt-publication-note-index,
+.ppt-publication-slide.is-family-dossier .ppt-publication-index strong,
+.ppt-publication-slide.is-family-dossier .ppt-publication-super {
+    color: #245c7a;
+}
+
+.ppt-publication-slide.is-family-dossier .ppt-publication-rule {
+    background: linear-gradient(90deg, #245c7a 0 70%, #c48a2a 70% 100%);
+}
+
+.ppt-publication-slide.is-family-dossier .ppt-publication-note {
+    border-top-color: #245c7a;
+    background: rgba(232, 221, 202, 0.76);
+}
+
+.ppt-publication-slide.is-family-data .ppt-publication-header,
+.ppt-publication-slide.is-family-data .ppt-publication-note-index,
+.ppt-publication-slide.is-family-data .ppt-publication-index strong,
+.ppt-publication-slide.is-family-data .ppt-publication-super {
+    color: #2b8c99;
+}
+
+.ppt-publication-slide.is-family-data .ppt-publication-rule {
+    background: linear-gradient(90deg, #2b8c99 0 72%, #d9822b 72% 100%);
+}
+
+.ppt-publication-slide.is-family-data .ppt-publication-note {
+    border-top-color: #2b8c99;
+    background: rgba(225, 238, 238, 0.78);
+}
+
+.ppt-publication-slide.is-family-swiss .ppt-publication-header,
+.ppt-publication-slide.is-family-swiss .ppt-publication-note-index,
+.ppt-publication-slide.is-family-swiss .ppt-publication-index strong,
+.ppt-publication-slide.is-family-swiss .ppt-publication-super {
+    color: #d3362d;
+}
+
+.ppt-publication-slide.is-family-swiss .ppt-publication-rule {
+    background: linear-gradient(90deg, #111111 0 78%, #d3362d 78% 100%);
+}
+
+.ppt-publication-slide.is-family-swiss .ppt-publication-note {
+    border-top-color: #111111;
+    background: rgba(17, 17, 17, 0.055);
+}
+
+.ppt-publication-slide.is-family-quiet .ppt-publication-header,
+.ppt-publication-slide.is-family-quiet .ppt-publication-note-index,
+.ppt-publication-slide.is-family-quiet .ppt-publication-index strong,
+.ppt-publication-slide.is-family-quiet .ppt-publication-super {
+    color: #6f7c63;
+}
+
+.ppt-publication-slide.is-family-quiet .ppt-publication-rule {
+    background: linear-gradient(90deg, #2a2722 0 42%, rgba(111, 124, 99, 0.45) 42% 100%);
+}
+
+.ppt-publication-slide.is-family-quiet .ppt-publication-note {
+    border-top-color: rgba(42, 39, 34, 0.45);
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.ppt-publication-body--poster {
+    grid-template-columns: minmax(0, 1fr) 390px;
+    align-items: end;
+}
+
+.ppt-publication-poster-copy {
+    align-self: end;
+    max-width: 940px;
+}
+
+.ppt-publication-super {
+    display: block;
+    margin-bottom: 18px;
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(6.4rem, 10vw, 10.8rem);
+    font-weight: 900;
+    line-height: 0.74;
+}
+
+.ppt-publication-poster-copy h3,
+.ppt-publication-manifesto-copy h3 {
+    margin: 0;
+    font-family: Georgia, 'Noto Serif KR', 'Times New Roman', serif;
+    font-size: clamp(4.2rem, 7vw, 7.4rem);
+    font-weight: 950;
+    line-height: 0.86;
+    letter-spacing: 0;
+    word-break: keep-all;
+}
+
+.ppt-publication-poster-copy p,
+.ppt-publication-manifesto-copy p {
+    max-width: 720px;
+    margin: 24px 0 0;
+    font-size: 1.08rem;
+    font-weight: 760;
+    line-height: 1.52;
+}
+
+.ppt-publication-poster-rail {
+    display: grid;
+    gap: 16px;
+    align-content: end;
+}
+
+.ppt-publication-evidence.is-rail,
+.ppt-publication-evidence.is-fact,
+.ppt-publication-evidence.is-manifesto {
+    grid-template-columns: 1fr;
+}
+
+.ppt-publication-body--manifesto {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 26px;
+}
+
+.ppt-publication-manifesto-copy {
+    max-width: 1060px;
+}
+
+.ppt-publication-manifesto-copy > span {
+    display: block;
+    margin-bottom: 22px;
+    color: currentColor;
+    font-size: 0.78rem;
+    font-weight: 900;
+    letter-spacing: 0.18em;
+}
+
+.ppt-publication-evidence.is-manifesto {
+    max-width: 760px;
+    margin-left: auto;
+}
+
+.ppt-publication-body--timeline {
+    grid-template-columns: minmax(360px, 0.78fr) minmax(0, 1.22fr);
+    align-items: start;
+}
+
+.ppt-publication-timeline {
+    display: grid;
+    gap: 0;
+    align-content: center;
+    padding-top: 18px;
+}
+
+.ppt-publication-timeline article {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 24px;
+    min-height: 82px;
+    border-top: 2px solid currentColor;
+    padding: 15px 0 18px;
+}
+
+.ppt-publication-timeline article span {
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 2rem;
+    font-weight: 900;
+    line-height: 1;
+}
+
+.ppt-publication-timeline article p {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 760;
+    line-height: 1.45;
+    word-break: keep-all;
+}
+
+.ppt-publication-body--fact {
+    grid-template-columns: minmax(260px, 0.72fr) minmax(0, 1fr) 330px;
+    align-items: center;
+}
+
+.ppt-publication-fact-number {
+    min-width: 0;
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(4.6rem, 8vw, 8.8rem);
+    font-weight: 950;
+    line-height: 0.85;
+    word-break: keep-all;
+}
+
+.ppt-publication-body--ledger {
+    grid-template-columns: minmax(360px, 0.72fr) minmax(0, 1.28fr);
+}
+
+.ppt-publication-evidence.is-ledger {
+    grid-template-columns: 1fr;
+    gap: 0;
+    border-top: 2px solid currentColor;
+}
+
+.ppt-publication-evidence.is-ledger .ppt-publication-note {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 18px;
+    min-height: 82px;
+    border-top: 0;
+    border-bottom: 1px solid rgba(24, 19, 15, 0.14);
+    background: rgba(255, 255, 255, 0.34);
+}
+
+.ppt-publication-evidence.is-ledger .ppt-publication-note-index {
+    margin: 0;
+}
+
+.ppt-publication-body--gallery {
+    grid-template-columns: minmax(330px, 0.65fr) minmax(0, 1.35fr);
+    align-items: start;
+}
+
+.ppt-publication-evidence.is-gallery {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 116px;
+}
+
+.ppt-publication-evidence.is-gallery .ppt-publication-note {
+    grid-column: span 3;
+}
+
+.ppt-publication-evidence.is-gallery .ppt-publication-note:nth-child(3n + 1) {
+    grid-column: span 4;
+}
+
+.ppt-publication-evidence.is-gallery .ppt-publication-note:nth-child(3n + 2) {
+    transform: translateY(22px);
+}
+
+.ppt-publication-body--split {
+    grid-template-columns: 170px minmax(0, 0.95fr) minmax(340px, 1.05fr);
+}
+
+.ppt-master-slide::before {
+    content: "";
+    position: absolute;
+    inset: 0.95rem;
+    border-radius: 22px;
+    border: 1px solid var(--ppt-panel-border);
+    pointer-events: none;
+}
+
+.ppt-master-slide::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-slide {
+    background:
+        radial-gradient(circle at top left, var(--ppt-poster-glow), transparent 36%),
+        linear-gradient(155deg, var(--ppt-surface-strong) 0%, #28313a 62%, #1c2228 100%);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-slide::before {
+    border-color: var(--ppt-poster-panel-border);
+}
+
+.ppt-deck-shell[data-ppt-template="forensic-board"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, rgba(31, 35, 40, 0.04) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(31, 35, 40, 0.04) 1px, transparent 1px);
+    background-size: 28px 28px;
+    opacity: 0.35;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, rgba(169, 4, 11, 0.08) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(24, 19, 15, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, transparent 0 9%, rgba(169, 4, 11, 0.11) 9% calc(9% + 2px), transparent calc(9% + 2px)),
+        radial-gradient(circle at 82% 14%, rgba(169, 4, 11, 0.08), transparent 18%);
+    background-size: 34px 34px, 34px 34px, auto, auto;
+    opacity: 0.62;
+}
+
+.ppt-deck-shell[data-ppt-template="pentagram-grid"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, rgba(17, 17, 17, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(17, 17, 17, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, transparent 0 72%, rgba(217, 35, 35, 0.08) 72% 100%);
+    background-size: 36px 36px, 36px 36px, auto;
+    opacity: 0.78;
+}
+
+.ppt-deck-shell[data-ppt-template="fathom-data"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, rgba(36, 59, 90, 0.045) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(36, 59, 90, 0.045) 1px, transparent 1px),
+        radial-gradient(circle at 78% 18%, rgba(43, 140, 153, 0.11), transparent 22%);
+    background-size: 28px 28px, 28px 28px, auto;
+}
+
+.ppt-deck-shell[data-ppt-template="muller-swiss"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, transparent 0 9%, rgba(17, 17, 17, 0.12) 9% calc(9% + 2px), transparent calc(9% + 2px)),
+        linear-gradient(180deg, transparent 0 16%, rgba(211, 54, 45, 0.12) 16% calc(16% + 3px), transparent calc(16% + 3px)),
+        linear-gradient(90deg, rgba(17, 17, 17, 0.045) 1px, transparent 1px);
+    background-size: auto, auto, 48px 48px;
+}
+
+.ppt-deck-shell[data-ppt-template="takram-system"] .ppt-master-slide::after {
+    background:
+        radial-gradient(circle at 18% 18%, rgba(50, 103, 168, 0.1), transparent 22%),
+        linear-gradient(135deg, transparent 0 60%, rgba(47, 143, 131, 0.08) 60% 100%),
+        linear-gradient(90deg, rgba(50, 103, 168, 0.045) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(50, 103, 168, 0.045) 1px, transparent 1px);
+    background-size: auto, auto, 32px 32px, 32px 32px;
+}
+
+.ppt-deck-shell[data-ppt-template="quiet-minimal"] .ppt-master-slide::after {
+    background:
+        radial-gradient(circle at 72% 18%, rgba(168, 181, 160, 0.09), transparent 24%),
+        linear-gradient(180deg, rgba(42, 39, 34, 0.025), transparent 36%);
+    opacity: 0.7;
+}
+
+.ppt-deck-shell[data-ppt-template="slidev-editorial"] .ppt-master-slide::after {
+    background:
+        radial-gradient(circle at 18% 14%, rgba(249, 115, 22, 0.14), transparent 24%),
+        linear-gradient(125deg, transparent 0 62%, rgba(37, 99, 235, 0.08) 62% 100%);
+}
+
+.ppt-deck-shell[data-ppt-template="marp-gaia"] .ppt-master-slide::after {
+    background:
+        linear-gradient(180deg, rgba(15, 118, 110, 0.06), transparent 32%),
+        linear-gradient(90deg, rgba(15, 118, 110, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(15, 118, 110, 0.05) 1px, transparent 1px);
+    background-size: auto, 24px 24px, 24px 24px;
+}
+
+.ppt-deck-shell[data-ppt-template="reveal-swiss"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, transparent 0 68%, rgba(217, 72, 95, 0.08) 68% 100%),
+        linear-gradient(180deg, rgba(17, 24, 39, 0.05), transparent 24%);
+}
+
+.ppt-deck-shell[data-ppt-template="master-slate"] .ppt-master-slide::after {
+    background:
+        radial-gradient(circle at top right, rgba(52, 84, 122, 0.12), transparent 28%),
+        linear-gradient(180deg, rgba(148, 163, 184, 0.08), transparent 30%);
+}
+
+.ppt-master-topbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.ppt-master-topbar-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.ppt-master-kicker {
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: var(--ppt-kicker-tracking);
+    text-transform: uppercase;
+    color: var(--ppt-primary);
+}
+
+.ppt-master-eyebrow {
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--ppt-muted);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-kicker,
+.ppt-stage-frame--outline.is-poster .ppt-master-eyebrow {
+    color: rgba(248, 244, 236, 0.72);
+}
+
+.ppt-master-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.42rem 0.75rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.76);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    font-size: 0.72rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.ppt-master-state.is-live {
+    color: var(--ppt-accent);
+}
+
+.ppt-master-state.is-outline {
+    color: var(--ppt-muted);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-state {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: rgba(248, 244, 236, 0.82);
+}
+
+.ppt-master-heading {
+    max-width: 70%;
+}
+
+.ppt-master-title {
+    margin: 0;
+    font-size: 4rem;
+    line-height: 0.98;
+    letter-spacing: var(--ppt-title-tracking);
+    color: var(--ppt-ink);
+    font-family: var(--ppt-font-heading);
+}
+
+.ppt-master-slide.is-cover .ppt-master-title,
+.ppt-master-slide.is-end .ppt-master-title {
+    max-width: 12ch;
+    font-size: 5rem;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-title {
+    color: #f8f4ec;
+}
+
+.ppt-master-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    flex: 1;
+    min-height: 0;
+}
+
+.ppt-master-layout.is-cover,
+.ppt-master-layout.is-section,
+.ppt-master-layout.is-board,
+.ppt-master-layout.is-timeline {
+    min-height: 0;
+}
+
+.ppt-master-layout.is-cover {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
+    gap: 1rem;
+}
+
+.ppt-master-main-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(300px, 0.95fr);
+    gap: 1rem;
+    min-height: 0;
+    flex: 1;
+}
+
+.ppt-master-hero,
+.ppt-master-copy-panel,
+.ppt-master-summary-strip,
+.ppt-master-doc,
+.ppt-master-footnote,
+.ppt-master-card,
+.ppt-master-side-column {
+    position: relative;
+    min-width: 0;
+    border-radius: var(--ppt-panel-radius);
+    border: 1px solid var(--ppt-panel-border);
+    background: var(--ppt-panel-bg);
+    box-shadow: var(--ppt-panel-shadow);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-hero,
+.ppt-stage-frame--outline.is-poster .ppt-master-copy-panel,
+.ppt-stage-frame--outline.is-poster .ppt-master-summary-strip,
+.ppt-stage-frame--outline.is-poster .ppt-master-doc,
+.ppt-stage-frame--outline.is-poster .ppt-master-footnote,
+.ppt-stage-frame--outline.is-poster .ppt-master-card,
+.ppt-stage-frame--outline.is-poster .ppt-master-side-column {
+    background: var(--ppt-poster-panel-bg);
+    border-color: var(--ppt-poster-panel-border);
+    box-shadow: var(--ppt-poster-panel-shadow);
+}
+
+.ppt-master-hero,
+.ppt-master-copy-panel,
+.ppt-master-side-column {
+    padding: 1.05rem 1.15rem;
+}
+
+.ppt-master-summary-strip,
+.ppt-master-footnote {
+    padding: 0.85rem 1rem;
+}
+
+.ppt-master-side-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+}
+
+.ppt-master-lead {
+    margin: 0;
+    font-size: 1.18rem;
+    line-height: 1.62;
+    color: currentColor;
+    opacity: 0.92;
+}
+
+.ppt-master-body,
+.ppt-master-copy-panel p,
+.ppt-master-summary-strip {
+    font-size: 0.94rem;
+    line-height: 1.72;
+    color: currentColor;
+}
+
+.ppt-master-body,
+.ppt-master-copy-panel p {
+    margin: 0;
+}
+
+.ppt-master-summary-strip {
+    font-weight: 600;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-lead,
+.ppt-stage-frame--outline.is-poster .ppt-master-body,
+.ppt-stage-frame--outline.is-poster .ppt-master-copy-panel p,
+.ppt-stage-frame--outline.is-poster .ppt-master-summary-strip {
+    color: #f8f4ec;
+}
+
+.ppt-master-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin-top: auto;
+}
+
+.ppt-master-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2rem;
+    padding: 0.42rem 0.78rem;
+    border-radius: 999px;
+    background: var(--ppt-chip-bg);
+    color: var(--ppt-primary);
+    border: 1px solid var(--ppt-chip-border);
+    font-size: 0.76rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-chip {
+    background: rgba(255, 255, 255, 0.08);
+    color: #f8f4ec;
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-master-card-grid {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.ppt-master-card-grid.is-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ppt-master-card-grid.is-stack {
+    grid-template-columns: 1fr;
+}
+
+.ppt-master-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 1rem 1rem 1.05rem;
+}
+
+.ppt-master-card::before,
+.ppt-master-summary-strip::before,
+.ppt-master-footnote::before,
+.ppt-master-doc::before {
+    content: "";
+    position: absolute;
+    inset: auto auto 0 auto;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 4px;
+    border-radius: var(--ppt-panel-radius) var(--ppt-panel-radius) 0 0;
+    background: var(--ppt-rail-gradient);
+}
+
+.ppt-master-card-label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ppt-primary);
+}
+
+.ppt-master-card-value {
+    font-size: 0.96rem;
+    line-height: 1.58;
+    color: currentColor;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-card-label,
+.ppt-stage-frame--outline.is-poster .ppt-master-card-value,
+.ppt-stage-frame--outline.is-poster .ppt-master-footnote p,
+.ppt-stage-frame--outline.is-poster .ppt-master-doc-head,
+.ppt-stage-frame--outline.is-poster .ppt-master-doc-row p {
+    color: #f8f4ec;
+}
+
+.ppt-master-doc {
+    padding: 0.95rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.ppt-master-doc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ppt-muted);
+}
+
+.ppt-master-doc-dots {
+    display: inline-flex;
+    gap: 0.35rem;
+}
+
+.ppt-master-doc-dots span {
+    width: 0.46rem;
+    height: 0.46rem;
+    border-radius: 999px;
+    background: rgba(36, 92, 122, 0.24);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-doc-dots span {
+    background: rgba(248, 244, 236, 0.24);
+}
+
+.ppt-master-doc-body {
+    display: grid;
+    gap: 0.6rem;
+}
+
+.ppt-master-doc-row {
+    padding: 0.68rem 0.75rem;
+    border-radius: 16px;
+    background: var(--ppt-doc-row-bg);
+}
+
+.ppt-master-doc-row.is-strong {
+    background: var(--ppt-doc-row-strong-bg);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-doc-row {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-doc-row.is-strong {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.ppt-master-doc-row p,
+.ppt-master-footnote p {
+    margin: 0;
+    font-size: 0.83rem;
+    line-height: 1.56;
+}
+
+.ppt-master-footnote {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.ppt-master-timeline {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+}
+
+.ppt-master-timeline::before {
+    content: "";
+    position: absolute;
+    left: 1.2rem;
+    right: 1.2rem;
+    top: 1.25rem;
+    height: 2px;
+    background: var(--ppt-axis-gradient);
+}
+
+.ppt-master-timeline-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 1.95rem 0.95rem 0.95rem;
+    border-radius: var(--ppt-panel-radius);
+    border: 1px solid var(--ppt-panel-border);
+    background: var(--ppt-panel-bg);
+    box-shadow: var(--ppt-panel-shadow);
+}
+
+.ppt-master-timeline-item::before {
+    content: "";
+    position: absolute;
+    top: 0.98rem;
+    left: 0.95rem;
+    width: 0.74rem;
+    height: 0.74rem;
+    border-radius: 999px;
+    background: var(--ppt-accent);
+    box-shadow: 0 0 0 6px rgba(196, 138, 42, 0.12);
+}
+
+.ppt-master-timeline-marker {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--ppt-primary);
+}
+
+.ppt-master-timeline-heading {
+    font-size: 0.92rem;
+    line-height: 1.46;
+    color: currentColor;
+}
+
+.ppt-master-timeline-item p {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.54;
+    color: currentColor;
+    opacity: 0.86;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-timeline-item {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: none;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-master-timeline-marker,
+.ppt-stage-frame--outline.is-poster .ppt-master-timeline-heading,
+.ppt-stage-frame--outline.is-poster .ppt-master-timeline-item p {
+    color: #f8f4ec;
+}
+
+.ppt-outline-slide {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+    padding: 1.9rem;
+}
+
+.ppt-outline-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 1rem;
+    flex: 1;
+    min-height: 0;
+}
+
+.ppt-outline-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    min-width: 0;
+}
+
+.ppt-outline-kicker {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ppt-primary);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-outline-kicker {
+    color: rgba(248, 244, 236, 0.72);
+}
+
+.ppt-outline-title {
+    margin: 0;
+    font-size: 2.9rem;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    color: currentColor;
+}
+
+.ppt-outline-subtitle {
+    margin: 0;
+    font-size: 1.14rem;
+    line-height: 1.55;
+    color: inherit;
+    opacity: 0.88;
+}
+
+.ppt-outline-narrative {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.7;
+    color: inherit;
+    opacity: 0.82;
+}
+
+.ppt-outline-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.ppt-outline-metric {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.8rem;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    color: inherit;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-outline-metric {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-outline-board {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.8rem;
+    align-content: start;
+}
+
+.ppt-outline-fact-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.95rem 1rem;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.55);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+}
+
+.ppt-outline-fact-card--plain {
+    justify-content: center;
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-outline-fact-card {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-outline-fact-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ppt-muted);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-outline-fact-label {
+    color: rgba(248, 244, 236, 0.68);
+}
+
+.ppt-outline-fact-value {
+    font-size: 0.95rem;
+    line-height: 1.55;
+    color: inherit;
+}
+
+.ppt-outline-footnotes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.8rem;
+}
+
+.ppt-outline-note {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.85rem 1rem;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid rgba(31, 35, 40, 0.08);
+    border-top: 3px solid var(--ppt-accent);
+}
+
+.ppt-outline-note[data-kind="layout"] {
+    border-top-color: var(--ppt-primary);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-outline-note {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ppt-outline-note-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ppt-muted);
+}
+
+.ppt-stage-frame--outline.is-poster .ppt-outline-note-label {
+    color: rgba(248, 244, 236, 0.68);
+}
+
+.ppt-outline-note p {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: inherit;
+}
+
+@media (max-width: 1100px) {
+    .ppt-deck-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .ppt-slide-nav {
+        position: static;
+        flex-direction: row;
+        max-height: none;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding-bottom: 0.35rem;
+    }
+
+    .ppt-nav-item {
+        min-width: 220px;
+        flex: 0 0 220px;
+    }
+}
+
+@media (max-width: 768px) {
+    .ppt-deck-shell {
+        padding: 1rem;
+        border-radius: 20px;
+    }
+
+    .ppt-deck-header,
+    .ppt-stage-meta {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .ppt-nav-item {
+        min-width: 180px;
+        flex-basis: 180px;
+    }
+
+    .ppt-status-head {
+        flex-direction: column;
+    }
+
+    .ppt-status-pills {
+        justify-content: flex-start;
+    }
+
+    .ppt-stage-frame {
+        border-radius: 18px;
+    }
 }
 
 /* Charts Viewer Styles */
@@ -1523,8 +4254,21 @@ body {
     border-left-color: var(--ink-muted);
 }
 
+.note-item.is-pinned {
+    border-left-color: #d97706;
+    background: rgba(245, 158, 11, 0.06);
+}
+
 .note-type-badge {
     display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: var(--radius-full);
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.12);
 }
 
 .note-title {
@@ -2492,25 +5236,171 @@ body {
     flex: 1;
     overflow-y: auto;
     padding: var(--space-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-lg);
+}
+
+.studio-focus-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1rem;
+    border: 1px solid rgba(26, 58, 92, 0.12);
+    border-radius: 20px;
+    background:
+        radial-gradient(circle at top right, rgba(7, 193, 96, 0.16), transparent 38%),
+        linear-gradient(160deg, rgba(255, 255, 255, 0.98), rgba(244, 248, 252, 0.98));
+    box-shadow: 0 14px 30px rgba(15, 23, 42, 0.06);
+}
+
+.studio-focus-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.studio-focus-kicker {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #245c7a;
+}
+
+.studio-focus-copy strong {
+    font-size: 1rem;
+    line-height: 1.35;
+    color: var(--text-primary);
+}
+
+.studio-focus-copy p {
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.studio-focus-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.studio-focus-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.42rem 0.72rem;
+    border-radius: 999px;
+    background: rgba(107, 114, 128, 0.1);
+    color: var(--text-secondary);
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+
+.studio-focus-pill.is-ready {
+    background: rgba(7, 193, 96, 0.12);
+    color: #0f7a46;
+}
+
+.studio-focus-pill.is-pending {
+    background: rgba(196, 138, 42, 0.14);
+    color: #8a5b10;
+}
+
+.studio-focus-pill.is-muted {
+    background: rgba(148, 163, 184, 0.14);
+    color: #64748b;
+}
+
+.studio-focus-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.78rem 0.95rem;
+    border: none;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #1f4f6a 0%, #2f6f8f 100%);
+    color: #ffffff;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.studio-focus-action:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 12px 24px rgba(31, 79, 106, 0.22);
+}
+
+.transform-lane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.transform-lane-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-md);
+}
+
+.transform-lane-kicker {
+    display: inline-flex;
+    margin-bottom: 0.2rem;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.transform-lane-header p {
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.transform-lane-toggle {
+    padding: 0.15rem 0;
+    white-space: nowrap;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.transform-lane-secondary {
+    padding-top: 0.15rem;
+    border-top: 1px solid rgba(203, 213, 225, 0.9);
+}
+
+.transform-lane-secondary.is-collapsed .transform-grid {
+    display: none;
 }
 
 .transform-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: var(--space-sm);
-    margin-bottom: var(--space-lg);
+    margin-bottom: 0;
 }
 
 .transform-card {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
+    justify-content: center;
     gap: var(--space-sm);
     padding: var(--space-md);
     background: var(--paper-bg);
     border: var(--border-thin);
     cursor: pointer;
     transition: all var(--transition-fast);
+    min-height: 72px;
+    border-radius: 18px;
+    text-align: left;
 }
 
 .transform-card:hover {
@@ -2800,6 +5690,744 @@ body {
     flex: 1;
     overflow-y: auto;
     padding: var(--space-xl);
+}
+
+.transform-setup-modal {
+    max-width: 980px;
+    border-radius: 28px;
+    background:
+        radial-gradient(circle at top right, rgba(36, 92, 122, 0.08), transparent 24%),
+        linear-gradient(180deg, #ffffff 0%, #f7f3ea 100%);
+}
+
+.transform-setup-modal .modal-header {
+    align-items: flex-start;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.72) 100%);
+}
+
+.transform-setup-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.transform-setup-subtitle {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.transform-setup-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-lg);
+}
+
+.transform-setup-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-radius: 24px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: rgba(255, 255, 255, 0.68);
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.04);
+}
+
+.transform-setup-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+}
+
+.transform-setup-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.transform-setup-helper-kicker {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.transform-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-md);
+}
+
+.transform-preset-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+    min-height: 104px;
+    padding: var(--space-lg);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-color);
+    background: linear-gradient(180deg, var(--bg-secondary) 0%, var(--bg-primary) 100%);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    transition: transform var(--transition-normal), border-color var(--transition-normal), box-shadow var(--transition-normal), background var(--transition-normal);
+}
+
+.transform-preset-card:hover {
+    transform: translateY(-1px);
+    border-color: rgba(0, 122, 255, 0.22);
+    box-shadow: var(--shadow-sm);
+}
+
+.transform-preset-card.active {
+    border-color: rgba(0, 122, 255, 0.35);
+    background: linear-gradient(180deg, rgba(0, 122, 255, 0.1) 0%, rgba(0, 122, 255, 0.04) 100%);
+    box-shadow: var(--shadow-sm);
+}
+
+.transform-preset-title {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.transform-preset-desc {
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.transform-template-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.transform-template-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    min-height: 100%;
+    padding: 0.95rem;
+    border-radius: 24px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(249, 247, 241, 0.96) 100%);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.05);
+    transition: transform var(--transition-normal), border-color var(--transition-normal), box-shadow var(--transition-normal), background var(--transition-normal);
+}
+
+.transform-template-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(36, 92, 122, 0.18);
+    box-shadow: 0 20px 42px rgba(15, 23, 42, 0.08);
+}
+
+.transform-template-card.active {
+    border-color: rgba(36, 92, 122, 0.32);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 245, 248, 0.98) 100%);
+    box-shadow: 0 0 0 3px rgba(36, 92, 122, 0.12), 0 22px 46px rgba(15, 23, 42, 0.1);
+}
+
+.transform-template-card.active::before {
+    content: "✓";
+    position: absolute;
+    top: 0.85rem;
+    right: 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    border-radius: 999px;
+    background: #245c7a;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 800;
+    box-shadow: 0 10px 20px rgba(36, 92, 122, 0.24);
+}
+
+.transform-template-preview {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 18px;
+    overflow: hidden;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background:
+        linear-gradient(135deg, var(--template-surface) 0%, color-mix(in srgb, var(--template-surface) 82%, white) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+.transform-template-preview::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(120deg, transparent 0 64%, rgba(255, 255, 255, 0.28) 64% 100%);
+}
+
+.transform-template-preview-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 12%;
+    background: color-mix(in srgb, var(--template-inverse) 92%, white);
+}
+
+.transform-template-preview-title,
+.transform-template-preview-line,
+.transform-template-preview-panel,
+.transform-template-preview-rail {
+    position: absolute;
+}
+
+.transform-template-preview-title,
+.transform-template-preview-line,
+.transform-template-preview-rail {
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.84);
+}
+
+.transform-template-preview-title {
+    left: 10%;
+    top: 20%;
+    width: 44%;
+    height: 11%;
+}
+
+.transform-template-preview-line.is-1 {
+    left: 10%;
+    top: 35%;
+    width: 28%;
+    height: 6%;
+    opacity: 0.84;
+}
+
+.transform-template-preview-line.is-2 {
+    left: 10%;
+    top: 44%;
+    width: 22%;
+    height: 6%;
+    opacity: 0.72;
+}
+
+.transform-template-preview-panel {
+    border-radius: 14px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: rgba(255, 255, 255, 0.82);
+}
+
+.transform-template-preview-panel.is-main {
+    left: 10%;
+    bottom: 12%;
+    width: 48%;
+    height: 28%;
+}
+
+.transform-template-preview-panel.is-side {
+    right: 10%;
+    top: 20%;
+    width: 28%;
+    height: 52%;
+    background: color-mix(in srgb, var(--template-primary) 12%, white);
+}
+
+.transform-template-preview-rail {
+    left: 10%;
+    right: 44%;
+    bottom: 16%;
+    height: 6%;
+    background: color-mix(in srgb, var(--template-accent) 24%, white);
+}
+
+.transform-template-preview-dot {
+    position: absolute;
+    right: 9%;
+    top: 8%;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--template-accent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--template-accent) 18%, transparent);
+}
+
+.transform-template-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.transform-template-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.transform-template-title {
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+}
+
+.transform-template-benchmark {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.transform-template-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 1.7rem;
+    padding: 0.28rem 0.6rem;
+    border-radius: 999px;
+    background: rgba(36, 92, 122, 0.08);
+    border: 1px solid rgba(36, 92, 122, 0.14);
+    color: #245c7a;
+    font-size: 0.68rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.transform-template-card:not(.active) .transform-template-state {
+    background: rgba(107, 114, 128, 0.08);
+    border-color: rgba(107, 114, 128, 0.12);
+    color: var(--text-secondary);
+}
+
+.transform-template-desc {
+    font-size: 0.82rem;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+
+.transform-template-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.1rem;
+}
+
+.transform-template-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 1.7rem;
+    padding: 0.26rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.04);
+    border: 1px solid rgba(15, 23, 42, 0.06);
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.transform-template-card[data-template-id="forensic-board"] .transform-template-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(90deg, rgba(31, 35, 40, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(31, 35, 40, 0.05) 1px, transparent 1px);
+    background-size: 18px 18px;
+    opacity: 0.3;
+}
+
+.transform-template-card[data-template-id="basic-light"] .transform-template-preview {
+    border-radius: 16px;
+}
+
+.transform-template-card[data-template-id="basic-light"] .transform-template-preview-title {
+    width: 58%;
+    height: 15%;
+    top: 18%;
+}
+
+.transform-template-card[data-template-id="basic-light"] .transform-template-preview-panel.is-main {
+    height: 24%;
+    background: rgba(255, 255, 255, 0.88);
+}
+
+.transform-template-card[data-template-id="basic-light"] .transform-template-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 16% 18%, rgba(47, 111, 237, 0.16), transparent 20%),
+        linear-gradient(125deg, transparent 0 64%, rgba(47, 111, 237, 0.1) 64% 100%),
+        linear-gradient(90deg, rgba(47, 111, 237, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(47, 111, 237, 0.05) 1px, transparent 1px);
+    background-size: auto, auto, 18px 18px, 18px 18px;
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview,
+.transform-template-preview[data-template-preview="pentagram-grid"] {
+    border-radius: 6px;
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-title,
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-line,
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-rail,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-title,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-line,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-rail {
+    border-radius: 2px;
+    background: #111111;
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-panel.is-side,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-panel.is-side {
+    background: rgba(217, 35, 35, 0.16);
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="pentagram-grid"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(90deg, rgba(17, 17, 17, 0.07) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(17, 17, 17, 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, transparent 0 70%, rgba(217, 35, 35, 0.1) 70% 100%);
+    background-size: 20px 20px, 20px 20px, auto;
+}
+
+.transform-template-card[data-template-id="fathom-data"] .transform-template-preview,
+.transform-template-preview[data-template-preview="fathom-data"] {
+    border-radius: 12px;
+}
+
+.transform-template-card[data-template-id="fathom-data"] .transform-template-preview-panel.is-main,
+.transform-template-preview[data-template-preview="fathom-data"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(36, 59, 90, 0.12);
+}
+
+.transform-template-card[data-template-id="fathom-data"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="fathom-data"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 78% 18%, rgba(43, 140, 153, 0.16), transparent 24%),
+        linear-gradient(90deg, rgba(36, 59, 90, 0.06) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(36, 59, 90, 0.06) 1px, transparent 1px);
+    background-size: auto, 18px 18px, 18px 18px;
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview,
+.transform-template-preview[data-template-preview="muller-swiss"] {
+    border-radius: 0;
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-panel,
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-title,
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-line,
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-rail,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-panel,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-title,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-line,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-rail {
+    border-radius: 0;
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-panel.is-side,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-panel.is-side {
+    background: rgba(211, 54, 45, 0.16);
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="muller-swiss"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(90deg, transparent 0 12%, rgba(17, 17, 17, 0.16) 12% calc(12% + 2px), transparent calc(12% + 2px)),
+        linear-gradient(180deg, transparent 0 22%, rgba(211, 54, 45, 0.14) 22% calc(22% + 3px), transparent calc(22% + 3px));
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview,
+.transform-template-preview[data-template-preview="takram-system"] {
+    border-radius: 14px;
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview-panel.is-main,
+.transform-template-preview[data-template-preview="takram-system"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(50, 103, 168, 0.12);
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview-panel.is-side,
+.transform-template-preview[data-template-preview="takram-system"] .transform-template-preview-panel.is-side {
+    background: rgba(47, 143, 131, 0.14);
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="takram-system"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 18% 18%, rgba(50, 103, 168, 0.15), transparent 22%),
+        linear-gradient(135deg, transparent 0 62%, rgba(47, 143, 131, 0.1) 62% 100%),
+        linear-gradient(90deg, rgba(50, 103, 168, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(50, 103, 168, 0.05) 1px, transparent 1px);
+    background-size: auto, auto, 18px 18px, 18px 18px;
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview,
+.transform-template-preview[data-template-preview="quiet-minimal"] {
+    border-radius: 10px;
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-panel.is-main,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 252, 244, 0.82);
+    border: 1px solid rgba(42, 39, 34, 0.08);
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-title,
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-line,
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-rail,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-title,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-line,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-rail {
+    background: rgba(29, 27, 24, 0.78);
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="quiet-minimal"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 72% 16%, rgba(168, 181, 160, 0.14), transparent 24%),
+        linear-gradient(180deg, rgba(42, 39, 34, 0.025), transparent 36%);
+}
+
+.transform-template-card[data-template-id="slidev-editorial"] .transform-template-preview-title {
+    width: 54%;
+    height: 14%;
+    top: 18%;
+}
+
+.transform-template-card[data-template-id="slidev-editorial"] .transform-template-preview-panel.is-main {
+    height: 22%;
+    background: rgba(255, 255, 255, 0.9);
+}
+
+.transform-template-card[data-template-id="slidev-editorial"] .transform-template-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 18% 18%, rgba(249, 115, 22, 0.16), transparent 22%),
+        linear-gradient(125deg, transparent 0 64%, rgba(37, 99, 235, 0.1) 64% 100%);
+}
+
+.transform-template-card[data-template-id="marp-gaia"] .transform-template-preview {
+    border-radius: 14px;
+}
+
+.transform-template-card[data-template-id="marp-gaia"] .transform-template-preview-panel,
+.transform-template-card[data-template-id="marp-gaia"] .transform-template-preview-title,
+.transform-template-card[data-template-id="marp-gaia"] .transform-template-preview-line,
+.transform-template-card[data-template-id="marp-gaia"] .transform-template-preview-rail {
+    border-radius: 8px;
+}
+
+.transform-template-card[data-template-id="marp-gaia"] .transform-template-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(180deg, rgba(15, 118, 110, 0.08), transparent 34%),
+        linear-gradient(90deg, rgba(15, 118, 110, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(15, 118, 110, 0.05) 1px, transparent 1px);
+    background-size: auto, 18px 18px, 18px 18px;
+}
+
+.transform-template-card[data-template-id="reveal-swiss"] .transform-template-preview {
+    border-radius: 16px;
+}
+
+.transform-template-card[data-template-id="reveal-swiss"] .transform-template-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(90deg, transparent 0 68%, rgba(217, 72, 95, 0.08) 68% 100%),
+        linear-gradient(180deg, rgba(17, 24, 39, 0.04), transparent 26%);
+}
+
+.transform-template-card[data-template-id="reveal-swiss"] .transform-template-preview-title,
+.transform-template-card[data-template-id="reveal-swiss"] .transform-template-preview-line,
+.transform-template-card[data-template-id="reveal-swiss"] .transform-template-preview-rail {
+    border-radius: 6px;
+}
+
+.transform-template-card[data-template-id="master-slate"] .transform-template-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at top right, rgba(52, 84, 122, 0.14), transparent 28%),
+        linear-gradient(180deg, rgba(148, 163, 184, 0.08), transparent 30%);
+}
+
+.transform-template-card[data-template-id="master-slate"] .transform-template-preview-bar {
+    height: 11%;
+}
+
+.transform-setup-split {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.2fr);
+    gap: var(--space-md);
+}
+
+.transform-length-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.transform-length-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 72px;
+    padding: 0.7rem 0.9rem;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all var(--transition-normal);
+}
+
+.transform-length-chip:hover {
+    border-color: rgba(0, 122, 255, 0.22);
+    color: var(--text-primary);
+}
+
+.transform-length-chip.active {
+    border-color: rgba(0, 122, 255, 0.35);
+    background: rgba(0, 122, 255, 0.08);
+    color: var(--accent-primary);
+}
+
+.transform-setup-context {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+
+.transform-setup-context-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: var(--space-lg);
+    min-height: 100%;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-color);
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.03) 0%, rgba(15, 23, 42, 0.01) 100%);
+}
+
+.transform-setup-context-card strong {
+    font-size: 0.95rem;
+    color: var(--text-primary);
+}
+
+.transform-setup-context-card p {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.context-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.transform-guide-field {
+    min-height: 150px;
+    resize: vertical;
+    line-height: 1.6;
+}
+
+.transform-setup-help {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.transform-setup-actions {
+    margin-top: 0;
+    padding-top: var(--space-md);
+    border-top: 1px solid var(--border-color);
+}
+
+@media (max-width: 980px) {
+    .transform-setup-modal {
+        max-width: calc(100vw - 32px);
+    }
+
+    .transform-template-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .transform-setup-modal {
+        max-width: calc(100vw - 24px);
+    }
+
+    .transform-setup-body {
+        padding: var(--space-lg);
+    }
+
+    .transform-preset-grid,
+    .transform-template-grid,
+    .transform-setup-split {
+        grid-template-columns: 1fr;
+    }
+
+    .transform-preset-card {
+        min-height: 104px;
+        padding: var(--space-md);
+    }
+
+    .transform-template-card {
+        grid-template-columns: 1fr;
+    }
+
+    .transform-length-chip {
+        flex: 1 1 calc(33.333% - 0.5rem);
+        min-width: 0;
+    }
 }
 
 .form-group {
@@ -3432,6 +7060,7 @@ body {
     display: flex;
     align-items: center;
     gap: var(--space-md);
+    flex-wrap: wrap;
 }
 
 .note-view-type {
@@ -3451,9 +7080,21 @@ body {
     color: var(--text-primary);
 }
 
+.note-view-pin,
+.note-view-meta-text {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.note-view-pin {
+    color: #b45309;
+}
+
 .note-view-actions {
     display: flex;
     gap: var(--space-sm);
+    flex-wrap: wrap;
 }
 
 .note-view-content {
@@ -3466,6 +7107,48 @@ body {
 
 .markdown-content {
     width: 100%;
+}
+
+.note-edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+}
+
+.note-edit-form.hidden,
+.note-render-shell.hidden {
+    display: none;
+}
+
+.note-edit-title,
+.note-edit-textarea {
+    width: 100%;
+    font: inherit;
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-primary);
+    padding: var(--space-md);
+}
+
+.note-edit-title:focus,
+.note-edit-textarea:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+.note-edit-textarea {
+    min-height: 320px;
+    resize: vertical;
+    line-height: 1.7;
+    font-family: var(--font-mono);
+}
+
+.note-edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-sm);
 }
 
 .note-view-title {
@@ -3530,6 +7213,21 @@ body {
         justify-content: flex-end;
         flex-wrap: wrap;
         gap: var(--space-sm);
+    }
+
+    .notes-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .notes-toolbar-main,
+    .notes-toolbar-meta {
+        width: 100%;
+    }
+
+    .notes-toolbar-meta {
+        justify-content: space-between;
+        white-space: normal;
     }
 
     .current-notebook-info {
@@ -3688,6 +7386,22 @@ body {
     .transform-grid {
         grid-template-columns: 1fr 1fr;
         gap: var(--space-sm);
+    }
+
+    .studio-focus-card {
+        padding: 0.85rem;
+    }
+
+    .studio-focus-copy strong {
+        font-size: 0.92rem;
+    }
+
+    .transform-lane-header {
+        flex-direction: column;
+    }
+
+    .transform-lane-toggle {
+        padding-top: 0;
     }
 
     .transform-card {
@@ -3849,6 +7563,14 @@ body {
     .prompt-scenarios-container,
     .transform-grid {
         grid-template-columns: 1fr;
+    }
+
+    .main-grid.right-collapsed .transform-grid {
+        grid-template-columns: 1fr !important;
+    }
+
+    .main-grid.right-collapsed .transform-card {
+        width: 100% !important;
     }
 
     .notes-compact-grid {
@@ -5169,4 +8891,782 @@ body {
     color: #6b7280;
     margin-top: 4px;
     line-height: 1.4;
+}
+
+#transformSetupTemplateSection .transform-template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+#transformSetupTemplateSection .transform-template-card {
+    min-height: auto;
+    padding: 0.85rem;
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 246, 240, 0.98) 100%);
+    box-shadow: 0 16px 34px rgba(15, 23, 42, 0.06);
+}
+
+#transformSetupTemplateSection .transform-template-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 22px 44px rgba(15, 23, 42, 0.09);
+}
+
+#transformSetupTemplateSection .transform-template-card.active {
+    box-shadow: 0 0 0 3px rgba(36, 92, 122, 0.12), 0 22px 44px rgba(15, 23, 42, 0.1);
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-meta,
+#transformSetupTemplateSection .transform-template-card .transform-template-desc,
+#transformSetupTemplateSection .transform-template-card .transform-template-tags {
+    display: none;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-copy {
+    gap: 0.25rem;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-title {
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-preview {
+    border-radius: 16px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 22px rgba(15, 23, 42, 0.08);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview {
+    background: linear-gradient(135deg, #fbf9f3 0%, #eef4fb 100%);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview::before {
+    background: linear-gradient(120deg, transparent 0 62%, rgba(47, 111, 237, 0.08) 62% 100%);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview-bar {
+    background: #2f6fed;
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview-title,
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview-line,
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview-rail {
+    background: rgba(24, 32, 42, 0.9);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 255, 255, 0.94);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview-panel.is-side {
+    background: rgba(47, 111, 237, 0.12);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-light"] .transform-template-preview-dot {
+    background: #d99a2b;
+    box-shadow: 0 0 0 6px rgba(217, 154, 43, 0.18);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview {
+    background: linear-gradient(135deg, #101828 0%, #050814 100%);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview::before {
+    background: linear-gradient(120deg, transparent 0 66%, rgba(96, 165, 250, 0.08) 66% 100%);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview-bar {
+    background: rgba(248, 250, 252, 0.12);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview-title,
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview-line,
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview-rail {
+    background: rgba(255, 255, 255, 0.9);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview-panel.is-side {
+    background: rgba(96, 165, 250, 0.14);
+}
+
+#transformSetupTemplateSection .transform-template-card[data-template-id="basic-dark"] .transform-template-preview-dot {
+    background: #f59e0b;
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.18);
+}
+
+@media (max-width: 768px) {
+    #transformSetupTemplateSection .transform-template-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+#transformSetupTemplateSection .transform-template-shell {
+    display: grid;
+    grid-template-columns: minmax(280px, 0.95fr) minmax(0, 1.05fr);
+    gap: 1rem;
+    align-items: stretch;
+}
+
+#transformSetupTemplateSection .transform-template-list-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1rem;
+    border-radius: 24px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.96) 0%, rgba(241, 245, 249, 0.9) 100%);
+    min-height: 100%;
+}
+
+#transformSetupTemplateSection .transform-template-list-note {
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+#transformSetupTemplateSection .transform-template-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    grid-template-columns: none;
+}
+
+#transformSetupTemplateSection .transform-template-card {
+    display: flex;
+    align-items: stretch;
+    gap: 0.8rem;
+    min-height: auto;
+    padding: 0.8rem;
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 246, 240, 0.98) 100%);
+    box-shadow: 0 16px 34px rgba(15, 23, 42, 0.06);
+}
+
+#transformSetupTemplateSection .transform-template-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 20px 40px rgba(15, 23, 42, 0.08);
+}
+
+#transformSetupTemplateSection .transform-template-card.active {
+    box-shadow: 0 0 0 3px rgba(36, 92, 122, 0.12), 0 20px 40px rgba(15, 23, 42, 0.1);
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-preview {
+    flex: 0 0 110px;
+    width: 110px;
+    aspect-ratio: 16 / 10;
+    border-radius: 14px;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-copy {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.3rem;
+    min-width: 0;
+    flex: 1;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-benchmark {
+    color: var(--text-muted);
+    text-transform: uppercase;
+    font-weight: 700;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-state {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: rgba(15, 23, 42, 0.03);
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+#transformSetupTemplateSection .transform-template-card.active .transform-template-state {
+    color: #1d4ed8;
+    border-color: rgba(37, 99, 235, 0.18);
+    background: rgba(37, 99, 235, 0.1);
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-title {
+    font-size: 0.98rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-desc,
+#transformSetupTemplateSection .transform-template-card .transform-template-tags {
+    display: none;
+}
+
+#transformSetupTemplateSection .transform-template-preview-pane {
+    display: flex;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-preview-shell {
+    display: flex;
+    width: 100%;
+}
+
+#transformSetupTemplateSection .transform-template-preview-card {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 100%;
+    min-height: 100%;
+    padding: 1rem;
+    border-radius: 24px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(245, 247, 250, 0.96) 100%);
+    box-shadow: 0 20px 42px rgba(15, 23, 42, 0.08);
+}
+
+#transformSetupTemplateSection .transform-template-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+#transformSetupTemplateSection .transform-template-preview-kicker {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+#transformSetupTemplateSection .transform-template-preview-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid rgba(37, 99, 235, 0.18);
+    background: rgba(37, 99, 235, 0.1);
+    color: #1d4ed8;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+#transformSetupTemplateSection .transform-template-preview-stage {
+    padding: 1rem;
+    border-radius: 22px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.96) 0%, rgba(239, 243, 248, 0.92) 100%);
+}
+
+#transformSetupTemplateSection .transform-template-preview-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 16px 30px rgba(15, 23, 42, 0.1);
+}
+
+#transformSetupTemplateSection .transform-template-preview-frame .transform-template-preview-label {
+    position: absolute;
+    left: 1rem;
+    bottom: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+    color: #111827;
+}
+
+#transformSetupTemplateSection .transform-template-preview-frame .transform-template-preview-label strong {
+    font-size: 0.92rem;
+    font-weight: 800;
+}
+
+#transformSetupTemplateSection .transform-template-preview-frame .transform-template-preview-label span {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+#transformSetupTemplateSection .transform-template-preview-copy {
+    display: grid;
+    gap: 0.7rem;
+}
+
+#transformSetupTemplateSection .transform-template-preview-benchmark {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+#transformSetupTemplateSection .transform-template-preview-name {
+    font-size: 1.45rem;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    color: var(--text-primary);
+}
+
+#transformSetupTemplateSection .transform-template-preview-desc {
+    font-size: 0.95rem;
+    line-height: 1.65;
+    color: var(--text-secondary);
+}
+
+#transformSetupTemplateSection .transform-template-preview-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+#transformSetupTemplateSection .transform-template-preview-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.34rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: rgba(15, 23, 42, 0.04);
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+#transformSetupTemplateSection .transform-template-preview-instruction {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.85rem 0.95rem;
+    border-radius: 18px;
+    border: 1px solid rgba(15, 23, 42, 0.06);
+    background: rgba(15, 23, 42, 0.03);
+}
+
+#transformSetupTemplateSection .transform-template-preview-instruction span {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+#transformSetupTemplateSection .transform-template-preview-instruction p {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.65;
+    color: var(--text-primary);
+}
+
+@media (max-width: 1080px) {
+    #transformSetupTemplateSection .transform-template-shell {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 768px) {
+    #transformSetupTemplateSection .transform-template-list-panel,
+    #transformSetupTemplateSection .transform-template-preview-card {
+        padding: 0.9rem;
+        border-radius: 20px;
+    }
+
+    #transformSetupTemplateSection .transform-template-card {
+        gap: 0.7rem;
+    }
+
+    #transformSetupTemplateSection .transform-template-card .transform-template-preview {
+        flex-basis: 96px;
+        width: 96px;
+    }
+
+    #transformSetupTemplateSection .transform-template-preview-name {
+        font-size: 1.2rem;
+    }
+}
+
+#transformSetupTemplateSection .transform-template-preview-card.is-real {
+    gap: 0.9rem;
+}
+
+#transformSetupTemplateSection .transform-template-preview-status-block {
+    margin-top: -0.2rem;
+}
+
+#transformSetupTemplateSection .transform-template-live-deck {
+    display: grid;
+    gap: 0.9rem;
+}
+
+#transformSetupTemplateSection .transform-template-live-deck-meta {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+#transformSetupTemplateSection .transform-template-live-note-copy {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-live-note-kicker {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+#transformSetupTemplateSection .transform-template-live-note-title {
+    font-size: 1.05rem;
+    line-height: 1.25;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+
+#transformSetupTemplateSection .transform-template-live-note-desc {
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+#transformSetupTemplateSection .transform-template-live-note-badges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+#transformSetupTemplateSection .transform-template-live-stage {
+    max-height: 420px;
+    overflow: auto;
+    padding: 0.75rem;
+    border-radius: 20px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.98) 0%, rgba(241, 245, 249, 0.92) 100%);
+}
+
+#transformSetupTemplateSection .transform-template-live-stage .ppt-stage-frame,
+#transformSetupTemplateSection .transform-template-live-stage .ppt-render-slide,
+#transformSetupTemplateSection .transform-template-live-stage .ppt-master-slide {
+    margin: 0;
+}
+
+#transformSetupTemplateSection .transform-template-live-stage .ppt-stage-frame {
+    width: 100%;
+}
+
+#transformSetupTemplateSection .transform-template-live-image-frame {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 18px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: #0f172a;
+    box-shadow: 0 14px 28px rgba(15, 23, 42, 0.14);
+}
+
+#transformSetupTemplateSection .transform-template-live-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#transformSetupTemplateSection .transform-template-live-empty {
+    display: grid;
+    gap: 0.35rem;
+    min-height: 220px;
+    align-content: center;
+    justify-items: center;
+    text-align: center;
+    padding: 1rem;
+    border-radius: 18px;
+    border: 1px dashed rgba(15, 23, 42, 0.16);
+    background: rgba(255, 255, 255, 0.8);
+    color: var(--text-secondary);
+}
+
+#transformSetupTemplateSection .transform-template-live-empty strong {
+    color: var(--text-primary);
+    font-size: 0.95rem;
+}
+
+#transformSetupTemplateSection .transform-template-live-empty p {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+#transformSetupTemplateSection .transform-template-preview-status-block .ppt-status-banner {
+    margin: 0;
+    padding: 0.8rem 0.9rem;
+    border-radius: 18px;
+}
+
+#transformSetupTemplateSection .transform-template-preview-status-block .ppt-status-head {
+    gap: 0.75rem;
+    align-items: flex-start;
+}
+
+#transformSetupTemplateSection .transform-template-preview-status-block .ppt-status-head strong {
+    font-size: 0.92rem;
+}
+
+#transformSetupTemplateSection .transform-template-preview-status-block .ppt-status-head p {
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+/* Professional UI tightening: reduce soft corners, heavy shadows, and unclear template copy. */
+.modal {
+    border-radius: 10px;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18);
+}
+
+.transform-setup-modal {
+    border-radius: 12px;
+    border: 1px solid rgba(15, 23, 42, 0.16);
+    background: #ffffff;
+    box-shadow: 0 24px 58px rgba(15, 23, 42, 0.22);
+}
+
+.transform-setup-modal .modal-header {
+    background: #ffffff;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.transform-setup-section,
+#transformSetupTemplateSection .transform-template-list-panel,
+#transformSetupTemplateSection .transform-template-preview-card,
+.transform-setup-context-card {
+    border-radius: 10px;
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.14);
+    box-shadow: none;
+}
+
+.transform-preset-card,
+.transform-template-card,
+#transformSetupTemplateSection .transform-template-card {
+    border-radius: 8px;
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.14);
+    box-shadow: none;
+}
+
+.transform-preset-card:hover,
+.transform-template-card:hover,
+#transformSetupTemplateSection .transform-template-card:hover {
+    transform: none;
+    border-color: rgba(30, 64, 175, 0.35);
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+}
+
+.transform-preset-card.active,
+.transform-template-card.active,
+#transformSetupTemplateSection .transform-template-card.active {
+    border-color: #1d4ed8;
+    background: #f8fbff;
+    box-shadow: inset 3px 0 0 #1d4ed8;
+}
+
+.transform-template-card.active::before {
+    top: 0.65rem;
+    right: 0.65rem;
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 4px;
+    background: #1d4ed8;
+    box-shadow: none;
+}
+
+.transform-template-preview,
+#transformSetupTemplateSection .transform-template-card .transform-template-preview,
+#transformSetupTemplateSection .transform-template-preview-frame,
+#transformSetupTemplateSection .transform-template-live-image-frame {
+    border-radius: 6px;
+    box-shadow: none;
+}
+
+.transform-template-preview-title,
+.transform-template-preview-line,
+.transform-template-preview-rail {
+    border-radius: 2px;
+}
+
+.transform-template-preview-panel {
+    border-radius: 4px;
+}
+
+.transform-template-preview-dot,
+.transform-template-state,
+.transform-template-tag,
+.transform-length-chip,
+#transformSetupTemplateSection .transform-template-preview-status,
+#transformSetupTemplateSection .transform-template-preview-tag {
+    border-radius: 4px;
+}
+
+#transformSetupTemplateSection .transform-template-list-panel {
+    background: #f8fafc;
+}
+
+#transformSetupTemplateSection .transform-template-card {
+    align-items: flex-start;
+    padding: 0.85rem;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-preview {
+    flex: 0 0 96px;
+    width: 96px;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-copy {
+    justify-content: flex-start;
+    gap: 0.35rem;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-title {
+    font-size: 0.95rem;
+    line-height: 1.25;
+    letter-spacing: 0;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-desc,
+#transformSetupTemplateSection .transform-template-card .transform-template-usecase {
+    display: block;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-usecase {
+    color: #475569;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-tags {
+    display: flex;
+    margin-top: 0.15rem;
+}
+
+#transformSetupTemplateSection .transform-template-preview-stage {
+    padding: 0.75rem;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+#transformSetupTemplateSection .transform-template-preview-frame .transform-template-preview-label {
+    border-radius: 6px;
+    box-shadow: none;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+#transformSetupTemplateSection .transform-template-preview-name {
+    font-size: 1.25rem;
+    letter-spacing: 0;
+}
+
+#transformSetupTemplateSection .transform-template-preview-usecase {
+    margin: 0;
+    padding: 0.75rem 0.85rem;
+    border-left: 3px solid #1d4ed8;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.86rem;
+    line-height: 1.55;
+}
+
+#transformSetupTemplateSection .transform-template-preview-usecase strong {
+    display: block;
+    margin-bottom: 0.2rem;
+    color: #0f172a;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+#transformSetupTemplateSection .transform-template-preview-instruction {
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.rhwp-studio-frame-shell {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: #e5e7eb;
+}
+
+.rhwp-studio-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #ffffff;
+}
+
+.hwp-upload-callout {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    background: #eff6ff;
+    color: #0f172a;
+}
+
+.hwp-upload-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-weight: 800;
+}
+
+.hwp-upload-callout strong {
+    display: block;
+    margin-bottom: 0.15rem;
+    font-size: 0.9rem;
+}
+
+.hwp-upload-callout p {
+    margin: 0;
+    color: #475569;
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+@media (max-width: 768px) {
+    .btn-hwp-primary {
+        width: 100%;
+        justify-content: flex-start;
+    }
 }

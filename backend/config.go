@@ -3,6 +3,8 @@ package backend
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,6 +15,17 @@ const (
 	defaultServerHost         = "127.0.0.1"
 	defaultJWTSecret          = "your-secret-key-change-me"
 	defaultLocalAdminPassword = "dlsrhdwlsmd"
+	defaultLLMMode            = "ollama"
+	legacyLLMMode             = "legacy"
+	defaultOllamaBaseURL      = "http://localhost:11434"
+	defaultOllamaModel        = "qwen3.5:9b"
+	defaultOllamaNumPredict   = 8192
+	defaultCodexModel         = "gpt-5.2"
+	defaultCodexReasoning     = "xhigh"
+	defaultCodexSimpleQAModel = "gpt-5.3-codex-spark"
+	defaultCodexSimpleQAThink = "low"
+	defaultCodexWorkDir       = "./data/codex-runtime"
+	defaultLocalHTTPModel     = "gpt-oss-20b"
 )
 
 // Config holds the application configuration
@@ -23,22 +36,41 @@ type Config struct {
 	MaxUploadSize int64 // Maximum upload file size in bytes (default: 100MB)
 
 	// LLM settings
-	OpenAIAPIKey   string
-	OpenAIBaseURL  string
-	OpenAIModel    string
-	EmbeddingModel string
-	GoogleAPIKey   string
-	GeminiBaseURL  string
-	OllamaBaseURL  string
-	OllamaModel    string
+	LLMMode                 string
+	OpenAIAPIKey            string
+	OpenAIBaseURL           string
+	OpenAIModel             string
+	EmbeddingModel          string
+	GoogleAPIKey            string
+	GeminiBaseURL           string
+	OllamaBaseURL           string
+	OllamaModel             string
+	OllamaThink             bool
+	OllamaNumPredict        int
+	LocalLLMBaseURL         string
+	LocalLLMModel           string
+	LocalLLMAPIKey          string
+	LocalLLMTimeoutSeconds  int
+	CodexCLIPath            string
+	CodexModel              string
+	CodexReasoningEffort    string
+	CodexSimpleQAEnabled    bool
+	CodexSimpleQAModel      string
+	CodexSimpleQAReasoning  string
+	CodexSimpleQAMaxChars   int
+	CodexSimpleQAMaxHistory int
+	CodexSimpleQAMaxDocs    int
+	CodexWorkDir            string
+	CodexTimeoutSeconds     int
 
 	// Image generation settings
-	ImageProvider    string // "gemini", "glm", "zimage"
-	GLMAPIKey        string
-	GLMImageModel    string
-	GeminiImageModel string
-	ZImageAPIKey     string
-	ZImageModel      string
+	ImageProvider     string // "gemini", "glm", "zimage"
+	GLMAPIKey         string
+	GLMImageModel     string
+	GeminiImageAPIKey string
+	GeminiImageModel  string
+	ZImageAPIKey      string
+	ZImageModel       string
 
 	// Vector store settings
 	VectorStoreType string // "memory", "supabase", "pgvector", "redis", "sqlite"
@@ -78,7 +110,8 @@ type Config struct {
 	LangChainProject string
 
 	// Auth settings
-	JWTSecret string
+	JWTSecret       string
+	EnableHashIDAPI bool
 
 	// Local admin account
 	LocalAdminID       string
@@ -111,17 +144,36 @@ func LoadConfig() Config {
 		ServerHost:                   getEnv("SERVER_HOST", defaultServerHost),
 		ServerPort:                   getEnv("SERVER_PORT", "8080"),
 		MaxUploadSize:                getEnvInt64("MAX_UPLOAD_SIZE", 200*1024*1024), // 200MB default
+		LLMMode:                      normalizeLLMMode(getEnv("LLM_MODE", defaultLLMMode)),
 		OpenAIAPIKey:                 getEnv("OPENAI_API_KEY", ""),
 		OpenAIBaseURL:                getEnv("OPENAI_BASE_URL", ""),
 		OpenAIModel:                  getEnv("OPENAI_MODEL", "gpt-4o-mini"),
 		EmbeddingModel:               getEnv("EMBEDDING_MODEL", "text-embedding-3-small"),
-		GoogleAPIKey:                 getEnv("GOOGLE_API_KEY", ""),
+		GoogleAPIKey:                 getEnv("GOOGLE_API_KEY", getEnv("GEMINI_API_KEY", "")),
 		GeminiBaseURL:                getEnv("GEMINI_BASE_URL", ""),
-		OllamaBaseURL:                getEnv("OLLAMA_BASE_URL", "http://localhost:11434"),
-		OllamaModel:                  getEnv("OLLAMA_MODEL", "llama3.2"),
+		OllamaBaseURL:                getEnv("OLLAMA_BASE_URL", defaultOllamaBaseURL),
+		OllamaModel:                  getEnv("OLLAMA_MODEL", defaultOllamaModel),
+		OllamaThink:                  getEnvBool("OLLAMA_THINK", false),
+		OllamaNumPredict:             getEnvInt("OLLAMA_NUM_PREDICT", defaultOllamaNumPredict),
+		LocalLLMBaseURL:              getEnv("LOCAL_LLM_BASE_URL", ""),
+		LocalLLMModel:                getEnv("LOCAL_LLM_MODEL", defaultLocalHTTPModel),
+		LocalLLMAPIKey:               getEnv("LOCAL_LLM_API_KEY", ""),
+		LocalLLMTimeoutSeconds:       getEnvInt("LOCAL_LLM_TIMEOUT_SECONDS", 300),
+		CodexCLIPath:                 getEnv("CODEX_CLI_PATH", ""),
+		CodexModel:                   getEnv("CODEX_MODEL", defaultCodexModel),
+		CodexReasoningEffort:         strings.ToLower(getEnv("CODEX_REASONING_EFFORT", defaultCodexReasoning)),
+		CodexSimpleQAEnabled:         getEnvBool("CODEX_SIMPLE_QA_ENABLED", false),
+		CodexSimpleQAModel:           getEnv("CODEX_SIMPLE_QA_MODEL", defaultCodexSimpleQAModel),
+		CodexSimpleQAReasoning:       strings.ToLower(getEnv("CODEX_SIMPLE_QA_REASONING_EFFORT", defaultCodexSimpleQAThink)),
+		CodexSimpleQAMaxChars:        getEnvInt("CODEX_SIMPLE_QA_MAX_CHARS", 160),
+		CodexSimpleQAMaxHistory:      getEnvInt("CODEX_SIMPLE_QA_MAX_HISTORY", 6),
+		CodexSimpleQAMaxDocs:         getEnvInt("CODEX_SIMPLE_QA_MAX_DOCS", 4),
+		CodexWorkDir:                 getEnv("CODEX_WORKDIR", defaultCodexWorkDir),
+		CodexTimeoutSeconds:          getEnvInt("CODEX_TIMEOUT_SECONDS", 300),
 		ImageProvider:                getEnv("IMAGE_PROVIDER", "gemini"),
 		GLMAPIKey:                    getEnv("GLM_API_KEY", ""),
 		GLMImageModel:                getEnv("GLM_IMAGE_MODEL", "glm-image"),
+		GeminiImageAPIKey:            getEnv("GEMINI_IMAGE_MODEL_API_KEY", getEnv("GOOGLE_API_KEY", getEnv("GEMINI_API_KEY", ""))),
 		GeminiImageModel:             getEnv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image-preview"),
 		ZImageAPIKey:                 getEnv("ZIMAGE_API_KEY", ""),
 		ZImageModel:                  getEnv("ZIMAGE_MODEL", "z-image-turbo"),
@@ -147,7 +199,8 @@ func LoadConfig() Config {
 		LangChainAPIKey:              getEnv("LANGCHAIN_API_KEY", ""),
 		LangChainProject:             getEnv("LANGCHAIN_PROJECT", "armynotebook"),
 
-		JWTSecret: getEnv("JWT_SECRET", defaultJWTSecret),
+		JWTSecret:       getEnv("JWT_SECRET", defaultJWTSecret),
+		EnableHashIDAPI: getEnvBool("ENABLE_HASH_ID_API", false),
 
 		LocalAdminID:       getEnv("LOCAL_ADMIN_ID", "admin"),
 		LocalAdminPassword: getEnv("LOCAL_ADMIN_PASSWORD", defaultLocalAdminPassword),
@@ -160,8 +213,8 @@ func LoadConfig() Config {
 		TestUserAvatar: getEnv("TEST_USER_AVATAR", ""),
 	}
 
-	// Auto-detect provider from base URL or model name
-	if cfg.OpenAIBaseURL == "" && cfg.OpenAIModel != "" {
+	// Auto-detect legacy provider from base URL or model name
+	if cfg.usesLegacyLLMMode() && cfg.OpenAIBaseURL == "" && cfg.OpenAIModel != "" {
 		if contains(cfg.OpenAIModel, "ollama") || contains(cfg.OpenAIModel, "llama") {
 			cfg.OpenAIBaseURL = cfg.OllamaBaseURL
 		}
@@ -172,12 +225,48 @@ func LoadConfig() Config {
 
 // ValidateConfig validates the configuration
 func ValidateConfig(cfg Config) error {
-	// Check if at least one LLM provider is configured
-	hasOpenAI := cfg.OpenAIAPIKey != ""
-	hasOllama := cfg.OllamaBaseURL != ""
-
-	if !hasOpenAI && !hasOllama {
-		return fmt.Errorf("either OPENAI_API_KEY or OLLAMA_BASE_URL must be set")
+	switch cfg.EffectiveLLMMode() {
+	case "openai":
+		if cfg.OpenAIAPIKey == "" {
+			return fmt.Errorf("OPENAI_API_KEY must be set when LLM_MODE=openai")
+		}
+	case "ollama":
+		if cfg.OllamaBaseURL == "" {
+			return fmt.Errorf("OLLAMA_BASE_URL must be set when LLM_MODE=ollama")
+		}
+		if cfg.OllamaModel == "" {
+			return fmt.Errorf("OLLAMA_MODEL must be set when LLM_MODE=ollama")
+		}
+		if cfg.OllamaNumPredict < 0 {
+			return fmt.Errorf("OLLAMA_NUM_PREDICT must be zero or greater when LLM_MODE=ollama")
+		}
+	case "local_http":
+		if cfg.LocalLLMBaseURL == "" {
+			return fmt.Errorf("LOCAL_LLM_BASE_URL must be set when LLM_MODE=local_http")
+		}
+		if cfg.LocalLLMModel == "" {
+			return fmt.Errorf("LOCAL_LLM_MODEL must be set when LLM_MODE=local_http")
+		}
+	case "codex_cli":
+		if cfg.CodexModel == "" {
+			return fmt.Errorf("CODEX_MODEL must be set when LLM_MODE=codex_cli")
+		}
+		if !isValidCodexReasoningEffort(cfg.CodexReasoningEffort) {
+			return fmt.Errorf("CODEX_REASONING_EFFORT must be one of low, medium, high, xhigh")
+		}
+		if cfg.CodexSimpleQAEnabled && !isValidCodexReasoningEffort(cfg.CodexSimpleQAReasoning) {
+			return fmt.Errorf("CODEX_SIMPLE_QA_REASONING_EFFORT must be one of low, medium, high, xhigh")
+		}
+		if cfg.CodexWorkDir == "" {
+			return fmt.Errorf("CODEX_WORKDIR must be set when LLM_MODE=codex_cli")
+		}
+		if _, err := cfg.ResolveCodexCLIPath(); err != nil {
+			return err
+		}
+	case "":
+		return fmt.Errorf("LLM_MODE is not configured and no legacy OpenAI/Ollama settings were detected")
+	default:
+		return fmt.Errorf("unknown LLM_MODE: %s", cfg.LLMMode)
 	}
 
 	// Validate vector store configuration
@@ -209,6 +298,9 @@ func ValidateConfig(cfg Config) error {
 		}
 		if cfg.EnableTestMode {
 			return fmt.Errorf("ENABLE_TEST_MODE must be false before exposing the server beyond localhost")
+		}
+		if cfg.EnableHashIDAPI {
+			return fmt.Errorf("ENABLE_HASH_ID_API must be false before exposing the server beyond localhost")
 		}
 	}
 
@@ -267,6 +359,100 @@ func containsMiddle(s, substr string) bool {
 	return false
 }
 
+func normalizeLLMMode(mode string) string {
+	return strings.ToLower(strings.TrimSpace(mode))
+}
+
+func isValidCodexReasoningEffort(effort string) bool {
+	switch strings.ToLower(strings.TrimSpace(effort)) {
+	case "low", "medium", "high", "xhigh":
+		return true
+	default:
+		return false
+	}
+}
+
+func (c Config) usesLegacyLLMMode() bool {
+	mode := normalizeLLMMode(c.LLMMode)
+	return mode == "" || mode == legacyLLMMode
+}
+
+// EffectiveLLMMode returns the actual text LLM backend in use.
+func (c Config) EffectiveLLMMode() string {
+	mode := normalizeLLMMode(c.LLMMode)
+	if mode != "" && mode != legacyLLMMode {
+		return mode
+	}
+
+	if c.OpenAIAPIKey != "" && !c.IsOllamaLegacy() {
+		return "openai"
+	}
+	if c.IsOllamaLegacy() {
+		return "ollama"
+	}
+
+	return ""
+}
+
+func (c Config) IsOllamaLegacy() bool {
+	if c.OpenAIAPIKey != "" {
+		return c.OpenAIBaseURL != "" && contains(c.OpenAIBaseURL, "11434")
+	}
+	if c.OpenAIBaseURL != "" {
+		return contains(c.OpenAIBaseURL, "11434")
+	}
+	return c.OllamaBaseURL != ""
+}
+
+// ResolveCodexCLIPath finds the executable used for Codex CLI mode.
+func (c Config) ResolveCodexCLIPath() (string, error) {
+	if c.CodexCLIPath != "" {
+		if fileExists(c.CodexCLIPath) {
+			return c.CodexCLIPath, nil
+		}
+		if resolved, err := exec.LookPath(c.CodexCLIPath); err == nil {
+			return resolved, nil
+		}
+		return "", fmt.Errorf("CODEX_CLI_PATH does not exist: %s", c.CodexCLIPath)
+	}
+
+	if home, err := os.UserHomeDir(); err == nil {
+		nativePath := filepath.Join(
+			home,
+			"AppData",
+			"Roaming",
+			"npm",
+			"node_modules",
+			"@openai",
+			"codex",
+			"node_modules",
+			"@openai",
+			"codex-win32-x64",
+			"vendor",
+			"x86_64-pc-windows-msvc",
+			"codex",
+			"codex.exe",
+		)
+		if fileExists(nativePath) {
+			return nativePath, nil
+		}
+	}
+
+	if resolved, err := exec.LookPath("codex.exe"); err == nil {
+		return resolved, nil
+	}
+	if resolved, err := exec.LookPath("codex"); err == nil {
+		return resolved, nil
+	}
+
+	return "", fmt.Errorf("could not find Codex CLI executable; set CODEX_CLI_PATH explicitly")
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
 // IsLoopbackHost returns true when the server only binds to local interfaces.
 func (c Config) IsLoopbackHost() bool {
 	host := strings.ToLower(strings.TrimSpace(c.ServerHost))
@@ -291,6 +477,12 @@ func (c Config) SecurityWarnings() []string {
 	if c.EnableTestMode {
 		warnings = append(warnings, "ENABLE_TEST_MODE is enabled. Disable it outside development.")
 	}
+	if c.EnableHashIDAPI {
+		warnings = append(warnings, "ENABLE_HASH_ID_API is enabled. Treat hash_id like an API secret and keep the server on localhost.")
+	}
+	if strings.TrimSpace(c.ImageProvider) == "gemini" && c.GeminiImageKey() == "" {
+		warnings = append(warnings, "IMAGE_PROVIDER=gemini is configured but GEMINI_IMAGE_MODEL_API_KEY, GOOGLE_API_KEY, and GEMINI_API_KEY are all missing. Image generation will fail.")
+	}
 	if !c.IsLoopbackHost() {
 		warnings = append(warnings, fmt.Sprintf("SERVER_HOST=%s exposes the app beyond localhost.", c.ServerHost))
 	}
@@ -300,39 +492,79 @@ func (c Config) SecurityWarnings() []string {
 
 // GetBaseURL returns the appropriate base URL for the LLM provider
 func (c *Config) GetBaseURL() string {
-	if c.IsOllama() {
+	switch c.EffectiveLLMMode() {
+	case "ollama":
 		return c.OllamaBaseURL
-	}
-	if c.OpenAIBaseURL != "" {
+	case "openai":
 		return c.OpenAIBaseURL
+	case "local_http":
+		return c.LocalLLMBaseURL
 	}
 	return ""
 }
 
+// GeminiImageKey returns the API key used for image generation.
+func (c Config) GeminiImageKey() string {
+	if key := strings.TrimSpace(c.GeminiImageAPIKey); key != "" {
+		return key
+	}
+	return strings.TrimSpace(c.GoogleAPIKey)
+}
+
+// GeminiTextKey returns the API key used for Gemini text generation.
+func (c Config) GeminiTextKey() string {
+	if key := strings.TrimSpace(c.GoogleAPIKey); key != "" {
+		return key
+	}
+	return strings.TrimSpace(c.GeminiImageAPIKey)
+}
+
 // IsOllama returns true if using Ollama as the LLM provider
 func (c *Config) IsOllama() bool {
-	if c.OpenAIAPIKey != "" {
-		return c.OpenAIBaseURL != "" && contains(c.OpenAIBaseURL, "11434")
-	}
+	return c.EffectiveLLMMode() == "ollama"
+}
 
-	if c.OpenAIBaseURL != "" {
-		return contains(c.OpenAIBaseURL, "11434")
+// HasTextLLM returns true when a text LLM backend is configured.
+func (c Config) HasTextLLM() bool {
+	switch c.EffectiveLLMMode() {
+	case "openai", "ollama", "local_http", "codex_cli":
+		return true
+	default:
+		return false
 	}
+}
 
-	return c.OllamaBaseURL != ""
+// LLMLabel returns a human-readable label for the active text LLM.
+func (c Config) LLMLabel() string {
+	switch c.EffectiveLLMMode() {
+	case "openai":
+		return c.OpenAIModel
+	case "ollama":
+		return fmt.Sprintf("%s (Ollama)", c.OllamaModel)
+	case "local_http":
+		return fmt.Sprintf("%s (Local HTTP)", c.LocalLLMModel)
+	case "codex_cli":
+		return fmt.Sprintf("%s (Codex CLI, %s)", c.CodexModel, c.CodexReasoningEffort)
+	default:
+		return "not configured"
+	}
 }
 
 // SupportsFunctionCalling returns true if the configured model supports function calling
 func (c *Config) SupportsFunctionCalling() bool {
-	if c.IsOllama() {
+	switch c.EffectiveLLMMode() {
+	case "ollama":
 		return true // Most Ollama models support tool calling now
-	}
-	// OpenAI models that support function calling
-	supportingModels := []string{"gpt-4", "gpt-3.5-turbo"}
-	for _, model := range supportingModels {
-		if contains(c.OpenAIModel, model) {
-			return true
+	case "openai":
+		// OpenAI models that support function calling
+		supportingModels := []string{"gpt-4", "gpt-3.5-turbo"}
+		for _, model := range supportingModels {
+			if contains(c.OpenAIModel, model) {
+				return true
+			}
 		}
+		return contains(c.OpenAIModel, "gpt-4") || contains(c.OpenAIModel, "gpt-3.5-turbo")
+	default:
+		return false
 	}
-	return contains(c.OpenAIModel, "gpt-4") || contains(c.OpenAIModel, "gpt-3.5-turbo")
 }

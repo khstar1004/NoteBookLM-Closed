@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,6 +17,16 @@ import (
 )
 
 var auditLogger *golog.Logger
+
+const (
+	authCookieName        = "notex_session"
+	legacyAuthCookieName  = "token"
+	authCookieMaxAge      = 7 * 24 * 60 * 60
+	authTokenSourceHeader = "header"
+	authTokenSourceCookie = "cookie"
+	authTokenSourceLegacy = "legacy_cookie"
+	authTokenSourceQuery  = "query"
+)
 
 func init() {
 	// Create audit logger
@@ -180,44 +191,105 @@ func AuditMiddlewareLite() gin.HandlerFunc {
 	}
 }
 
+func isSecureRequest(c *gin.Context) bool {
+	if c.Request.TLS != nil {
+		return true
+	}
+
+	return strings.EqualFold(strings.TrimSpace(c.GetHeader("X-Forwarded-Proto")), "https")
+}
+
+func setAuthCookie(c *gin.Context, token string) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(authCookieName, token, authCookieMaxAge, "/", "", isSecureRequest(c), true)
+}
+
+func clearAuthCookie(c *gin.Context) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(authCookieName, "", -1, "/", "", isSecureRequest(c), true)
+}
+
+func clearLegacyAuthCookie(c *gin.Context) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(legacyAuthCookieName, "", -1, "/", "", isSecureRequest(c), false)
+}
+
+func extractAuthToken(c *gin.Context, allowQuery bool) (string, string) {
+	tokenString := c.GetHeader("Authorization")
+	if tokenString != "" {
+		if strings.HasPrefix(tokenString, "Bearer ") {
+			tokenString = strings.TrimSpace(strings.TrimPrefix(tokenString, "Bearer "))
+		}
+		if tokenString != "" {
+			return tokenString, authTokenSourceHeader
+		}
+	}
+
+	if cookie, err := c.Cookie(authCookieName); err == nil && cookie != "" {
+		return cookie, authTokenSourceCookie
+	}
+
+	if cookie, err := c.Cookie(legacyAuthCookieName); err == nil && cookie != "" {
+		return cookie, authTokenSourceLegacy
+	}
+
+	if allowQuery {
+		tokenString = strings.TrimSpace(c.Query("token"))
+		if tokenString != "" {
+			return tokenString, authTokenSourceQuery
+		}
+	}
+
+	return "", ""
+}
+
+func parseAuthToken(secret, tokenString string) (string, error) {
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
+		return []byte(secret), nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || !token.Valid {
+		return "", fmt.Errorf("invalid token")
+	}
+
+	userID, ok := claims["user_id"].(string)
+	if !ok || strings.TrimSpace(userID) == "" {
+		return "", fmt.Errorf("invalid token claims")
+	}
+
+	return userID, nil
+}
+
 // AuthMiddleware authenticates requests using JWT
 func AuthMiddleware(secret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tokenString := c.GetHeader("Authorization")
+		tokenString, source := extractAuthToken(c, false)
 		if tokenString == "" {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Authorization header required"})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
 			return
 		}
 
-		// Remove "Bearer " prefix
-		if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
-			tokenString = tokenString[7:]
-		}
-
-		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-			}
-			return []byte(secret), nil
-		})
-
+		userID, err := parseAuthToken(secret, tokenString)
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid token"})
 			return
 		}
 
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-			userID, ok := claims["user_id"].(string)
-			if !ok {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid token claims"})
-				return
+		if source == authTokenSourceHeader || source == authTokenSourceLegacy {
+			setAuthCookie(c, tokenString)
+			if source == authTokenSourceLegacy {
+				clearLegacyAuthCookie(c)
 			}
-			c.Set("user_id", userID)
-		} else {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid token"})
-			return
 		}
 
+		c.Set("user_id", userID)
 		c.Next()
 	}
 }
@@ -226,49 +298,16 @@ func AuthMiddleware(secret string) gin.HandlerFunc {
 // It supports Authorization header, cookie, and token URL parameter
 func OptionalAuthMiddleware(secret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var tokenString string
-
-		// Try Authorization header first
-		tokenString = c.GetHeader("Authorization")
-		if tokenString != "" {
-			auditLogger.Infof("OptionalAuth: Found Authorization header")
-			// Remove "Bearer " prefix
-			if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
-				tokenString = tokenString[7:]
-			}
-		}
-
-		// Try cookie
-		if tokenString == "" {
-			if cookie, err := c.Cookie("token"); err == nil && cookie != "" {
-				tokenString = cookie
-				auditLogger.Infof("OptionalAuth: Found token in cookie")
-			}
-		}
-
-		// Try token parameter as fallback
-		if tokenString == "" {
-			tokenString = c.Query("token")
-			if tokenString != "" {
-				auditLogger.Infof("OptionalAuth: Found token in query parameter")
-			}
-		}
+		tokenString, source := extractAuthToken(c, true)
 
 		// If no token found, continue without setting user_id
 		if tokenString == "" {
-			auditLogger.Infof("OptionalAuth: No token found (checked header, cookie, and query param)")
+			auditLogger.Infof("OptionalAuth: No token found")
 			c.Next()
 			return
 		}
 
-		// Try to validate token
-		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-			}
-			return []byte(secret), nil
-		})
-
+		userID, err := parseAuthToken(secret, tokenString)
 		if err != nil {
 			// Invalid token, continue without setting user_id
 			auditLogger.Infof("OptionalAuth: Invalid token: %v", err)
@@ -276,13 +315,15 @@ func OptionalAuthMiddleware(secret string) gin.HandlerFunc {
 			return
 		}
 
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-			if userID, ok := claims["user_id"].(string); ok {
-				auditLogger.Infof("OptionalAuth: Successfully authenticated user_id: %s", userID)
-				c.Set("user_id", userID)
+		if source == authTokenSourceHeader || source == authTokenSourceLegacy {
+			setAuthCookie(c, tokenString)
+			if source == authTokenSourceLegacy {
+				clearLegacyAuthCookie(c)
 			}
 		}
 
+		auditLogger.Infof("OptionalAuth: Successfully authenticated user_id: %s", userID)
+		c.Set("user_id", userID)
 		c.Next()
 	}
 }
@@ -299,20 +340,16 @@ func LogUserActivity(action, userID, resourceType, resourceID, resourceName, det
 	auditLogger.Info(msg)
 }
 
-// HashIDAuthMiddleware authenticates requests using user hash_id
-// The hash_id should be provided as a query parameter or header
-func HashIDAuthMiddleware(store interface{ GetUserByHashID(context.Context, string) (*User, error) }) gin.HandlerFunc {
+// HashIDAuthMiddleware authenticates requests using a hash_id API secret.
+// The hash_id must be provided via X-Hash-ID header only.
+func HashIDAuthMiddleware(store interface {
+	GetUserByHashID(context.Context, string) (*User, error)
+}) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Try hash_id query parameter first
-		hashID := c.Query("hash_id")
-
-		// Try X-Hash-ID header as fallback
-		if hashID == "" {
-			hashID = c.GetHeader("X-Hash-ID")
-		}
+		hashID := strings.TrimSpace(c.GetHeader("X-Hash-ID"))
 
 		if hashID == "" {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "hash_id parameter or X-Hash-ID header required"})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "X-Hash-ID header required"})
 			return
 		}
 
@@ -333,7 +370,7 @@ func HashIDAuthMiddleware(store interface{ GetUserByHashID(context.Context, stri
 		c.Set("user_id", user.ID)
 		c.Set("hash_id", hashID)
 
-		auditLogger.Infof("HashIDAuth: Successfully authenticated hash_id=%s, user_id=%s", hashID, user.ID)
+		auditLogger.Infof("HashIDAuth: Successfully authenticated user_id=%s", user.ID)
 
 		c.Next()
 	}

@@ -38,3 +38,4 @@
 - Copy `.env.example` to `.env` for local setup; do not commit secrets or API keys.
 - Review changes to `backend/config.go` and `.env.example` together when adding new settings.
 - Treat generated logs, uploads, and local databases as disposable runtime artifacts.
+- This program should be executed in ad offline military network environment.

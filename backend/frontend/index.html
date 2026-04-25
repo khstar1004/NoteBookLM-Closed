@@ -7,8 +7,12 @@
     <link rel="icon" type="image/svg+xml" href="/static/army-center-logo.svg?v=1">
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard/dist/web/static/pretendard.css">
-    <link rel="stylesheet" href="/static/style.css?v=33">
+    <link rel="stylesheet" href="/static/style.css?v=34">
     <link rel="stylesheet" href="/static/editorial-redesign.css?v=6">
+    <link rel="stylesheet" href="/static/professional-ui.css?v=1">
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="https://s4.zstatic.net/ajax/libs/marked/16.3.0/lib/marked.umd.min.js"></script>
     <script src="https://s4.zstatic.net/ajax/libs/mermaid/11.4.0/mermaid.min.js"></script>
     <script src="https://s4.zstatic.net/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
@@ -115,25 +119,12 @@
                 </aside>
             </div>
 
-            <!-- Public Notebooks Showcase -->
-            <div class="public-showcase" id="publicShowcase">
-                <div class="public-showcase-header">
-                    <h2 class="public-showcase-title">추천 공개 노트북</h2>
-                    <p class="public-showcase-subtitle">커뮤니티가 공유한 지식을 탐색하세요</p>
-                </div>
-                <div class="public-showcase-scroll">
-                    <div class="public-showcase-grid" id="publicShowcaseGrid">
-                        <!-- Public notebook cards will be rendered here -->
-                    </div>
-                </div>
-            </div>
-
             <section class="landing-library">
                 <div class="landing-library-header">
                     <div class="landing-library-copy">
                         <span class="landing-library-eyebrow">Private Library</span>
-                        <h2>내 노트북</h2>
-                        <p>내가 만든 작업 공간을 이어서 열고, 자료를 다시 연결하고, 다음 산출물로 넘어갑니다.</p>
+                        <h2>작업 기록</h2>
+                        <p>이전에 만든 노트북을 열어 자료, 대화, 생성 결과를 이어서 확인합니다.</p>
                     </div>
                     <div class="landing-library-meta" id="landingNotebookMeta">0개의 노트북</div>
                 </div>
@@ -141,6 +132,19 @@
                     <!-- Notebook cards will be rendered here -->
                 </div>
             </section>
+
+            <!-- Public Notebooks Showcase -->
+            <div class="public-showcase" id="publicShowcase">
+                <div class="public-showcase-header">
+                    <h2 class="public-showcase-title">참고용 공개 아카이브</h2>
+                    <p class="public-showcase-subtitle">내 작업 흐름 밖에서 참고할 사례와 결과물입니다</p>
+                </div>
+                <div class="public-showcase-scroll">
+                    <div class="public-showcase-grid" id="publicShowcaseGrid">
+                        <!-- Public notebook cards will be rendered here -->
+                    </div>
+                </div>
+            </div>
         </section>
 
         <!-- Workspace (Hidden by default) -->
@@ -177,6 +181,13 @@
                     </div>
                 </div>
                 <div class="workspace-actions">
+                    <a class="btn-hwp-primary" href="/hwp" target="_blank" title="한글 문서 제작 및 편집">
+                        <span class="btn-hwp-mark">ㅎ</span>
+                        <span class="btn-hwp-copy">
+                            <strong>한글 문서 만들기</strong>
+                            <small>HWP/HWPX 제작 · 편집</small>
+                        </span>
+                    </a>
                     <button class="btn-share" id="btnShareNotebook" title="노트북 공유">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="11" cy="4" r="2"/>
@@ -186,6 +197,16 @@
                             <line x1="6.5" y1="12" x2="9.5" y2="12"/>
                         </svg>
                         <span id="shareButtonText">공유</span>
+                    </button>
+                    <button class="btn-icon btn-danger-outline" id="btnDeleteNotebook" title="현재 노트북 삭제">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M3.5 4.5h9"/>
+                            <path d="M6.5 4.5V3.6A1.1 1.1 0 0 1 7.6 2.5h.8a1.1 1.1 0 0 1 1.1 1.1v.9"/>
+                            <path d="M5.5 6.5v5"/>
+                            <path d="M8 6.5v5"/>
+                            <path d="M10.5 6.5v5"/>
+                            <path d="M4.5 4.5l.6 8.1A1.1 1.1 0 0 0 6.2 13.6h3.6a1.1 1.1 0 0 0 1.1-1l.6-8.1"/>
+                        </svg>
                     </button>
                     <button class="btn-new-notebook" id="btnNewNotebook">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
@@ -216,6 +237,9 @@
                     <div class="panel-header">
                         <h2 class="panel-title">자료</h2>
                         <div class="panel-actions">
+                            <a class="btn-icon" href="/hwp" target="_blank" title="한글 문서 제작">
+                                <span style="font-size: 0.78rem; font-weight: 700;">ㅎ</span>
+                            </a>
                             <button class="btn-icon" id="btnAddSource" title="자료 추가">
                                 <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2">
                                     <line x1="9" y1="2" x2="9" y2="16"/>
@@ -335,13 +359,81 @@
                             <h2 class="panel-title">STUDIO</h2>
                         </div>
                         <div class="transform-options">
-                            <div class="transform-grid">
+                            <div class="studio-focus-card" id="studioFocusCard">
+                                <div class="studio-focus-copy">
+                                    <span class="studio-focus-kicker">권장 흐름</span>
+                                    <strong id="studioFocusTitle">자료를 먼저 넣으세요</strong>
+                                    <p id="studioFocusText">변환은 자료가 모였을 때 가장 정확합니다. 먼저 PDF, 링크, 텍스트를 이 노트북 안에 모으세요.</p>
+                                </div>
+                                <div class="studio-focus-metrics" id="studioFocusMetrics"></div>
+                                <button type="button" class="studio-focus-action hidden" id="btnStudioFocusAction">
+                                    <span>추천 작업 열기</span>
+                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                                        <path d="M3.5 8h9" />
+                                        <path d="M8.5 3l4.5 5-4.5 5" />
+                                    </svg>
+                                </button>
+                            </div>
+
+                            <div class="transform-lane">
+                                <div class="transform-lane-header">
+                                    <div>
+                                        <span class="transform-lane-kicker">Core Outputs</span>
+                                        <p>판단과 공유에 바로 쓰는 결과물</p>
+                                    </div>
+                                </div>
+                                <div class="transform-grid">
                                 <button class="transform-card" data-type="summary">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                                     </div>
                                     <span class="transform-name">요약</span>
                                 </button>
+                                <button class="transform-card" data-type="outline">
+                                    <div class="transform-icon">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+                                    </div>
+                                    <span class="transform-name">개요</span>
+                                </button>
+                                <button class="transform-card" data-type="infograph">
+                                    <div class="transform-icon">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M21 12H3"/><path d="M12 3v18"/><path d="M16 8l-8 8"/><path d="M8 8l8 8"/></svg>
+                                    </div>
+                                    <div class="transform-name-row">
+                                        <span class="transform-name">인포그래픽</span>
+                                        <span class="style-picker-btn" title="스타일 선택"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg></span>
+                                    </div>
+                                </button>
+                                <button class="transform-card" data-type="ppt">
+                                    <div class="transform-icon">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                                    </div>
+                                    <span class="transform-name">슬라이드</span>
+                                </button>
+                                <button class="transform-card" data-type="insight" title="외부 사이트에서 열립니다">
+                                    <div class="transform-icon">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line><path d="M12 2L12 12"></path><path d="M12 12L16 16"></path></svg>
+                                    </div>
+                                    <span class="transform-name">외부 인사이트</span>
+                                </button>
+                                <button class="transform-card" data-type="data_table">
+                                    <div class="transform-icon">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                                    </div>
+                                    <span class="transform-name">데이터 표</span>
+                                </button>
+                                </div>
+                            </div>
+
+                            <div class="transform-lane transform-lane-secondary is-collapsed" id="secondaryTransformLane">
+                                <div class="transform-lane-header">
+                                    <div>
+                                        <span class="transform-lane-kicker">Support Formats</span>
+                                        <p>보조 학습물과 파생 포맷</p>
+                                    </div>
+                                    <button type="button" class="btn-text transform-lane-toggle" id="btnToggleSecondaryTransforms">보조 포맷 펼치기</button>
+                                </div>
+                                <div class="transform-grid">
                                 <button class="transform-card" data-type="faq">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
@@ -353,12 +445,6 @@
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
                                     </div>
                                     <span class="transform-name">학습 가이드</span>
-                                </button>
-                                <button class="transform-card" data-type="outline">
-                                    <div class="transform-icon">
-                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
-                                    </div>
-                                    <span class="transform-name">개요</span>
                                 </button>
                                 <button class="transform-card" data-type="podcast">
                                     <div class="transform-icon">
@@ -390,39 +476,13 @@
                                     </div>
                                     <span class="transform-name">마인드맵</span>
                                 </button>
-                                <button class="transform-card" data-type="infograph">
-                                    <div class="transform-icon">
-                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M21 12H3"/><path d="M12 3v18"/><path d="M16 8l-8 8"/><path d="M8 8l8 8"/></svg>
-                                    </div>
-                                    <div class="transform-name-row">
-                                        <span class="transform-name">인포그래픽</span>
-                                        <span class="style-picker-btn" title="스타일 선택"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg></span>
-                                    </div>
-                                </button>
-                                <button class="transform-card" data-type="ppt">
-                                    <div class="transform-icon">
-                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                                    </div>
-                                    <span class="transform-name">슬라이드</span>
-                                </button>
-                                <button class="transform-card" data-type="insight">
-                                    <div class="transform-icon">
-                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line><path d="M12 2L12 12"></path><path d="M12 12L16 16"></path></svg>
-                                    </div>
-                                    <span class="transform-name">인사이트</span>
-                                </button>
-                                <button class="transform-card" data-type="data_table">
-                                    <div class="transform-icon">
-                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
-                                    </div>
-                                    <span class="transform-name">데이터 표</span>
-                                </button>
                                 <button class="transform-card" data-type="data_chart">
                                     <div class="transform-icon">
                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                                     </div>
                                     <span class="transform-name">데이터 차트</span>
                                 </button>
+                                </div>
                             </div>
                             <!-- Infograph Style Picker Dropdown -->
                             <div id="infographStyleDropdown" class="style-dropdown" style="display: none;">
@@ -519,14 +579,21 @@
 
                 <!-- File Upload -->
                 <div class="source-content active" id="sourceFile">
+                    <div class="hwp-upload-callout">
+                        <div class="hwp-upload-mark">ㅎ</div>
+                        <div>
+                            <strong>한글 문서도 자료로 추가할 수 있습니다</strong>
+                            <p>HWP/HWPX 파일을 업로드하면 자료 탭에서 바로 열고 편집할 수 있습니다.</p>
+                        </div>
+                    </div>
                     <div class="drop-zone" id="dropZone">
                         <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5">
                             <path d="M20 8 L28 8 L28 20 L40 20 L40 40 L8 40 L8 8 L20 8 Z"/>
                             <polyline points="28,8 28,20 40,20"/>
                         </svg>
                         <p>파일을 이곳에 놓거나 클릭해 찾아보세요</p>
-                        <span class="drop-hint">PDF, 이미지, 오디오, 비디오, Office 문서(PDF, DOCX, XLSX, PPTX, TXT, MD 등) 지원</span>
-                        <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.txt,.md,.csv,.json,.xml,.html,.htm,.jpg,.jpeg,.png,.gif,.webp,.bmp,.svg,.mp3,.wav,.ogg,.m4a,.aac,.flac,.mp4,.avi,.mov,.mkv,.zip,.rar" multiple hidden>
+                        <span class="drop-hint">PDF, 이미지, 오디오, 비디오, Office, 한글 문서(HWP/HWPX) 지원</span>
+                        <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.xlsx,.xls,.pptx,.ppt,.hwp,.hwpx,.txt,.md,.csv,.json,.xml,.html,.htm,.jpg,.jpeg,.png,.gif,.webp,.bmp,.svg,.mp3,.wav,.ogg,.m4a,.aac,.flac,.mp4,.avi,.mov,.mkv,.zip,.rar" multiple hidden>
                     </div>
                 </div>
 
@@ -578,6 +645,83 @@
                     </form>
                 </div>
             </div>
+        </div>
+
+        <!-- Transform Setup Modal -->
+        <div class="modal transform-setup-modal" id="transformSetupModal">
+            <div class="modal-header">
+                <div class="transform-setup-heading">
+                    <h3 id="transformSetupTitle">생성 설정</h3>
+                    <p class="transform-setup-subtitle" id="transformSetupSubtitle"></p>
+                </div>
+                <button class="btn-close" id="btnCloseTransformModal">×</button>
+            </div>
+            <form class="modal-body transform-setup-body" id="transformSetupForm">
+                <input type="hidden" id="transformSetupType">
+                <input type="hidden" id="transformSetupPreset">
+                <input type="hidden" id="transformSetupTemplate">
+                <input type="hidden" id="transformSetupLength">
+
+                <section class="transform-setup-section">
+                    <div class="transform-setup-section-header">
+                        <span class="transform-setup-label" id="transformSetupPresetLabel">형식</span>
+                    </div>
+                    <div class="transform-preset-grid" id="transformSetupPresetGrid"></div>
+                </section>
+
+                <section class="transform-setup-section" id="transformSetupTemplateSection" hidden>
+                    <div class="transform-setup-section-header">
+                        <span class="transform-setup-label" id="transformSetupTemplateLabel">템플릿</span>
+                        <span class="transform-setup-helper-kicker">자료 성격별 시각 규칙</span>
+                    </div>
+                    <div class="transform-template-shell">
+                        <div class="transform-template-list-panel">
+                            <p class="transform-template-list-note">템플릿은 장식 스킨이 아니라 생성 프롬프트에 들어가는 레이아웃 규칙입니다. 자료 성격과 맞는 기준을 고르세요.</p>
+                            <div class="transform-template-grid" id="transformSetupTemplateGrid"></div>
+                        </div>
+                        <aside class="transform-template-preview-pane">
+                            <div class="transform-template-preview-shell" id="transformSetupTemplatePreview">
+                                <!-- Selected template preview will be rendered here -->
+                            </div>
+                        </aside>
+                    </div>
+                </section>
+
+                <div class="transform-setup-split">
+                    <section class="transform-setup-section">
+                        <div class="transform-setup-section-header">
+                            <span class="transform-setup-label">길이</span>
+                        </div>
+                        <div class="transform-length-group" id="transformSetupLengthGroup"></div>
+                    </section>
+
+                    <section class="transform-setup-section" id="transformSetupContextSection" hidden>
+                        <div class="transform-setup-section-header">
+                            <span class="transform-setup-label">추가 정보</span>
+                        </div>
+                        <div class="transform-setup-context" id="transformSetupContext"></div>
+                    </section>
+                </div>
+
+                <section class="transform-setup-section">
+                    <div class="transform-setup-section-header">
+                        <span class="transform-setup-label">가이드</span>
+                        <span class="transform-setup-helper-kicker">선택 사항</span>
+                    </div>
+                    <textarea
+                        class="input-field transform-guide-field"
+                        id="transformSetupGuide"
+                        rows="6"
+                        placeholder="원하는 방향, 강조할 포인트, 제외할 요소를 적어주세요."
+                    ></textarea>
+                    <p class="transform-setup-help" id="transformSetupHelp"></p>
+                </section>
+
+                <div class="modal-actions transform-setup-actions">
+                    <button type="button" class="btn-secondary" id="btnCancelTransformSetup">취소</button>
+                    <button type="submit" class="btn-primary" id="btnRunTransformSetup">생성</button>
+                </div>
+            </form>
         </div>
 
         <!-- Share Notebook Modal -->
@@ -1006,6 +1150,12 @@
         </div>
     </template>
 
-    <script src="/static/app.js?v=32"></script>
+    <script src="/static/app-core.js?v=2"></script>
+    <script src="/static/resource-previewers.js?v=1"></script>
+    <script src="/static/rhwp-editor.js?v=1"></script>
+    <script src="/static/resource-tabs.js?v=1"></script>
+    <script src="/static/app.js?v=39"></script>
+    <script src="/static/app-auth-share.js?v=1"></script>
+    <script src="/static/app-notes.js?v=1"></script>
 </body>
 </html>

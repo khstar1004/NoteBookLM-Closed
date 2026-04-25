@@ -78,7 +78,9 @@ func newAccessTestFixture(t *testing.T) *accessTestFixture {
 	notebooks := api.Group("/notebooks")
 	{
 		notebooks.GET("/:id/notes", srv.handleListNotes)
+		notebooks.GET("/:id/notes/:noteId/export", srv.handleExportNote)
 		notebooks.POST("/:id/notes", srv.handleCreateNote)
+		notebooks.PUT("/:id/notes/:noteId", srv.handleUpdateNote)
 		notebooks.DELETE("/:id/notes/:noteId", srv.handleDeleteNote)
 		notebooks.POST("/:id/transform", srv.handleTransform)
 		notebooks.GET("/:id/chat/sessions", srv.handleListChatSessions)
@@ -165,6 +167,45 @@ func TestHandleDeleteNoteRejectsRouteNotebookMismatch(t *testing.T) {
 
 	if _, err := fixture.store.GetNote(context.Background(), fixture.ownerNote.ID); err != nil {
 		t.Fatalf("GetNote() error = %v, want note to remain", err)
+	}
+}
+
+func TestHandleExportNoteRequiresNotebookAccess(t *testing.T) {
+	t.Parallel()
+
+	fixture := newAccessTestFixture(t)
+	rec := httptest.NewRecorder()
+	path := "/api/notebooks/" + fixture.secondNotebook.ID + "/notes/" + fixture.ownerNote.ID + "/export"
+	req := fixture.authedRequest(t, http.MethodGet, path, "", fixture.attacker.ID)
+
+	fixture.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("ServeHTTP() status = %d, want %d, body = %s", rec.Code, http.StatusForbidden, rec.Body.String())
+	}
+}
+
+func TestHandleUpdateNoteRejectsRouteNotebookMismatch(t *testing.T) {
+	t.Parallel()
+
+	fixture := newAccessTestFixture(t)
+	rec := httptest.NewRecorder()
+	path := "/api/notebooks/" + fixture.ownerNotebook.ID + "/notes/" + fixture.ownerNote.ID
+	body := `{"title":"updated title","content":"updated content","metadata":{"pinned":true}}`
+	req := fixture.authedRequest(t, http.MethodPut, path, body, fixture.owner.ID)
+
+	fixture.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("ServeHTTP() status = %d, want %d, body = %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+
+	note, err := fixture.store.GetNote(context.Background(), fixture.ownerNote.ID)
+	if err != nil {
+		t.Fatalf("GetNote() error = %v, want note to remain", err)
+	}
+	if note.Title != fixture.ownerNote.Title || note.Content != fixture.ownerNote.Content {
+		t.Fatalf("note mutated unexpectedly: got title=%q content=%q", note.Title, note.Content)
 	}
 }
 

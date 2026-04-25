@@ -1,10 +1,16 @@
 package backend
 
 import (
+	"archive/zip"
 	"context"
 	"embed"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"html"
+	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,8 +25,12 @@ import (
 	"github.com/tmc/langchaingo/llms"
 )
 
-//go:embed frontend/index.html frontend/static
+//go:embed frontend/index.html frontend/hwp.html frontend/static
 var frontendFS embed.FS
+
+var uploadValidationExtractDocument = func(vs *VectorStore, ctx context.Context, path string) (string, error) {
+	return vs.ExtractDocument(ctx, path)
+}
 
 // Server handles HTTP requests
 type Server struct {
@@ -35,7 +45,15 @@ type Server struct {
 	loadedNotebooks map[string]bool
 	vectorMutex     sync.RWMutex
 	memoryManager   *MemoryManager
+	pptSlideJobs    sync.Map
 }
+
+const (
+	maxPPTSlideImageCount = 10
+	pptSlideRenderTimeout = 30 * time.Minute
+	pptRenderModeMaster   = "master"
+	pptRenderModeHTML     = "html"
+)
 
 // NewServer creates a new server
 func NewServer(cfg Config) (*Server, error) {
@@ -70,18 +88,15 @@ func NewServer(cfg Config) (*Server, error) {
 
 	// Initialize memory manager (optional - requires LLM for summary generation)
 	var memoryManager *MemoryManager
-	if cfg.OpenAIAPIKey != "" || cfg.OllamaBaseURL != "" {
-		// MemoryManager needs an LLM for summary generation
-		llmProvider := agent.GetLLM()
-		if llmProvider != nil {
-			memoryManager = NewMemoryManager(baseStore, llmProvider, cfg.MaxChatHistory)
-			agent.SetMemoryManager(memoryManager)
-			golog.Infof("✅ memory manager initialized (max history: %d)", cfg.MaxChatHistory)
-		} else {
-			golog.Warn("⚠️  LLM provider not available, memory manager disabled")
-		}
+	llmProvider := agent.GetLLM()
+	if cfg.HasTextLLM() && llmProvider != nil {
+		memoryManager = NewMemoryManager(baseStore, llmProvider, cfg.MaxChatHistory)
+		agent.SetMemoryManager(memoryManager)
+		golog.Infof("✅ memory manager initialized (max history: %d)", cfg.MaxChatHistory)
+	} else if cfg.HasTextLLM() {
+		golog.Warn("⚠️  LLM provider not available, memory manager disabled")
 	} else {
-		golog.Warn("⚠️  No LLM API key configured, memory manager disabled")
+		golog.Warn("⚠️  No text LLM configured, memory manager disabled")
 	}
 
 	// Initialize processing queue for async file processing
@@ -145,17 +160,25 @@ func (s *Server) setupRoutes() {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
 	})
 
+	s.http.GET("/hwp", AuditMiddlewareLite(), func(c *gin.Context) {
+		c.Header("Cache-Control", "no-cache")
+		content, _ := frontendFS.ReadFile("frontend/hwp.html")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
+	})
+
 	// Auth routes (local id/password login - no auth required)
 	auth := s.http.Group("/auth")
 	{
 		auth.POST("/login", s.auth.HandleLocalLogin)
+		auth.POST("/logout", s.auth.HandleLogout)
 		auth.GET("/test-mode", s.auth.HandleTestMode)
 		auth.POST("/test-login", s.auth.HandleTestLogin)
 	}
 
-	// File serving route - checks notebook public status internally
-	golog.Info("Registering /api/files/:filename route")
-	s.http.GET("/api/files/:filename", AuditMiddlewareLite(), OptionalAuthMiddleware(s.cfg.JWTSecret), s.handleServeFile)
+	// File serving routes - resolve assets by source/note ID instead of raw filename
+	golog.Info("Registering /api/files asset routes")
+	s.http.GET("/api/files/sources/:sourceId/:filename", AuditMiddlewareLite(), OptionalAuthMiddleware(s.cfg.JWTSecret), s.handleServeSourceFile)
+	s.http.GET("/api/files/notes/:noteId/:assetKey/:filename", AuditMiddlewareLite(), OptionalAuthMiddleware(s.cfg.JWTSecret), s.handleServeNoteAsset)
 
 	// API routes
 	api := s.http.Group("/api")
@@ -190,7 +213,10 @@ func (s *Server) setupRoutes() {
 
 			// Notes within a notebook
 			notebooks.GET("/:id/notes", s.handleListNotes)
+			notebooks.GET("/:id/notes/:noteId", s.handleGetNote)
+			notebooks.GET("/:id/notes/:noteId/export", s.handleExportNote)
 			notebooks.POST("/:id/notes", s.handleCreateNote)
+			notebooks.PUT("/:id/notes/:noteId", s.handleUpdateNote)
 			notebooks.DELETE("/:id/notes/:noteId", s.handleDeleteNote)
 
 			// Transformations
@@ -215,49 +241,54 @@ func (s *Server) setupRoutes() {
 		api.GET("/sources/:id", s.handleGetSourceByID)
 	}
 
-	// API routes using hash_id for authentication (public API access)
-	apiHashId := s.http.Group("/api/v1")
-	apiHashId.Use(AuditMiddlewareLite())
-	apiHashId.Use(HashIDAuthMiddleware(s.store))
-	{
-		// Notebook routes (via hash_id auth)
-		notebooks := apiHashId.Group("/notebooks")
+	if s.cfg.EnableHashIDAPI {
+		// API routes using hash_id for authentication (optional local API access)
+		apiHashId := s.http.Group("/api/v1")
+		apiHashId.Use(AuditMiddlewareLite())
+		apiHashId.Use(HashIDAuthMiddleware(s.store))
 		{
-			notebooks.GET("", s.handleListNotebooks)
-			notebooks.GET("/stats", s.handleListNotebooksWithStats)
-			notebooks.POST("", s.handleCreateNotebook)
-			notebooks.GET("/:id", s.handleGetNotebook)
-			notebooks.PUT("/:id", s.handleUpdateNotebook)
-			notebooks.DELETE("/:id", s.handleDeleteNotebook)
+			// Notebook routes (via hash_id auth)
+			notebooks := apiHashId.Group("/notebooks")
+			{
+				notebooks.GET("", s.handleListNotebooks)
+				notebooks.GET("/stats", s.handleListNotebooksWithStats)
+				notebooks.POST("", s.handleCreateNotebook)
+				notebooks.GET("/:id", s.handleGetNotebook)
+				notebooks.PUT("/:id", s.handleUpdateNotebook)
+				notebooks.DELETE("/:id", s.handleDeleteNotebook)
 
-			// Sources within a notebook
-			notebooks.GET("/:id/sources", s.handleListSources)
-			notebooks.GET("/:id/sources/:sourceId", s.handleGetSource)
-			notebooks.POST("/:id/sources", s.handleAddSource)
-			notebooks.DELETE("/:id/sources/:sourceId", s.handleDeleteSource)
+				// Sources within a notebook
+				notebooks.GET("/:id/sources", s.handleListSources)
+				notebooks.GET("/:id/sources/:sourceId", s.handleGetSource)
+				notebooks.POST("/:id/sources", s.handleAddSource)
+				notebooks.DELETE("/:id/sources/:sourceId", s.handleDeleteSource)
 
-			// Notes within a notebook
-			notebooks.GET("/:id/notes", s.handleListNotes)
-			notebooks.POST("/:id/notes", s.handleCreateNote)
-			notebooks.DELETE("/:id/notes/:noteId", s.handleDeleteNote)
+				// Notes within a notebook
+				notebooks.GET("/:id/notes", s.handleListNotes)
+				notebooks.GET("/:id/notes/:noteId", s.handleGetNote)
+				notebooks.GET("/:id/notes/:noteId/export", s.handleExportNote)
+				notebooks.POST("/:id/notes", s.handleCreateNote)
+				notebooks.PUT("/:id/notes/:noteId", s.handleUpdateNote)
+				notebooks.DELETE("/:id/notes/:noteId", s.handleDeleteNote)
 
-			// Transformations
-			notebooks.POST("/:id/transform", s.handleTransform)
+				// Transformations
+				notebooks.POST("/:id/transform", s.handleTransform)
 
-			// Chat within a notebook
-			notebooks.POST("/:id/chat", s.handleChat)
-			notebooks.GET("/:id/chat/sessions", s.handleListChatSessions)
-			notebooks.POST("/:id/chat/sessions", s.handleCreateChatSession)
-			notebooks.GET("/:id/chat/sessions/:sessionId", s.handleGetChatSession)
-			notebooks.DELETE("/:id/chat/sessions/:sessionId", s.handleDeleteChatSession)
-			notebooks.POST("/:id/chat/sessions/:sessionId/messages", s.handleSendMessage)
+				// Chat within a notebook
+				notebooks.POST("/:id/chat", s.handleChat)
+				notebooks.GET("/:id/chat/sessions", s.handleListChatSessions)
+				notebooks.POST("/:id/chat/sessions", s.handleCreateChatSession)
+				notebooks.GET("/:id/chat/sessions/:sessionId", s.handleGetChatSession)
+				notebooks.DELETE("/:id/chat/sessions/:sessionId", s.handleDeleteChatSession)
+				notebooks.POST("/:id/chat/sessions/:sessionId/messages", s.handleSendMessage)
 
-			// Notebook overview
-			notebooks.GET("/:id/overview", s.handleNotebookOverview)
+				// Notebook overview
+				notebooks.GET("/:id/overview", s.handleNotebookOverview)
+			}
+
+			// Upload endpoint
+			apiHashId.POST("/upload", s.handleUpload)
 		}
-
-		// Upload endpoint
-		apiHashId.POST("/upload", s.handleUpload)
 	}
 
 	// Public notebook routes (no authentication required)
@@ -273,6 +304,7 @@ func (s *Server) setupRoutes() {
 		public.GET("/notebooks/:token/sources/:sourceId", s.handleGetPublicSource)
 		// Get public notebook notes
 		public.GET("/notebooks/:token/notes", s.handleListPublicNotes)
+		public.GET("/notebooks/:token/notes/:noteId/export", s.handleExportPublicNote)
 	}
 
 	// API v2 public routes (no authentication required)
@@ -358,13 +390,17 @@ func (s *Server) handleHealth(c *gin.Context) {
 		Timestamp: time.Now().Unix(),
 		Services: map[string]string{
 			"vector_store": s.cfg.VectorStoreType,
-			"llm":          s.cfg.OpenAIModel,
+			"llm":          s.cfg.LLMLabel(),
+			"llm_mode":     s.cfg.EffectiveLLMMode(),
 		},
 	})
 }
 
 func (s *Server) handleConfig(c *gin.Context) {
-	c.JSON(http.StatusOK, ConfigResponse{})
+	c.JSON(http.StatusOK, ConfigResponse{
+		LLMMode:  s.cfg.EffectiveLLMMode(),
+		LLMLabel: s.cfg.LLMLabel(),
+	})
 }
 
 // Notebook handlers
@@ -526,11 +562,29 @@ func (s *Server) handleDeleteNotebook(c *gin.Context) {
 		return
 	}
 
+	storageUserID := existing.UserID
+	if storageUserID == "" {
+		storageUserID = userID
+	}
+
+	sources, err := s.store.ListSources(ctx, id)
+	if err != nil {
+		golog.Warnf("failed to list notebook sources before deletion: %v", err)
+		sources = nil
+	}
+
+	notes, err := s.store.ListNotes(ctx, id)
+	if err != nil {
+		golog.Warnf("failed to list notebook notes before deletion: %v", err)
+		notes = nil
+	}
+
 	if err := s.store.DeleteNotebook(ctx, id); err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트북을 삭제하지 못했습니다"})
 		return
 	}
 
+	s.cleanupNotebookAssets(storageUserID, sources, notes)
 	c.Status(http.StatusNoContent)
 }
 
@@ -552,6 +606,7 @@ func (s *Server) handleListSources(c *gin.Context) {
 		return
 	}
 
+	normalizeSourcesForClient(sources)
 	c.JSON(http.StatusOK, sources)
 }
 
@@ -572,6 +627,7 @@ func (s *Server) handleGetSourceByID(c *gin.Context) {
 		return
 	}
 
+	normalizeSourceForClient(source)
 	c.JSON(http.StatusOK, source)
 }
 
@@ -598,6 +654,7 @@ func (s *Server) handleGetSource(c *gin.Context) {
 		return
 	}
 
+	normalizeSourceForClient(source)
 	c.JSON(http.StatusOK, source)
 }
 
@@ -700,9 +757,21 @@ func (s *Server) handleDeleteSource(c *gin.Context) {
 		return
 	}
 
+	storageUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
+		return
+	}
+
 	if err := s.store.DeleteSource(ctx, sourceID); err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 삭제하지 못했습니다"})
 		return
+	}
+
+	if source.FileName != "" {
+		if err := s.removeNotebookAssetFile(storageUserID, source.FileName); err != nil && !os.IsNotExist(err) {
+			golog.Warnf("failed to remove source asset %q: %v", source.FileName, err)
+		}
 	}
 
 	c.Status(http.StatusNoContent)
@@ -769,6 +838,33 @@ func (s *Server) getNotebookStorageUserID(ctx context.Context, notebookID, fallb
 	return fallbackUserID, nil
 }
 
+func (s *Server) validateUploadedSourceFile(ctx context.Context, sourceType, filePath string) error {
+	if s == nil || s.vectorStore == nil {
+		return nil
+	}
+	if strings.EqualFold(strings.TrimSpace(sourceType), "audio") {
+		return nil
+	}
+
+	ext := strings.ToLower(filepath.Ext(filePath))
+	if ext == "" || !s.vectorStore.needsMarkitdown(ext) {
+		return nil
+	}
+
+	validationCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+
+	if _, err := uploadValidationExtractDocument(s.vectorStore, validationCtx, filePath); err != nil {
+		extLabel := strings.ToUpper(strings.TrimPrefix(ext, "."))
+		if extLabel == "" {
+			extLabel = "문서"
+		}
+		return fmt.Errorf("%s 파일은 업로드할 수 없습니다: %w", extLabel, err)
+	}
+
+	return nil
+}
+
 func (s *Server) handleUpload(c *gin.Context) {
 	userID := c.GetString("user_id")
 	notebookID := c.PostForm("notebook_id")
@@ -830,6 +926,12 @@ func (s *Server) handleUpload(c *gin.Context) {
 		sourceType = "audio"
 	}
 
+	if err := s.validateUploadedSourceFile(c.Request.Context(), sourceType, tempPath); err != nil {
+		_ = os.Remove(tempPath)
+		c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Error: err.Error()})
+		return
+	}
+
 	// Create source with pending status
 	source := &Source{
 		ID:         uuid.New().String(),
@@ -840,7 +942,10 @@ func (s *Server) handleUpload(c *gin.Context) {
 		FileSize:   file.Size,
 		Status:     "pending",
 		Progress:   0,
-		Metadata:   map[string]interface{}{"path": tempPath, "user_id": storageUserID},
+		Metadata: map[string]interface{}{
+			internalSourcePathKey: tempPath,
+			internalSourceUserKey: storageUserID,
+		},
 	}
 
 	// Save source to database first
@@ -875,6 +980,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 	})
 
 	// Return immediately with source info
+	normalizeSourceForClient(source)
 	c.JSON(201, source)
 }
 
@@ -903,7 +1009,86 @@ func (s *Server) handleListNotes(c *gin.Context) {
 		}
 	}
 
+	normalizeNotesForClient(notes)
 	c.JSON(http.StatusOK, notes)
+}
+
+func (s *Server) handleGetNote(c *gin.Context) {
+	ctx := context.Background()
+	notebookID := c.Param("id")
+	noteID := c.Param("noteId")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	note, err := s.getNoteInNotebook(ctx, notebookID, noteID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Note not found"})
+		return
+	}
+
+	if note.Title == "노트" {
+		note.Title = getTitleForType(note.Type)
+	}
+
+	s.maybeResumePPTSlideGeneration(note)
+	normalizeNoteForClient(note)
+	c.JSON(http.StatusOK, note)
+}
+
+func (s *Server) handleExportNote(c *gin.Context) {
+	ctx := context.Background()
+	notebookID := c.Param("id")
+	noteID := c.Param("noteId")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	notebook, err := s.store.GetNotebook(ctx, notebookID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
+		return
+	}
+
+	note, err := s.getNoteInNotebook(ctx, notebookID, noteID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Note not found"})
+		return
+	}
+
+	if err := s.serveNoteExport(c, notebook, note); err != nil {
+		golog.Errorf("failed to export note %s: %v", noteID, err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 내보내지 못했습니다"})
+	}
+}
+
+func (s *Server) handleExportPublicNote(c *gin.Context) {
+	ctx := context.Background()
+	token := c.Param("token")
+	noteID := c.Param("noteId")
+
+	notebook, err := s.store.GetNotebookByPublicToken(ctx, token)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Public notebook not found"})
+		return
+	}
+
+	note, err := s.getNoteInNotebook(ctx, notebook.ID, noteID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Note not found"})
+		return
+	}
+
+	if err := s.serveNoteExport(c, notebook, note); err != nil {
+		golog.Errorf("failed to export public note %s: %v", noteID, err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 내보내지 못했습니다"})
+	}
 }
 
 func (s *Server) handleCreateNote(c *gin.Context) {
@@ -960,7 +1145,71 @@ func (s *Server) handleCreateNote(c *gin.Context) {
 		golog.Errorf("failed to log note creation activity: %v", err)
 	}
 
+	normalizeNoteForClient(note)
 	c.JSON(http.StatusCreated, note)
+}
+
+func (s *Server) handleUpdateNote(c *gin.Context) {
+	ctx := context.Background()
+	notebookID := c.Param("id")
+	noteID := c.Param("noteId")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	existing, err := s.getNoteInNotebook(ctx, notebookID, noteID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Note not found"})
+		return
+	}
+
+	var req struct {
+		Title    string                 `json:"title" binding:"required"`
+		Content  string                 `json:"content"`
+		Metadata map[string]interface{} `json:"metadata"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "title is required"})
+		return
+	}
+
+	metadata := normalizeNoteMetadataForStorage(req.Metadata)
+	if assetUserID, ok := existing.Metadata[internalNoteAssetUserKey].(string); ok && strings.TrimSpace(assetUserID) != "" {
+		metadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
+	}
+
+	note, err := s.store.UpdateNote(ctx, noteID, title, req.Content, metadata)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 업데이트하지 못했습니다"})
+		return
+	}
+
+	activityLog := &ActivityLog{
+		UserID:       userID,
+		Action:       "update_note",
+		ResourceType: "note",
+		ResourceID:   note.ID,
+		ResourceName: note.Title,
+		Details:      fmt.Sprintf(`{"notebook_id": "%s", "previous_title": %q}`, notebookID, existing.Title),
+		IPAddress:    c.ClientIP(),
+		UserAgent:    c.GetHeader("User-Agent"),
+	}
+	if err := s.store.LogActivity(ctx, activityLog); err != nil {
+		golog.Errorf("failed to log note update activity: %v", err)
+	}
+
+	normalizeNoteForClient(note)
+	c.JSON(http.StatusOK, note)
 }
 
 func (s *Server) handleDeleteNote(c *gin.Context) {
@@ -973,8 +1222,15 @@ func (s *Server) handleDeleteNote(c *gin.Context) {
 		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
 		return
 	}
-	if _, err := s.getNoteInNotebook(ctx, notebookID, noteID); err != nil {
+	note, err := s.getNoteInNotebook(ctx, notebookID, noteID)
+	if err != nil {
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Note not found"})
+		return
+	}
+
+	storageUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
 		return
 	}
 
@@ -983,13 +1239,124 @@ func (s *Server) handleDeleteNote(c *gin.Context) {
 		return
 	}
 
+	s.cleanupNoteAssets(note, storageUserID)
 	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) cleanupNotebookAssets(storageUserID string, sources []Source, notes []Note) {
+	seen := make(map[string]struct{})
+
+	for _, source := range sources {
+		if source.FileName == "" {
+			continue
+		}
+		seen[filepath.Base(source.FileName)] = struct{}{}
+	}
+
+	for _, note := range notes {
+		for _, fileName := range extractNoteAssetFileNames(&note) {
+			seen[fileName] = struct{}{}
+		}
+	}
+
+	for fileName := range seen {
+		if err := s.removeNotebookAssetFile(storageUserID, fileName); err != nil && !os.IsNotExist(err) {
+			golog.Warnf("failed to remove notebook asset %q: %v", fileName, err)
+		}
+	}
+}
+
+func (s *Server) cleanupNoteAssets(note *Note, storageUserID string) {
+	for _, fileName := range extractNoteAssetFileNames(note) {
+		if err := s.removeNotebookAssetFile(storageUserID, fileName); err != nil && !os.IsNotExist(err) {
+			golog.Warnf("failed to remove note asset %q: %v", fileName, err)
+		}
+	}
+}
+
+func (s *Server) removeNotebookAssetFile(storageUserID, fileName string) error {
+	safeFileName := filepath.Base(strings.TrimSpace(fileName))
+	if safeFileName == "" || safeFileName == "." {
+		return nil
+	}
+
+	uploadsDir := filepath.Join(".", "data", "uploads")
+	targetDir := uploadsDir
+	if storageUserID != "" {
+		targetDir = filepath.Join(uploadsDir, storageUserID)
+	}
+
+	targetPath := filepath.Join(targetDir, safeFileName)
+	absUploadsDir, err := filepath.Abs(uploadsDir)
+	if err != nil {
+		return err
+	}
+	absTargetPath, err := filepath.Abs(targetPath)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(absTargetPath, absUploadsDir) {
+		return fmt.Errorf("invalid asset path: %s", safeFileName)
+	}
+
+	return os.Remove(absTargetPath)
+}
+
+func extractNoteAssetFileNames(note *Note) []string {
+	if note == nil || len(note.Metadata) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]struct{})
+	addFile := func(value string) {
+		base := filepath.Base(strings.TrimSpace(value))
+		if base == "" || base == "." {
+			return
+		}
+		seen[base] = struct{}{}
+	}
+
+	if imageURL, ok := note.Metadata["image_url"].(string); ok {
+		addFile(imageURL)
+	}
+
+	switch slides := note.Metadata["slides"].(type) {
+	case []interface{}:
+		for _, slide := range slides {
+			if slideURL, ok := slide.(string); ok {
+				addFile(slideURL)
+			}
+		}
+	case []string:
+		for _, slideURL := range slides {
+			addFile(slideURL)
+		}
+	case string:
+		if strings.TrimSpace(slides) == "" {
+			break
+		}
+		var slideURLs []string
+		if err := json.Unmarshal([]byte(slides), &slideURLs); err == nil {
+			for _, slideURL := range slideURLs {
+				addFile(slideURL)
+			}
+		} else {
+			addFile(slides)
+		}
+	}
+
+	fileNames := make([]string, 0, len(seen))
+	for fileName := range seen {
+		fileNames = append(fileNames, fileName)
+	}
+
+	return fileNames
 }
 
 // Transformation handlers
 
 func (s *Server) handleTransform(c *gin.Context) {
-	ctx := context.Background()
+	ctx := c.Request.Context()
 	notebookID := c.Param("id")
 	userID := c.GetString("user_id")
 
@@ -1057,9 +1424,29 @@ func (s *Server) handleTransform(c *gin.Context) {
 		return
 	}
 
+	assetUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
+		return
+	}
+
+	if req.Type == "ppt" {
+		s.handlePPTHTMLProgressiveTransform(c, notebookID, assetUserID, &req, sources)
+		return
+	}
+
 	// Generate transformation
 	response, err := s.agent.GenerateTransformation(ctx, &req, sources)
 	if err != nil {
+		var validationErr *transformationValidationError
+		if errors.As(err, &validationErr) {
+			c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Error: validationErr.Error()})
+			return
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			c.JSON(http.StatusGatewayTimeout, ErrorResponse{Error: "변환 생성 시간이 초과되었습니다. 자료 수를 줄이거나 다시 시도해 주세요"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("Generation failed: %v", err)})
 		return
 	}
@@ -1068,11 +1455,12 @@ func (s *Server) handleTransform(c *gin.Context) {
 		"length": req.Length,
 		"format": req.Format,
 	}
+	if strings.TrimSpace(req.Style) != "" {
+		metadata["style"] = strings.TrimSpace(req.Style)
+	}
 
-	assetUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
-		return
+	if strings.TrimSpace(assetUserID) != "" {
+		metadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
 	}
 
 	// If type is infograph, generate the image as well
@@ -1080,41 +1468,33 @@ func (s *Server) handleTransform(c *gin.Context) {
 		extra := "**주의: 소스 언어와 관계없이 반드시 한국어로 답변하세요**"
 		prompt := response.Content + "\n\n" + extra
 		imageModel := s.getImageModelForProvider()
-		imagePath, err := s.agent.provider.GenerateImage(ctx, imageModel, prompt, assetUserID, "infograph")
+		imagePath, err := s.agent.imageProvider.GenerateImage(ctx, imageModel, prompt, assetUserID, "infograph")
 		if err != nil {
 			golog.Errorf("failed to generate infographic image: %v", err)
-			metadata["image_error"] = err.Error()
+			metadata["image_error"] = normalizeImageGenerationError(err)
 		} else {
-			// Convert local path to web path (authenticated API)
-			webPath := "/api/files/" + filepath.Base(imagePath)
-			metadata["image_url"] = webPath
+			metadata["image_url"] = filepath.Base(imagePath)
 		}
 	}
 
-	// If type is ppt, generate images for each slide
-	if req.Type == "ppt" {
-		slides := s.agent.ParsePPTSlides(response.Content)
-		if len(slides) > 10 {
-			golog.Errorf("ppt contains too many slides (%d), maximum allowed is 20. skipping image generation.", len(slides))
-			metadata["image_error"] = "PPT 페이지 수가 20페이지 제한을 초과해 이미지 생성을 중단했습니다"
-		} else {
-			var slideURLs []string
-			golog.Infof("generating %d slides for ppt...", len(slides))
+	var pptSlides []Slide
+	shouldStartPPTSlideImages := false
 
-			for i, slide := range slides {
-				golog.Infof("generating image for slide %d/%d...", i+1, len(slides))
-				// Combine style and slide content for the image generator
-				prompt := fmt.Sprintf("Style: %s\n\nSlide Content: %s", slides[0].Style, slide.Content)
-				prompt += "\n\n**주의: 소스 언어와 관계없이 반드시 한국어로 답변하세요**\n"
-				imageModel := s.getImageModelForProvider()
-				imagePath, err := s.agent.provider.GenerateImage(ctx, imageModel, prompt, assetUserID, fmt.Sprintf("ppt_slide_%d", i+1))
-				if err != nil {
-					golog.Errorf("failed to generate slide %d: %v", i+1, err)
-					continue
-				}
-				slideURLs = append(slideURLs, "/api/files/"+filepath.Base(imagePath))
+	// For ppt, persist a deterministic master-deck first and start VLM image generation when configured.
+	if req.Type == "ppt" {
+		if isGeneratedPPTHTMLContent(response.Content) {
+			for key, value := range buildPPTHTMLDeckMetadata(response.Content) {
+				metadata[key] = value
 			}
-			metadata["slides"] = slideURLs
+		} else {
+			pptSlides = s.agent.ParsePPTSlides(response.Content)
+			for key, value := range buildPPTDeckMetadata(pptSlides) {
+				metadata[key] = value
+			}
+			if s.shouldGeneratePPTSlideImages(pptSlides) {
+				markPPTDeckMetadataPendingImageGeneration(metadata, len(pptSlides))
+				shouldStartPPTSlideImages = true
+			}
 		}
 	}
 
@@ -1142,6 +1522,10 @@ func (s *Server) handleTransform(c *gin.Context) {
 	if err := s.store.CreateNote(ctx, note); err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 저장하지 못했습니다"})
 		return
+	}
+
+	if shouldStartPPTSlideImages {
+		s.startPPTSlideGeneration(note.ID, pptSlides, assetUserID)
 	}
 
 	// Log transformation activity
@@ -1184,7 +1568,1716 @@ func (s *Server) handleTransform(c *gin.Context) {
 		}
 	}
 
+	normalizeNoteForClient(note)
 	c.JSON(http.StatusOK, note)
+}
+
+func (s *Server) handlePPTHTMLProgressiveTransform(c *gin.Context, notebookID, assetUserID string, req *TransformationRequest, sources []Source) {
+	if s.agent == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "PPT 생성 에이전트가 설정되지 않았습니다"})
+		return
+	}
+
+	slideCount := pptSlideCountForLength(req.Length)
+	metadata := buildPPTHTMLProgressMetadata(slideCount, 0, 0, "pending", "HTML 슬라이드 디자인을 준비 중입니다", "")
+	metadata["length"] = req.Length
+	metadata["format"] = req.Format
+	if strings.TrimSpace(req.Style) != "" {
+		metadata["style"] = strings.TrimSpace(req.Style)
+	}
+	if strings.TrimSpace(assetUserID) != "" {
+		metadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
+	}
+
+	note := &Note{
+		NotebookID: notebookID,
+		Title:      getTitleForType(req.Type),
+		Content:    buildProgressivePPTHTMLDocument(nil, slideCount, "디자인 시스템 준비 중"),
+		Type:       req.Type,
+		SourceIDs:  append([]string(nil), req.SourceIDs...),
+		Metadata:   metadata,
+	}
+
+	if err := s.store.CreateNote(c.Request.Context(), note); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 저장하지 못했습니다"})
+		return
+	}
+
+	reqCopy := *req
+	sourcesCopy := append([]Source(nil), sources...)
+	s.startPPTHTMLProgressiveGeneration(note.ID, reqCopy, sourcesCopy)
+
+	normalizeNoteForClient(note)
+	c.JSON(http.StatusOK, note)
+}
+
+func pptSlideCountForLength(length string) int {
+	switch strings.ToLower(strings.TrimSpace(length)) {
+	case "short":
+		return 4
+	case "long":
+		return 8
+	default:
+		return 6
+	}
+}
+
+func buildPPTHTMLProgressMetadata(total, generated, failed int, status, message, imageErr string) map[string]interface{} {
+	if total < 0 {
+		total = 0
+	}
+	processed := generated + failed
+	if processed > total {
+		processed = total
+	}
+	progress := 0
+	if total > 0 {
+		progress = processed * 100 / total
+	}
+	if status == "completed" {
+		progress = 100
+		processed = total
+	}
+
+	metadata := map[string]interface{}{
+		"ppt_render_mode":           pptRenderModeHTML,
+		"html_deck":                 true,
+		"slide_count":               total,
+		"generated_slide_count":     generated,
+		"processed_slide_count":     processed,
+		"failed_slide_count":        failed,
+		"slide_generation_progress": progress,
+		"slide_generation_status":   status,
+		"slide_generation_message":  message,
+		"slide_generation_renderer": "html-first-progressive",
+		"slides":                    make([]string, total),
+	}
+	if imageErr != "" {
+		metadata["image_error"] = imageErr
+	}
+	return metadata
+}
+
+func buildProgressivePPTHTMLDocument(slideSnippets []string, total int, status string) string {
+	var builder strings.Builder
+	builder.WriteString(`<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--deck-bg:#111;--paper:#f6f1e7;--ink:#18130f;--accent:#a9040b;--muted:#867c6e}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.deck{display:grid;gap:48px;padding:48px;place-items:center}
+.slide{position:relative;width:min(1600px,100%);aspect-ratio:16/9;overflow:hidden;background:var(--paper);border-radius:14px;box-shadow:0 28px 80px rgba(0,0,0,.28)}
+.slide-loading{display:grid;place-items:center;padding:72px;background:linear-gradient(135deg,#171717,#26221d);color:#f8f1e4;text-align:left}
+.slide-loading .inner{width:min(820px,80%);border-top:3px solid #c8a46a;padding-top:28px}
+.slide-loading h1{margin:0 0 18px;font-size:clamp(42px,6vw,86px);line-height:.92;letter-spacing:0}
+.slide-loading p{margin:0;color:rgba(248,241,228,.72);font-size:24px;line-height:1.45}
+</style>
+</head>
+<body>
+<main class="deck">
+`)
+	for _, snippet := range slideSnippets {
+		builder.WriteString(snippet)
+		builder.WriteString("\n")
+	}
+	if len(slideSnippets) < total {
+		builder.WriteString(`<section class="slide slide-loading">
+  <div class="inner">
+    <h1>`)
+		builder.WriteString(html.EscapeString(status))
+		builder.WriteString(`</h1>
+    <p>완성된 슬라이드가 생성되는 즉시 이 덱에 추가됩니다.</p>
+  </div>
+</section>
+`)
+	}
+	builder.WriteString(`</main>
+</body>
+</html>`)
+	return builder.String()
+}
+
+func cleanPPTHTMLSlideSnippet(raw string, slideNumber int) (string, error) {
+	cleaned := strings.TrimSpace(raw)
+	cleaned = strings.TrimPrefix(cleaned, "```html")
+	cleaned = strings.TrimPrefix(cleaned, "```HTML")
+	cleaned = strings.TrimPrefix(cleaned, "```")
+	cleaned = strings.TrimSuffix(cleaned, "```")
+	cleaned = pptHTMLScriptTagPattern.ReplaceAllString(cleaned, "")
+
+	styleParts := pptHTMLStyleTagPattern.FindAllString(cleaned, -1)
+	section := pptHTMLSlideSectionPattern.FindString(cleaned)
+	if strings.TrimSpace(section) == "" {
+		return "", fmt.Errorf("generated slide %d did not contain a .slide section", slideNumber)
+	}
+	if strings.Contains(strings.ToLower(section), "<script") {
+		return "", fmt.Errorf("generated slide %d contained a script tag", slideNumber)
+	}
+
+	var builder strings.Builder
+	for _, style := range styleParts {
+		builder.WriteString(style)
+		builder.WriteString("\n")
+	}
+	builder.WriteString(section)
+	return strings.TrimSpace(builder.String()), nil
+}
+
+func fallbackPPTHTMLSlideSnippet(slideNumber int, err error) string {
+	message := "슬라이드 생성 중 오류가 발생했습니다"
+	if err != nil {
+		message = err.Error()
+	}
+	return fmt.Sprintf(`<style>
+.slide-%02d-error{display:grid;place-items:center;padding:80px;background:#f6f1e7;color:#18130f}
+.slide-%02d-error .box{max-width:820px;border-top:4px solid #a9040b;padding-top:28px}
+.slide-%02d-error h2{margin:0 0 18px;font-size:64px;line-height:.95}
+.slide-%02d-error p{margin:0;font-size:22px;color:#867c6e;line-height:1.5}
+</style>
+<section class="slide slide-%02d-error">
+  <div class="box">
+    <h2>슬라이드 %02d 생성 실패</h2>
+    <p>%s</p>
+  </div>
+</section>`, slideNumber, slideNumber, slideNumber, slideNumber, slideNumber, slideNumber, html.EscapeString(message))
+}
+
+func (s *Server) startPPTHTMLProgressiveGeneration(noteID string, req TransformationRequest, sources []Source) {
+	if noteID == "" || s == nil || s.agent == nil {
+		return
+	}
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), pptSlideRenderTimeout)
+		defer cancel()
+		if err := s.generatePPTHTMLProgressiveForNote(ctx, noteID, req, sources); err != nil {
+			golog.Errorf("failed to generate progressive html ppt for note %s: %v", noteID, err)
+		}
+	}()
+}
+
+func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID string, req TransformationRequest, sources []Source) error {
+	total := pptSlideCountForLength(req.Length)
+	snippets := make([]string, 0, total)
+	failedCount := 0
+
+	for i := 1; i <= total; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		snippet, err := s.generatePPTHTMLSlideSnippet(ctx, req, sources, i, total, snippets)
+		if err != nil {
+			golog.Errorf("failed to generate html slide %d/%d: %v", i, total, err)
+			failedCount++
+			snippet = fallbackPPTHTMLSlideSnippet(i, err)
+		}
+		snippets = append(snippets, snippet)
+
+		latestNote, err := s.store.GetNote(ctx, noteID)
+		if err != nil {
+			return fmt.Errorf("failed to reload ppt html note: %w", err)
+		}
+		metadata := cloneMetadata(latestNote.Metadata)
+		for key, value := range buildPPTHTMLProgressMetadata(total, len(snippets)-failedCount, failedCount, "running", fmt.Sprintf("%d/%d 슬라이드를 생성했습니다", len(snippets), total), metadataStringValue(metadata["image_error"])) {
+			metadata[key] = value
+		}
+		content := buildProgressivePPTHTMLDocument(snippets, total, fmt.Sprintf("%d/%d 슬라이드 생성 중", len(snippets), total))
+		if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
+			return fmt.Errorf("failed to persist html slide progress: %w", err)
+		}
+	}
+
+	latestNote, err := s.store.GetNote(ctx, noteID)
+	if err != nil {
+		return fmt.Errorf("failed to reload ppt html note for final update: %w", err)
+	}
+	status := "completed"
+	message := fmt.Sprintf("%d개 HTML 슬라이드 덱을 생성했습니다", total)
+	imageErr := ""
+	if failedCount > 0 {
+		status = "partial"
+		message = fmt.Sprintf("%d/%d 슬라이드를 생성했고 %d개는 오류 슬라이드로 대체했습니다", total-failedCount, total, failedCount)
+		imageErr = message
+	}
+	metadata := cloneMetadata(latestNote.Metadata)
+	for key, value := range buildPPTHTMLProgressMetadata(total, total-failedCount, failedCount, status, message, imageErr) {
+		metadata[key] = value
+	}
+	content := buildProgressivePPTHTMLDocument(snippets, total, "완료")
+	if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
+		return fmt.Errorf("failed to persist final html deck: %w", err)
+	}
+	return nil
+}
+
+func (s *Server) generatePPTHTMLSlideSnippet(ctx context.Context, req TransformationRequest, sources []Source, slideNumber, totalSlides int, previousSnippets []string) (string, error) {
+	style := getPPTTemplateStyle(req.Style)
+	sourceContext := truncateForPrompt(s.agent.buildSourceContext(sources), 12000)
+	previousContext := ""
+	if len(previousSnippets) > 0 {
+		previousContext = truncateForPrompt(strings.Join(previousSnippets, "\n"), 2600)
+	}
+	role := "content"
+	switch {
+	case slideNumber == 1:
+		role = "cover"
+	case slideNumber == totalSlides:
+		role = "end"
+	case slideNumber%3 == 0:
+		role = "timeline/fact"
+	case slideNumber%2 == 0:
+		role = "split/evidence"
+	default:
+		role = "section/manifesto"
+	}
+
+	var prompt strings.Builder
+	prompt.WriteString("당신은 Claude Design/Genspark처럼 주제에 맞는 HTML 슬라이드를 직접 코딩하는 시니어 발표자료 디자이너입니다.\n")
+	prompt.WriteString("아래 자료를 바탕으로 전체 덱 중 한 장만 완성하세요. 템플릿 채우기가 아니라 이 장에 맞는 HTML/CSS를 직접 설계하세요.\n\n")
+	prompt.WriteString("출력 규칙:\n")
+	prompt.WriteString("- 코드블록, 설명, markdown 없이 <style>...</style>와 <section class=\"slide slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString(" ...\">...</section>만 출력하세요.\n")
+	prompt.WriteString("- script, 외부 CDN, 외부 이미지, 외부 폰트는 금지입니다.\n")
+	prompt.WriteString("- CSS 선택자는 되도록 .slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString(" 접두를 사용해 이 장에만 적용되게 하세요.\n")
+	prompt.WriteString("- 모든 화면 텍스트는 한국어여야 하며, 서사 목표/핵심 내용/레이아웃 같은 제작 라벨은 화면에 노출하지 마세요.\n")
+	prompt.WriteString("- 한 장은 16:9이며 .slide 기본 클래스가 이미 있습니다. 이 섹션 안에서 제목, 근거, 시각 은유를 완성하세요.\n")
+	prompt.WriteString("- 이 장 하나만 봐도 고급 PPT 완성본처럼 보여야 합니다.\n\n")
+	prompt.WriteString(fmt.Sprintf("슬라이드 순서: %d/%d\n", slideNumber, totalSlides))
+	prompt.WriteString("이 장의 역할: ")
+	prompt.WriteString(role)
+	prompt.WriteString("\n")
+	prompt.WriteString("선택된 출발 스타일:\n")
+	prompt.WriteString(style.Name)
+	prompt.WriteString(" / ")
+	prompt.WriteString(style.Aesthetic)
+	prompt.WriteString("\n\n")
+	if guide := strings.TrimSpace(req.Prompt); guide != "" {
+		prompt.WriteString("사용자 추가 지시:\n")
+		prompt.WriteString(guide)
+		prompt.WriteString("\n\n")
+	}
+	if previousContext != "" {
+		prompt.WriteString("이미 생성된 이전 슬라이드 HTML 일부입니다. 내용과 구도를 반복하지 마세요:\n")
+		prompt.WriteString(previousContext)
+		prompt.WriteString("\n\n")
+	}
+	prompt.WriteString("디자인 원칙:\n")
+	prompt.WriteString(designContextContractPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(antiAISlopBlacklistPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(scaleAndLegibilityPrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString("자료:\n")
+	prompt.WriteString(sourceContext)
+
+	response, err := s.agent.generateTextWithModel(ctx, prompt.String(), "gemini-3-flash-preview")
+	if err != nil {
+		return "", err
+	}
+	return cleanPPTHTMLSlideSnippet(response, slideNumber)
+}
+
+func (s *Server) startPPTSlideGeneration(noteID string, slides []Slide, assetUserID string) bool {
+	if noteID == "" || len(slides) == 0 {
+		return false
+	}
+	if _, loaded := s.pptSlideJobs.LoadOrStore(noteID, struct{}{}); loaded {
+		return false
+	}
+
+	slidesCopy := append([]Slide(nil), slides...)
+	go func() {
+		defer s.pptSlideJobs.Delete(noteID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), pptSlideRenderTimeout)
+		defer cancel()
+
+		if err := s.generatePPTSlidesForNote(ctx, noteID, slidesCopy, assetUserID); err != nil {
+			golog.Errorf("failed to finish ppt slide generation for note %s: %v", noteID, err)
+		}
+	}()
+
+	return true
+}
+
+func (s *Server) maybeResumePPTSlideGeneration(note *Note) bool {
+	if note == nil || note.Type != "ppt" || s.agent == nil {
+		return false
+	}
+
+	metadata := note.Metadata
+	status := strings.ToLower(strings.TrimSpace(metadataStringValue(metadata["slide_generation_status"])))
+	if status != "pending" && status != "running" {
+		return false
+	}
+	if metadataIntValue(metadata["generated_slide_count"]) > 0 || metadataIntValue(metadata["processed_slide_count"]) > 0 {
+		return false
+	}
+
+	slides := s.agent.ParsePPTSlides(note.Content)
+	if len(slides) == 0 || len(slides) > maxPPTSlideImageCount {
+		return false
+	}
+
+	assetUserID := strings.TrimSpace(metadataStringValue(metadata[internalNoteAssetUserKey]))
+	if started := s.startPPTSlideGeneration(note.ID, slides, assetUserID); started {
+		golog.Infof("resumed ppt slide generation for note %s (%d slides)", note.ID, len(slides))
+		return true
+	}
+
+	return false
+}
+
+func buildPPTDeckMetadata(slides []Slide) map[string]interface{} {
+	count := len(slides)
+	metadata := map[string]interface{}{
+		"ppt_render_mode":       pptRenderModeMaster,
+		"slide_count":           count,
+		"generated_slide_count": 0,
+		"processed_slide_count": count,
+		"failed_slide_count":    0,
+		"slide_generation_progress": func() int {
+			if count == 0 {
+				return 0
+			}
+			return 100
+		}(),
+		"slides": make([]string, count),
+	}
+
+	if count == 0 {
+		metadata["slide_generation_status"] = "error"
+		metadata["slide_generation_message"] = "슬라이드 구조를 만들지 못했습니다"
+		metadata["image_error"] = "슬라이드 본문을 파싱하지 못했습니다"
+		return metadata
+	}
+
+	metadata["slide_generation_status"] = "completed"
+	metadata["slide_generation_message"] = fmt.Sprintf("%d개 슬라이드 마스터 덱을 준비했습니다", count)
+	return metadata
+}
+
+func buildPPTHTMLDeckMetadata(content string) map[string]interface{} {
+	count := countPPTHTMLSlides(content)
+	metadata := map[string]interface{}{
+		"ppt_render_mode":            pptRenderModeHTML,
+		"slide_count":                count,
+		"generated_slide_count":      count,
+		"processed_slide_count":      count,
+		"failed_slide_count":         0,
+		"slide_generation_progress":  100,
+		"slide_generation_status":    "completed",
+		"slide_generation_message":   fmt.Sprintf("%d개 HTML 슬라이드 덱을 생성했습니다", count),
+		"html_deck":                  true,
+		"slides":                     make([]string, count),
+		"slide_generation_renderer":  "html-first",
+		"slide_generation_artifact":  "self-contained-html",
+		"slide_generation_edit_mode": "code",
+	}
+	if count == 0 {
+		metadata["slide_generation_status"] = "error"
+		metadata["slide_generation_progress"] = 0
+		metadata["slide_generation_message"] = "HTML 슬라이드 구조를 찾지 못했습니다"
+		metadata["image_error"] = "HTML 덱에서 .slide 섹션을 찾지 못했습니다"
+	}
+	return metadata
+}
+
+func markPPTDeckMetadataPendingImageGeneration(metadata map[string]interface{}, count int) {
+	if metadata == nil || count <= 0 {
+		return
+	}
+
+	metadata["generated_slide_count"] = 0
+	metadata["processed_slide_count"] = 0
+	metadata["failed_slide_count"] = 0
+	metadata["slide_generation_progress"] = 0
+	metadata["slide_generation_status"] = "pending"
+	metadata["slide_generation_message"] = fmt.Sprintf("0/%d 슬라이드 이미지를 생성 대기 중입니다", count)
+	metadata["slides"] = make([]string, count)
+}
+
+func (s *Server) shouldGeneratePPTSlideImages(slides []Slide) bool {
+	if len(slides) == 0 || len(slides) > maxPPTSlideImageCount {
+		return false
+	}
+	if s == nil || s.agent == nil || s.agent.imageProvider == nil {
+		return false
+	}
+
+	switch strings.ToLower(strings.TrimSpace(s.cfg.ImageProvider)) {
+	case "gemini":
+		return strings.TrimSpace(s.cfg.GeminiImageKey()) != ""
+	case "glm":
+		return strings.TrimSpace(s.cfg.GLMAPIKey) != ""
+	case "zimage":
+		return strings.TrimSpace(s.cfg.ZImageAPIKey) != ""
+	default:
+		return false
+	}
+}
+
+func normalizeImageGenerationError(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	raw := strings.TrimSpace(err.Error())
+	if raw == "" {
+		return ""
+	}
+
+	lower := strings.ToLower(raw)
+	switch {
+	case strings.Contains(lower, "gemini_api_key is not set"):
+		return "Gemini 이미지 생성 API 키가 설정되지 않았습니다. GEMINI_IMAGE_MODEL_API_KEY, GOOGLE_API_KEY, 또는 GEMINI_API_KEY를 설정한 뒤 서버를 다시 시작하세요."
+	case strings.Contains(lower, "슬라이드 이미지 생성기가 설정되지 않았습니다"):
+		return "슬라이드 이미지 생성기가 설정되지 않았습니다. IMAGE_PROVIDER와 관련 API 키를 확인하세요."
+	case strings.Contains(lower, "no image data in response"):
+		return "이미지 생성 응답에 실제 이미지 데이터가 포함되지 않았습니다. 모델 또는 프롬프트를 다시 확인하세요."
+	default:
+		return raw
+	}
+}
+
+func (s *Server) generatePPTSlidesForNote(ctx context.Context, noteID string, slides []Slide, assetUserID string) error {
+	note, err := s.store.GetNote(ctx, noteID)
+	if err != nil {
+		return fmt.Errorf("failed to load ppt note: %w", err)
+	}
+
+	totalSlides := len(slides)
+	runningMetadata := cloneMetadata(note.Metadata)
+	if strings.TrimSpace(assetUserID) != "" {
+		runningMetadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
+	}
+	runningMetadata["slide_count"] = totalSlides
+	runningMetadata["slides"] = coerceMetadataStringSlice(runningMetadata["slides"], totalSlides)
+	runningMetadata["generated_slide_count"] = 0
+	runningMetadata["processed_slide_count"] = 0
+	runningMetadata["failed_slide_count"] = 0
+	runningMetadata["slide_generation_progress"] = 0
+	runningMetadata["slide_generation_status"] = "running"
+	runningMetadata["slide_generation_message"] = fmt.Sprintf("0/%d 슬라이드 미리보기를 준비했습니다", totalSlides)
+	note, err = s.store.UpdateNote(ctx, note.ID, note.Title, note.Content, runningMetadata)
+	if err != nil {
+		return fmt.Errorf("failed to mark ppt slide generation as running: %w", err)
+	}
+
+	processedCount := 0
+	generatedCount := 0
+	failedCount := 0
+
+	progressCallback := func(index int, slideURL string, slideErr error) error {
+		processedCount++
+		if slideURL != "" {
+			generatedCount++
+		}
+		if slideErr != nil {
+			failedCount++
+		}
+
+		latestNote, err := s.store.GetNote(ctx, noteID)
+		if err != nil {
+			return fmt.Errorf("failed to reload ppt note during progress update: %w", err)
+		}
+
+		progressMetadata := cloneMetadata(latestNote.Metadata)
+		progressSlides := coerceMetadataStringSlice(progressMetadata["slides"], totalSlides)
+		if index >= 0 && index < len(progressSlides) && slideURL != "" {
+			progressSlides[index] = slideURL
+		}
+
+		progressMetadata["slide_count"] = totalSlides
+		progressMetadata["slides"] = progressSlides
+		progressMetadata["generated_slide_count"] = generatedCount
+		progressMetadata["processed_slide_count"] = processedCount
+		progressMetadata["failed_slide_count"] = failedCount
+		if totalSlides > 0 {
+			progressMetadata["slide_generation_progress"] = processedCount * 100 / totalSlides
+		} else {
+			progressMetadata["slide_generation_progress"] = 100
+		}
+		progressMetadata["slide_generation_status"] = "running"
+
+		if slideErr != nil {
+			progressMetadata["slide_generation_message"] = fmt.Sprintf("%d/%d 슬라이드를 처리했고 %d개가 실패했습니다", processedCount, totalSlides, failedCount)
+		} else {
+			progressMetadata["slide_generation_message"] = fmt.Sprintf("%d/%d 슬라이드 미리보기를 준비했습니다", generatedCount, totalSlides)
+		}
+
+		if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, latestNote.Content, progressMetadata); err != nil {
+			return fmt.Errorf("failed to persist ppt progress update: %w", err)
+		}
+
+		return nil
+	}
+
+	slideURLs, finalFailedCount, failureReason, genErr := s.generatePPTSlideImages(ctx, slides, assetUserID, progressCallback)
+
+	latestNote, err := s.store.GetNote(ctx, noteID)
+	if err != nil {
+		return fmt.Errorf("failed to reload ppt note before saving slides: %w", err)
+	}
+
+	finalMetadata := cloneMetadata(latestNote.Metadata)
+	finalMetadata["slide_count"] = totalSlides
+	finalMetadata["slides"] = slideURLs
+	finalMetadata["generated_slide_count"] = countNonEmptyStrings(slideURLs)
+	finalMetadata["processed_slide_count"] = processedCount
+	finalMetadata["failed_slide_count"] = finalFailedCount
+	if totalSlides > 0 {
+		finalMetadata["slide_generation_progress"] = processedCount * 100 / totalSlides
+	} else {
+		finalMetadata["slide_generation_progress"] = 100
+	}
+
+	switch {
+	case genErr != nil:
+		finalMetadata["slide_generation_status"] = "error"
+		finalMetadata["slide_generation_message"] = fmt.Sprintf("%d/%d 슬라이드만 준비된 상태에서 생성이 중단되었습니다", generatedCount, totalSlides)
+		finalMetadata["image_error"] = normalizeImageGenerationError(genErr)
+	case finalFailedCount > 0 && countNonEmptyStrings(slideURLs) > 0:
+		finalMetadata["slide_generation_status"] = "partial"
+		finalMetadata["slide_generation_message"] = fmt.Sprintf("%d/%d 슬라이드 미리보기를 준비했습니다", countNonEmptyStrings(slideURLs), totalSlides)
+		if failureReason != "" {
+			finalMetadata["image_error"] = fmt.Sprintf("%d개 슬라이드 중 %d개 이미지를 생성하지 못했습니다: %s", len(slides), finalFailedCount, failureReason)
+		} else {
+			finalMetadata["image_error"] = fmt.Sprintf("%d개 슬라이드 중 %d개 이미지를 생성하지 못했습니다", len(slides), finalFailedCount)
+		}
+	case finalFailedCount > 0:
+		finalMetadata["slide_generation_status"] = "error"
+		finalMetadata["slide_generation_message"] = "슬라이드 이미지를 준비하지 못했습니다"
+		if failureReason != "" {
+			finalMetadata["image_error"] = failureReason
+		} else {
+			finalMetadata["image_error"] = fmt.Sprintf("%d개 슬라이드 이미지를 생성하지 못했습니다", finalFailedCount)
+		}
+	default:
+		finalMetadata["slide_generation_status"] = "completed"
+		finalMetadata["slide_generation_message"] = fmt.Sprintf("%d/%d 슬라이드 미리보기를 준비했습니다", countNonEmptyStrings(slideURLs), totalSlides)
+		delete(finalMetadata, "image_error")
+	}
+
+	if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, latestNote.Content, finalMetadata); err != nil {
+		return fmt.Errorf("failed to save ppt slide images: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Server) generatePPTSlideImages(ctx context.Context, slides []Slide, assetUserID string, onProgress func(index int, slideURL string, slideErr error) error) ([]string, int, string, error) {
+	if s.agent == nil || s.agent.imageProvider == nil {
+		return nil, 0, normalizeImageGenerationError(fmt.Errorf("슬라이드 이미지 생성기가 설정되지 않았습니다")), fmt.Errorf("슬라이드 이미지 생성기가 설정되지 않았습니다")
+	}
+
+	imageModel := s.getImageModelForProvider()
+	slideURLs := make([]string, len(slides))
+	failedCount := 0
+	firstFailureReason := ""
+
+	golog.Infof("generating %d slides for ppt...", len(slides))
+	for i, slide := range slides {
+		if err := ctx.Err(); err != nil {
+			return slideURLs, failedCount, firstFailureReason, fmt.Errorf("슬라이드 이미지 생성이 중단되었습니다: %w", err)
+		}
+
+		golog.Infof("generating image for slide %d/%d...", i+1, len(slides))
+		prompt := buildPPTSlideImagePrompt(slide, i+1, len(slides))
+
+		imagePath, err := s.agent.imageProvider.GenerateImage(ctx, imageModel, prompt, assetUserID, fmt.Sprintf("ppt_slide_%d", i+1))
+		if err != nil {
+			failedCount++
+			if firstFailureReason == "" {
+				firstFailureReason = normalizeImageGenerationError(err)
+			}
+			golog.Errorf("failed to generate slide %d: %v", i+1, err)
+			if onProgress != nil {
+				if progressErr := onProgress(i, "", err); progressErr != nil {
+					return slideURLs, failedCount, firstFailureReason, progressErr
+				}
+			}
+			continue
+		}
+
+		slideURL := filepath.Base(imagePath)
+		slideURLs[i] = slideURL
+		if onProgress != nil {
+			if progressErr := onProgress(i, slideURL, nil); progressErr != nil {
+				return slideURLs, failedCount, firstFailureReason, progressErr
+			}
+		}
+	}
+
+	return slideURLs, failedCount, firstFailureReason, nil
+}
+
+func coerceMetadataStringSlice(value interface{}, size int) []string {
+	if size < 0 {
+		size = 0
+	}
+
+	values := make([]string, size)
+	switch typed := value.(type) {
+	case []string:
+		copy(values, typed)
+	case []interface{}:
+		for i := 0; i < len(typed) && i < size; i++ {
+			if text, ok := typed[i].(string); ok {
+				values[i] = text
+			}
+		}
+	}
+
+	return values
+}
+
+func metadataStringValue(value interface{}) string {
+	switch typed := value.(type) {
+	case string:
+		return typed
+	case []byte:
+		return string(typed)
+	default:
+		return ""
+	}
+}
+
+func metadataIntValue(value interface{}) int {
+	switch typed := value.(type) {
+	case int:
+		return typed
+	case int32:
+		return int(typed)
+	case int64:
+		return int(typed)
+	case float32:
+		return int(typed)
+	case float64:
+		return int(typed)
+	default:
+		return 0
+	}
+}
+
+func countNonEmptyStrings(values []string) int {
+	count := 0
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *Server) serveNoteExport(c *gin.Context, notebook *Notebook, note *Note) error {
+	switch note.Type {
+	case "ppt":
+		return s.servePPTNoteExport(c, notebook, note)
+	case "infograph":
+		if note.Metadata != nil {
+			if imageURL, ok := note.Metadata["image_url"].(string); ok && strings.TrimSpace(imageURL) != "" {
+				return s.serveNoteAssetExport(c, notebook, note, imageURL)
+			}
+		}
+	}
+
+	contentType := "text/markdown; charset=utf-8"
+	fileExt := ".md"
+	content := note.Content
+
+	if note.Type == "mindmap" {
+		contentType = "text/plain; charset=utf-8"
+		fileExt = ".mmd"
+	}
+
+	setAttachmentHeaders(c, buildNoteExportFilename(note, fileExt), contentType)
+	c.String(http.StatusOK, content)
+	return nil
+}
+
+func (s *Server) serveNoteAssetExport(c *gin.Context, notebook *Notebook, note *Note, assetRef string) error {
+	assetPath, assetName, err := s.resolveNotebookAssetPath(noteAssetStorageUserID(note, notebook), assetRef)
+	if err != nil {
+		return err
+	}
+
+	ext := sanitizeUploadExtension(filepath.Ext(assetName))
+	if ext == "" {
+		ext = ".bin"
+	}
+
+	setAttachmentHeaders(c, buildNoteExportFilename(note, ext), contentTypeForExtension(ext))
+	c.File(assetPath)
+	return nil
+}
+
+func (s *Server) servePPTNoteExport(c *gin.Context, notebook *Notebook, note *Note) error {
+	setAttachmentHeaders(c, buildNoteExportFilename(note, ".zip"), "application/zip")
+
+	zipWriter := zip.NewWriter(c.Writer)
+
+	deckFilename := "deck.md"
+	if metadataStringValue(note.Metadata["ppt_render_mode"]) == pptRenderModeHTML || isGeneratedPPTHTMLContent(note.Content) {
+		deckFilename = "deck.html"
+	}
+	if err := writeZipTextFile(zipWriter, deckFilename, note.Content); err != nil {
+		_ = zipWriter.Close()
+		return err
+	}
+
+	metadata := normalizeNoteMetadataForClient(note.ID, note.Metadata)
+	if metadata == nil {
+		metadata = map[string]interface{}{}
+	}
+
+	metadataBytes, err := json.MarshalIndent(metadata, "", "  ")
+	if err != nil {
+		_ = zipWriter.Close()
+		return err
+	}
+	if err := writeZipBinaryFile(zipWriter, "metadata.json", metadataBytes); err != nil {
+		_ = zipWriter.Close()
+		return err
+	}
+
+	var slideRefs []string
+	if note.Metadata != nil {
+		slideRefs = extractMetadataStringSlice(note.Metadata["slides"])
+	}
+
+	for index, slideRef := range slideRefs {
+		slideRef = strings.TrimSpace(slideRef)
+		if slideRef == "" {
+			continue
+		}
+
+		assetPath, assetName, err := s.resolveNotebookAssetPath(noteAssetStorageUserID(note, notebook), slideRef)
+		if err != nil {
+			golog.Warnf("skipping missing ppt slide asset for note %s: %v", note.ID, err)
+			continue
+		}
+
+		ext := sanitizeUploadExtension(filepath.Ext(assetName))
+		if ext == "" {
+			ext = ".png"
+		}
+
+		if err := addZipFileFromDisk(zipWriter, fmt.Sprintf("slides/slide-%02d%s", index+1, ext), assetPath); err != nil {
+			_ = zipWriter.Close()
+			return err
+		}
+	}
+
+	return zipWriter.Close()
+}
+
+func setAttachmentHeaders(c *gin.Context, filename, contentType string) {
+	c.Header("Content-Type", contentType)
+	c.Header("Cache-Control", "no-cache")
+	if disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename}); disposition != "" {
+		c.Header("Content-Disposition", disposition)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+}
+
+func buildNoteExportFilename(note *Note, ext string) string {
+	title := strings.TrimSpace(note.Title)
+	if title == "" || title == "노트" {
+		title = getTitleForType(note.Type)
+	}
+	return SanitizeUploadFilename(title + ext)
+}
+
+func extractMetadataStringSlice(value interface{}) []string {
+	switch typed := value.(type) {
+	case []string:
+		return append([]string(nil), typed...)
+	case []interface{}:
+		values := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if text, ok := item.(string); ok {
+				values = append(values, text)
+			}
+		}
+		return values
+	case string:
+		trimmed := strings.TrimSpace(typed)
+		if trimmed == "" {
+			return nil
+		}
+		var values []string
+		if err := json.Unmarshal([]byte(trimmed), &values); err == nil {
+			return values
+		}
+		return []string{trimmed}
+	default:
+		return nil
+	}
+}
+
+func writeZipTextFile(zipWriter *zip.Writer, name, content string) error {
+	return writeZipBinaryFile(zipWriter, name, []byte(content))
+}
+
+func writeZipBinaryFile(zipWriter *zip.Writer, name string, content []byte) error {
+	writer, err := zipWriter.Create(name)
+	if err != nil {
+		return err
+	}
+	_, err = writer.Write(content)
+	return err
+}
+
+func addZipFileFromDisk(zipWriter *zip.Writer, name, assetPath string) error {
+	file, err := os.Open(assetPath)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	writer, err := zipWriter.Create(name)
+	if err != nil {
+		return err
+	}
+
+	_, err = io.Copy(writer, file)
+	return err
+}
+
+func contentTypeForExtension(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
+	case ".pdf":
+		return "application/pdf"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func (s *Server) authorizeNotebookAssetAccess(c *gin.Context, notebook *Notebook) bool {
+	if notebook == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
+		return false
+	}
+
+	if notebook.IsPublic {
+		return true
+	}
+
+	userID := c.GetString("user_id")
+	if userID == "" {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "인증이 필요합니다"})
+		return false
+	}
+
+	if notebook.UserID != "" && notebook.UserID != userID && !s.isAdminUser(userID) {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
+		return false
+	}
+
+	return true
+}
+
+func (s *Server) serveAssetFileResponse(c *gin.Context, assetPath, assetName string, isPublic bool) {
+	c.Header("Content-Type", contentTypeForExtension(filepath.Ext(assetName)))
+	if isPublic {
+		c.Header("Cache-Control", "public, max-age=3600")
+	} else {
+		c.Header("Cache-Control", "no-cache")
+	}
+	c.File(assetPath)
+}
+
+func decodeAssetRouteParam(value string) (string, error) {
+	decoded, err := url.PathUnescape(value)
+	if err != nil {
+		return "", err
+	}
+	decoded = strings.TrimSpace(decoded)
+	if decoded == "" {
+		return "", fmt.Errorf("empty route param")
+	}
+	return decoded, nil
+}
+
+func (s *Server) handleServeSourceFile(c *gin.Context) {
+	ctx := context.Background()
+	sourceID, err := decodeAssetRouteParam(c.Param("sourceId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "invalid source id"})
+		return
+	}
+	requestedFileName, err := decodeAssetRouteParam(c.Param("filename"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "invalid filename"})
+		return
+	}
+	requestedName := assetFileName(requestedFileName)
+	if requestedName == "" {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "잘못된 파일 요청입니다"})
+		return
+	}
+
+	source, err := s.store.GetSource(ctx, sourceID)
+	if err != nil || source == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	notebook, err := s.store.GetNotebook(ctx, source.NotebookID)
+	if err != nil || notebook == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	if !s.authorizeNotebookAssetAccess(c, notebook) {
+		return
+	}
+
+	sourceFileName := assetFileName(source.FileName)
+	if sourceFileName == "" || sourceFileName != requestedName {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	ownerUserID := sourceStorageUserID(source, notebook)
+	assetPath, assetName, err := s.resolveNotebookAssetPath(ownerUserID, sourceFileName)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	s.serveAssetFileResponse(c, assetPath, assetName, notebook.IsPublic)
+}
+
+func (s *Server) handleServeNoteAsset(c *gin.Context) {
+	ctx := context.Background()
+	noteID, err := decodeAssetRouteParam(c.Param("noteId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "invalid note id"})
+		return
+	}
+	assetKey, err := decodeAssetRouteParam(c.Param("assetKey"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "invalid asset key"})
+		return
+	}
+	requestedFileName, err := decodeAssetRouteParam(c.Param("filename"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "invalid filename"})
+		return
+	}
+	requestedName := assetFileName(requestedFileName)
+	if assetKey == "" || requestedName == "" {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "잘못된 파일 요청입니다"})
+		return
+	}
+
+	note, err := s.store.GetNote(ctx, noteID)
+	if err != nil || note == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	notebook, err := s.store.GetNotebook(ctx, note.NotebookID)
+	if err != nil || notebook == nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	if !s.authorizeNotebookAssetAccess(c, notebook) {
+		return
+	}
+
+	assetNameRef := noteAssetFileName(note, assetKey)
+	if assetNameRef == "" || assetFileName(assetNameRef) != requestedName {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	ownerUserID := noteAssetStorageUserID(note, notebook)
+	assetPath, assetName, err := s.resolveNotebookAssetPath(ownerUserID, assetNameRef)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
+		return
+	}
+
+	s.serveAssetFileResponse(c, assetPath, assetName, notebook.IsPublic)
+}
+
+func (s *Server) resolveNotebookAssetPath(ownerUserID, assetRef string) (string, string, error) {
+	assetName := filepath.Base(strings.TrimSpace(assetRef))
+	if assetName == "" || assetName == "." {
+		return "", "", fmt.Errorf("asset not found")
+	}
+
+	assetDir := filepath.Join(".", "data", "uploads")
+	if strings.TrimSpace(ownerUserID) != "" {
+		assetDir = filepath.Join(assetDir, strings.TrimSpace(ownerUserID))
+	}
+	assetPath := filepath.Join(assetDir, assetName)
+	absPath, err := filepath.Abs(assetPath)
+	if err != nil {
+		return "", "", err
+	}
+
+	absUploadDir, err := filepath.Abs("./data/uploads")
+	if err != nil {
+		return "", "", err
+	}
+
+	relPath, err := filepath.Rel(absUploadDir, absPath)
+	if err != nil {
+		return "", "", err
+	}
+	if relPath == ".." || strings.HasPrefix(relPath, ".."+string(os.PathSeparator)) {
+		return "", "", fmt.Errorf("asset path is outside upload directory")
+	}
+
+	if _, err := os.Stat(absPath); err != nil {
+		return "", "", err
+	}
+
+	return absPath, assetName, nil
+}
+
+func pptCreativeDesignDirectorPrompt(layoutArchetype, joinedContent, style string, slideNumber, totalSlides int) string {
+	lower := strings.ToLower(joinedContent + " " + style)
+	dialect := "editorial publication system"
+	composition := "asymmetric editorial grid with one dominant focal object"
+
+	switch {
+	case strings.Contains(lower, "육군") || strings.Contains(lower, "국군") || strings.Contains(lower, "참모") ||
+		strings.Contains(lower, "군수") || strings.Contains(lower, "병참") || strings.Contains(lower, "군사") ||
+		strings.Contains(lower, "army") || strings.Contains(lower, "military") || strings.Contains(lower, "command"):
+		dialect = "strategic command board"
+		composition = "rank-insignia geometry, archival map lines, brass rails, and a defense briefing hierarchy"
+	case strings.Contains(lower, "문서") || strings.Contains(lower, "증빙") || strings.Contains(lower, "계약") ||
+		strings.Contains(lower, "감사") || strings.Contains(lower, "보고서") || strings.Contains(lower, "dossier") ||
+		strings.Contains(lower, "evidence") || strings.Contains(lower, "audit"):
+		dialect = "archival dossier board"
+		composition = "layered documents, page tabs, evidence rails, stamps, and annotation marks"
+	case strings.Contains(lower, "데이터") || strings.Contains(lower, "통계") || strings.Contains(lower, "비율") ||
+		strings.Contains(lower, "차트") || strings.Contains(lower, "그래프") || strings.Contains(lower, "%") ||
+		strings.Contains(lower, "data") || strings.Contains(lower, "chart"):
+		dialect = "scientific data atlas"
+		composition = "large quantified statement, axis-like structure, sparse chart fragments, and footnote discipline"
+	case strings.Contains(lower, "swiss") || strings.Contains(lower, "grid") || strings.Contains(lower, "typographic") ||
+		strings.Contains(lower, "타이포그래피") || strings.Contains(lower, "모더니스트"):
+		dialect = "swiss typographic poster"
+		composition = "strict grid, oversized type, hard alignment, black-white contrast, and one accent color"
+	case strings.Contains(lower, "quiet") || strings.Contains(lower, "minimal") || strings.Contains(lower, "여백") ||
+		strings.Contains(lower, "미니멀"):
+		dialect = "quiet museum editorial"
+		composition = "high whitespace, low contrast paper texture, small metadata, and one carefully placed concept block"
+	}
+
+	if slideNumber == 1 {
+		composition = "cinematic cover poster with one dominant title block and one symbolic visual anchor"
+	} else if slideNumber == totalSlides {
+		composition = "closing manifesto slide with a strong final statement and restrained reference rail"
+	} else {
+		switch layoutArchetype {
+		case "timeline":
+			composition = "timeline scene with one continuous axis, 3 to 5 milestones, and varied marker scale"
+		case "fact":
+			composition = "fact poster with one oversized number or claim and one compact proof strip"
+		case "image-right":
+			composition = "split composition with concise copy on the left and one large visual object on the right"
+		case "two-cols":
+			composition = "two-column comparison with unequal column widths and a clear evidence-versus-claim role"
+		case "board":
+			composition = "ledger or gallery board with fewer larger evidence blocks, not equal repeated cards"
+		}
+	}
+
+	return fmt.Sprintf(`Design director mode:
+- Do not fill a fixed template. Invent a slide-specific composition that belongs to the same deck system.
+- Selected visual dialect: %s.
+- Composition for this slide: %s.
+- Keep deck consistency through palette, typography, spacing, and small recurring marks, not by repeating the same card layout.
+- Make this slide feel like a finished high-end design artifact: poster, editorial spread, command board, dossier, atlas, or manifesto depending on the content.
+- Vary the geometry from neighboring slides. If the previous slide could use cards, this one should change scale, axis, image field, or title placement.
+- Use exactly the allowed visible Korean copy. Do not expose these design instructions.
+
+`, dialect, composition)
+}
+
+func buildPPTSlideImagePrompt(slide Slide, slideNumber, totalSlides int) string {
+	type slideCopyBrief struct {
+		title     string
+		subtitle  string
+		evidence  []string
+		footnotes []string
+	}
+
+	cleanLine := func(value string) string {
+		trimmed := strings.TrimSpace(value)
+		trimmed = strings.TrimLeft(trimmed, "#")
+		trimmed = strings.TrimSpace(trimmed)
+		trimmed = strings.TrimPrefix(trimmed, "- ")
+		trimmed = strings.TrimPrefix(trimmed, "* ")
+		trimmed = strings.TrimPrefix(trimmed, "• ")
+		return strings.TrimSpace(trimmed)
+	}
+
+	extractHeaderTitle := func(line string) string {
+		trimmed := cleanLine(line)
+		lower := strings.ToLower(trimmed)
+		if !(strings.HasPrefix(lower, "slide ") || strings.HasPrefix(lower, "슬라이드 ")) {
+			return trimmed
+		}
+
+		if markerIndex := strings.Index(trimmed, "//"); markerIndex >= 0 {
+			trimmed = strings.TrimSpace(trimmed[:markerIndex])
+		}
+
+		fields := strings.Fields(trimmed)
+		if len(fields) >= 3 {
+			tail := strings.Join(fields[2:], " ")
+			tail = strings.TrimLeft(tail, ":.- ")
+			if tail != "" {
+				return tail
+			}
+		}
+
+		return trimmed
+	}
+
+	appendSectionLines := func(builder *strings.Builder, title string, lines []string) {
+		filtered := make([]string, 0, len(lines))
+		for _, line := range lines {
+			cleaned := cleanLine(line)
+			lower := strings.ToLower(cleaned)
+			switch {
+			case strings.HasPrefix(lower, "대제목:"):
+				cleaned = strings.TrimSpace(cleaned[len("대제목:"):])
+			case strings.HasPrefix(lower, "제목:"):
+				cleaned = strings.TrimSpace(cleaned[len("제목:"):])
+			case strings.HasPrefix(lower, "title:"):
+				cleaned = strings.TrimSpace(cleaned[len("title:"):])
+			case strings.HasPrefix(lower, "히어로 타이틀:"):
+				cleaned = strings.TrimSpace(cleaned[len("히어로 타이틀:"):])
+			case strings.HasPrefix(lower, "메인 타이틀:"):
+				cleaned = strings.TrimSpace(cleaned[len("메인 타이틀:"):])
+			case strings.HasPrefix(lower, "부제목:"):
+				cleaned = strings.TrimSpace(cleaned[len("부제목:"):])
+			case strings.HasPrefix(lower, "subtitle:"):
+				cleaned = strings.TrimSpace(cleaned[len("subtitle:"):])
+			case strings.HasPrefix(lower, "보조 문구:"):
+				cleaned = strings.TrimSpace(cleaned[len("보조 문구:"):])
+			case strings.HasPrefix(lower, "한 문장 결론:"):
+				cleaned = strings.TrimSpace(cleaned[len("한 문장 결론:"):])
+			case strings.HasPrefix(lower, "하단 각주:"):
+				cleaned = strings.TrimSpace(cleaned[len("하단 각주:"):])
+			case strings.HasPrefix(lower, "하단 캡션:"):
+				cleaned = strings.TrimSpace(cleaned[len("하단 캡션:"):])
+			case strings.HasPrefix(lower, "각주:"):
+				cleaned = strings.TrimSpace(cleaned[len("각주:"):])
+			}
+			if cleaned != "" {
+				filtered = append(filtered, cleaned)
+			}
+		}
+		if len(filtered) == 0 {
+			return
+		}
+
+		builder.WriteString(title)
+		builder.WriteString("\n")
+		for _, line := range filtered {
+			builder.WriteString("- ")
+			builder.WriteString(line)
+			builder.WriteString("\n")
+		}
+		builder.WriteString("\n")
+	}
+
+	normalizeSectionLines := func(lines []string) []string {
+		filtered := make([]string, 0, len(lines))
+		for _, line := range lines {
+			cleaned := cleanLine(line)
+			lower := strings.ToLower(cleaned)
+			switch {
+			case strings.HasPrefix(lower, "대제목:"):
+				cleaned = strings.TrimSpace(cleaned[len("대제목:"):])
+			case strings.HasPrefix(lower, "제목:"):
+				cleaned = strings.TrimSpace(cleaned[len("제목:"):])
+			case strings.HasPrefix(lower, "title:"):
+				cleaned = strings.TrimSpace(cleaned[len("title:"):])
+			case strings.HasPrefix(lower, "부제목:"):
+				cleaned = strings.TrimSpace(cleaned[len("부제목:"):])
+			case strings.HasPrefix(lower, "subtitle:"):
+				cleaned = strings.TrimSpace(cleaned[len("subtitle:"):])
+			}
+			if cleaned != "" {
+				filtered = append(filtered, cleaned)
+			}
+		}
+		return filtered
+	}
+
+	normalizeFieldLabel := func(label string) string {
+		normalized := strings.ToLower(cleanLine(label))
+		replacer := strings.NewReplacer(
+			" ", "",
+			"\t", "",
+			"(", "",
+			")", "",
+			"[", "",
+			"]", "",
+			"_", "",
+			"-", "",
+		)
+		return replacer.Replace(normalized)
+	}
+
+	formatEvidenceLine := func(label, value string) string {
+		cleanedValue := cleanLine(value)
+		if cleanedValue == "" {
+			return ""
+		}
+
+		normalizedLabel := normalizeFieldLabel(label)
+		switch {
+		case normalizedLabel == "":
+			return cleanedValue
+		case strings.HasPrefix(normalizedLabel, "포인트"),
+			strings.HasPrefix(normalizedLabel, "bullet"),
+			strings.HasPrefix(normalizedLabel, "항목"),
+			strings.HasPrefix(normalizedLabel, "fact"),
+			strings.HasPrefix(normalizedLabel, "근거"):
+			return cleanedValue
+		default:
+			cleanedLabel := cleanLine(label)
+			if cleanedLabel == "" {
+				return cleanedValue
+			}
+			return cleanedLabel + ": " + cleanedValue
+		}
+	}
+
+	parseKeyContent := func(lines []string) slideCopyBrief {
+		brief := slideCopyBrief{
+			evidence:  []string{},
+			footnotes: []string{},
+		}
+
+		for _, raw := range lines {
+			cleaned := cleanLine(raw)
+			if cleaned == "" {
+				continue
+			}
+
+			separatorIndex := strings.IndexAny(cleaned, ":：")
+			if separatorIndex <= 0 {
+				brief.evidence = append(brief.evidence, cleaned)
+				continue
+			}
+
+			label := strings.TrimSpace(cleaned[:separatorIndex])
+			value := cleanLine(cleaned[separatorIndex+1:])
+			if value == "" {
+				continue
+			}
+
+			switch normalizedLabel := normalizeFieldLabel(label); normalizedLabel {
+			case "대제목", "제목", "title", "히어로타이틀", "메인타이틀", "표지타이틀", "헤드라인", "핵심제목":
+				if brief.title == "" {
+					brief.title = value
+				}
+			case "부제목", "subtitle", "보조문구", "서브카피", "리드", "한문장결론", "핵심문장", "한줄요약", "메시지", "요약문장", "설명":
+				if brief.subtitle == "" {
+					brief.subtitle = value
+				}
+			case "각주", "하단각주", "하단캡션", "자료", "자료기준", "기준문서", "출처", "참고", "참고자료", "주석":
+				brief.footnotes = append(brief.footnotes, value)
+			default:
+				brief.evidence = append(brief.evidence, formatEvidenceLine(label, value))
+			}
+		}
+
+		return brief
+	}
+
+	uniqueLines := func(limit int, groups ...[]string) []string {
+		if limit <= 0 {
+			return nil
+		}
+
+		result := make([]string, 0, limit)
+		seen := make(map[string]bool)
+		for _, group := range groups {
+			for _, line := range group {
+				cleaned := cleanLine(line)
+				if cleaned == "" {
+					continue
+				}
+				key := strings.ToLower(cleaned)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				result = append(result, cleaned)
+				if len(result) >= limit {
+					return result
+				}
+			}
+		}
+
+		return result
+	}
+
+	extractNumericLines := func(limit int, groups ...[]string) []string {
+		if limit <= 0 {
+			return nil
+		}
+
+		result := make([]string, 0, limit)
+		seen := make(map[string]bool)
+		for _, group := range groups {
+			for _, line := range group {
+				cleaned := cleanLine(line)
+				if cleaned == "" || strings.IndexAny(cleaned, "0123456789") == -1 {
+					continue
+				}
+				key := strings.ToLower(cleaned)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				result = append(result, cleaned)
+				if len(result) >= limit {
+					return result
+				}
+			}
+		}
+
+		return result
+	}
+
+	containsDateLike := func(values []string) bool {
+		for _, value := range values {
+			for _, token := range strings.Fields(value) {
+				if strings.Count(token, ".") >= 2 || strings.Count(token, "/") >= 2 {
+					return true
+				}
+				if strings.Count(token, "-") >= 2 && strings.Contains(token, "20") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	isDocumentEvidenceTopic := func(values ...string) bool {
+		joined := strings.ToLower(strings.Join(values, " "))
+		keywords := []string{
+			"문서", "증빙", "근거", "청구", "패키지", "계약", "감사", "보고서", "보고", "정산",
+			"내역", "청구서", "원가", "부록", "첨부", "검토", "표", "스프레드시트", "데이터시트",
+			"evidence", "claim", "invoice", "audit", "contract", "compliance", "appendix", "document", "dossier",
+		}
+		for _, keyword := range keywords {
+			if strings.Contains(joined, keyword) {
+				return true
+			}
+		}
+		return false
+	}
+
+	isMilitaryStrategicTopic := func(values ...string) bool {
+		joined := strings.ToLower(strings.Join(values, " "))
+		keywords := []string{
+			"육군", "국군", "참모총장", "참모", "군수", "병참", "전장", "작전", "전투",
+			"지휘", "권한", "연혁", "연표", "변천", "군사", "국방", "장교", "장성",
+			"대장", "12.12", "계엄", "roka", "army", "logistics", "command", "military",
+		}
+		for _, keyword := range keywords {
+			if strings.Contains(joined, keyword) {
+				return true
+			}
+		}
+		return false
+	}
+
+	pickLayoutArchetype := func(title string, keyLines, narrativeLines, visualLines, layoutLines []string) string {
+		lowerJoined := strings.ToLower(strings.Join(append(append(append(append([]string{title}, keyLines...), narrativeLines...), visualLines...), layoutLines...), " "))
+
+		switch {
+		case slideNumber == 1:
+			return "cover"
+		case slideNumber == totalSlides:
+			return "end"
+		case strings.Contains(lowerJoined, "타임라인") || strings.Contains(lowerJoined, "연표") || strings.Contains(lowerJoined, "chronology") || containsDateLike(keyLines) || containsDateLike(narrativeLines):
+			return "timeline"
+		case len(keyLines) <= 1 && (strings.Contains(lowerJoined, "총 ") || strings.Contains(lowerJoined, "비율") || strings.Contains(lowerJoined, "증가") || strings.Contains(lowerJoined, "감소") || strings.Contains(lowerJoined, "개") || strings.Contains(lowerJoined, "쪽") || strings.Contains(lowerJoined, "건")):
+			return "fact"
+		case strings.Contains(lowerJoined, "오른쪽") || strings.Contains(lowerJoined, "좌우") || strings.Contains(lowerJoined, "이미지") || strings.Contains(lowerJoined, "문서 썸네일") || strings.Contains(lowerJoined, "thumbnail"):
+			return "image-right"
+		case len(keyLines) >= 4 || strings.Contains(lowerJoined, "비교") || strings.Contains(lowerJoined, "표") || strings.Contains(lowerJoined, "grid") || strings.Contains(lowerJoined, "board"):
+			return "two-cols"
+		default:
+			return "section"
+		}
+	}
+
+	layoutLineBudget := func(archetype string) (copyLimit, narrativeLimit, visualLimit, layoutLimit int) {
+		switch archetype {
+		case "cover", "end":
+			return 2, 1, 2, 2
+		case "fact":
+			return 2, 1, 2, 2
+		case "timeline":
+			return 4, 2, 4, 3
+		case "image-right":
+			return 4, 2, 3, 3
+		case "two-cols":
+			return 5, 2, 4, 3
+		default:
+			return 4, 2, 3, 3
+		}
+	}
+
+	title := ""
+	currentSection := "narrative"
+	sections := map[string][]string{
+		"narrative": []string{},
+		"key":       []string{},
+		"visual":    []string{},
+		"layout":    []string{},
+	}
+
+	for _, rawLine := range strings.Split(slide.Content, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+
+		cleaned := cleanLine(line)
+		lower := strings.ToLower(cleaned)
+
+		switch {
+		case strings.Contains(lower, "// 서사 목표") || strings.Contains(lower, "// narrative goal"):
+			currentSection = "narrative"
+			continue
+		case strings.Contains(lower, "// 핵심 내용") || strings.Contains(lower, "// key content"):
+			currentSection = "key"
+			continue
+		case strings.Contains(lower, "// 시각 요소") || strings.Contains(lower, "// visual"):
+			currentSection = "visual"
+			continue
+		case strings.Contains(lower, "// 레이아웃") || strings.Contains(lower, "// layout"):
+			currentSection = "layout"
+			continue
+		}
+
+		if title == "" {
+			title = extractHeaderTitle(line)
+			if title != "" && title != cleaned {
+				continue
+			}
+		}
+
+		sections[currentSection] = append(sections[currentSection], cleaned)
+	}
+
+	copyBrief := parseKeyContent(sections["key"])
+	if title == "" && copyBrief.title != "" {
+		title = copyBrief.title
+	}
+	keyLines := normalizeSectionLines(sections["key"])
+	narrativeLines := normalizeSectionLines(sections["narrative"])
+	visualLines := normalizeSectionLines(sections["visual"])
+	layoutLines := normalizeSectionLines(sections["layout"])
+	layoutArchetype := pickLayoutArchetype(title, keyLines, narrativeLines, visualLines, layoutLines)
+	copyLimit, narrativeLimit, visualLimit, layoutLimit := layoutLineBudget(layoutArchetype)
+	subtitle := strings.TrimSpace(copyBrief.subtitle)
+	allowedCopyLines := uniqueLines(copyLimit, []string{copyBrief.title, subtitle}, copyBrief.evidence)
+	narrativeFocusLines := uniqueLines(narrativeLimit, narrativeLines)
+	visualFocusLines := uniqueLines(visualLimit, visualLines)
+	layoutFocusLines := uniqueLines(layoutLimit, layoutLines)
+	footnoteLines := uniqueLines(2, copyBrief.footnotes)
+	numericEvidenceLines := extractNumericLines(4, []string{title, subtitle}, copyBrief.evidence, narrativeFocusLines, footnoteLines)
+	joinedContent := strings.Join(append(append(append(append([]string{title}, keyLines...), narrativeLines...), visualLines...), layoutLines...), " ")
+	lowerJoinedContent := strings.ToLower(joinedContent)
+	lowerStyleContent := strings.ToLower(slide.Style)
+	militaryBriefing := isMilitaryStrategicTopic(joinedContent, slide.Style)
+	documentEvidenceBoard := isDocumentEvidenceTopic(joinedContent, slide.Style)
+	notebookLMStyle := strings.Contains(lowerJoinedContent, "notebooklm") ||
+		strings.Contains(lowerStyleContent, "notebooklm") ||
+		strings.Contains(lowerJoinedContent, "research notebook") ||
+		strings.Contains(lowerStyleContent, "research notebook") ||
+		strings.Contains(lowerJoinedContent, "source notebook") ||
+		strings.Contains(lowerStyleContent, "source notebook")
+
+	var prompt strings.Builder
+	prompt.WriteString("Create one polished 16:9 presentation slide in Korean.\n\n")
+	prompt.WriteString("This must look like a finished PPT slide, not a prompt sheet, wireframe, or storyboard.\n")
+	prompt.WriteString("Never render internal instruction labels or meta words such as 서사 목표, 핵심 내용, 시각 요소, 레이아웃, 대제목, 부제목, 히어로 타이틀, 보조 문구, 한 문장 결론, 하단 각주, 하단 캡션, narrative goal, key content, visual, or layout.\n")
+	prompt.WriteString("If any instruction text feels ambiguous, omit it instead of printing raw prompt fragments.\n")
+	prompt.WriteString("Do not show UI chrome, prompt annotations, or design notes.\n")
+	prompt.WriteString("Use Korean typography only, and avoid people or portraits unless the source explicitly requires them.\n\n")
+	prompt.WriteString("Design context and craft rules for the image renderer:\n")
+	prompt.WriteString(designContextContractPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(designPromptReferenceBundle())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptCreativeDesignDirectorPrompt(layoutArchetype, joinedContent, slide.Style, slideNumber, totalSlides))
+	prompt.WriteString("\n")
+	prompt.WriteString(fmt.Sprintf("Slide sequence: %d/%d\n\n", slideNumber, totalSlides))
+	prompt.WriteString("Benchmark the visual system against public open-source presentation tools and follow their layout discipline closely:\n")
+	prompt.WriteString("- Slidev built-in layouts: cover, section, fact, image-right, two-cols, end.\n")
+	prompt.WriteString("- Marp gaia / uncover lead slides: bold typography, strong whitespace, clean background image or color plane.\n")
+	prompt.WriteString("- PptxGenJS slide masters: stable margins, repeated header/footer regions, and disciplined placeholders.\n")
+	prompt.WriteString("- reveal.js themes: one controlled palette, high contrast, and simple theme-variable consistency.\n\n")
+	if notebookLMStyle {
+		prompt.WriteString("NotebookLM-inspired art direction: source-grounded research slide, calm editorial hierarchy, warm paper-like surfaces, crisp source chips, layered document cards, and generous whitespace.\n")
+		prompt.WriteString("Prefer concise explanatory visuals over app chrome, marketing gradients, or crowded dashboard widgets.\n\n")
+	}
+	prompt.WriteString(fmt.Sprintf("Chosen layout archetype: %s\n", layoutArchetype))
+
+	switch layoutArchetype {
+	case "cover":
+		prompt.WriteString("Follow a premium cover-slide composition: one dominant title block, one short supporting line, and at most one metadata rail.\n")
+	case "end":
+		prompt.WriteString("Follow a strong ending-slide composition: one closing statement, restrained secondary details, and a calm branded footer zone.\n")
+	case "fact":
+		prompt.WriteString("Follow Slidev fact-style composition: one oversized fact or statement, one support caption, and very limited secondary elements.\n")
+	case "timeline":
+		prompt.WriteString("Follow a clean timeline composition: ordered milestones on a strong axis, minimal card count, and clear temporal hierarchy.\n")
+	case "image-right":
+		prompt.WriteString("Follow an image-right split composition: concise copy on the left, one large structured visual panel on the right.\n")
+	case "two-cols":
+		prompt.WriteString("Follow a two-column editorial composition: left narrative block, right evidence cards or document visual, strict alignment to the grid.\n")
+	default:
+		prompt.WriteString("Follow a section-slide composition: bold headline, short subhead, wide margins, and restrained supporting detail.\n")
+	}
+	prompt.WriteString("Visible copy budget and hierarchy:\n")
+	switch layoutArchetype {
+	case "cover":
+		prompt.WriteString("- Show one dominant headline, one short support line, and at most two metadata chips.\n")
+	case "end":
+		prompt.WriteString("- Show one closing statement, one restrained support line, and optional source chips only.\n")
+	case "fact":
+		prompt.WriteString("- Show one dominant claim or number, one support caption, and at most two short labels.\n")
+	case "timeline":
+		prompt.WriteString("- Show three to five milestones maximum. Each milestone should be a short label, not a sentence block.\n")
+	case "image-right", "two-cols":
+		prompt.WriteString("- Keep visible copy to one headline, one subtitle, and three to five concise evidence labels across the slide.\n")
+	default:
+		prompt.WriteString("- Keep visible copy to one headline, one subtitle, and up to four concise evidence lines.\n")
+	}
+	prompt.WriteString("- Preserve strong Korean phrasing exactly when it already reads like final slide copy.\n")
+	prompt.WriteString("- Keep important numbers, units, counts, and dates verbatim.\n")
+	prompt.WriteString("Use a keynote-quality editorial finish with intentional asymmetry, large margins, aligned grids, and 2 to 4 major visual blocks only.\n")
+	prompt.WriteString("Avoid generic frosted-glass UI boxes, cluttered micro-cards, low-contrast text, random floating shapes, and crowded full-text paragraphs.\n")
+	prompt.WriteString("If cards are needed, use fewer larger cards with crisp edges and strong alignment. If a background graphic is used, keep it subtle and subordinate to typography.\n\n")
+
+	if militaryBriefing && !notebookLMStyle {
+		prompt.WriteString("Subject-specific art direction: treat this slide as a premium strategic military briefing board, not a generic app mockup.\n")
+		prompt.WriteString("Use a deep navy, olive, gunmetal, and brass/gold palette with embossed metal plaques, command-board grids, insignia-like symbols, luminous markers, and refined infographic panels.\n")
+		prompt.WriteString("Prefer emblems, rank stars, medals, document seals, map lines, scales, blades, folders, timeline beacons, and archival symbols over plain UI cards or office-dashboard widgets.\n")
+		prompt.WriteString("Visible copy must feel final and presentation-ready: one dominant headline, one short support line if needed, and 3 to 5 concise labels or captions at most.\n")
+		prompt.WriteString("Do not repeat the same sentence across multiple panels. Do not display long planning paragraphs, writer notes, or duplicated support text.\n")
+		prompt.WriteString("No photoreal faces, no portraits, no stock-photo people, and no generic website chrome.\n")
+
+		switch layoutArchetype {
+		case "cover":
+			prompt.WriteString("For the cover, build a cinematic hero scene around an insignia, star, command emblem, or symbolic metallic motif with a large title block.\n")
+		case "timeline":
+			prompt.WriteString("For timeline slides, use illuminated markers or brass nodes on a continuous axis, with labeled milestones in compact command-board plaques.\n")
+		case "two-cols":
+			prompt.WriteString("For comparison slides, use a split navy/olive command board with metal dividers and disciplined matrix panels.\n")
+		case "fact":
+			prompt.WriteString("For key-question slides, use one oversized symbolic focal element and one supporting explanation panel, not many equal-weight cards.\n")
+		default:
+			prompt.WriteString("For section or board slides, use large metal-framed panels, strong contrast zones, and a deliberate hierarchy that resembles a defense briefing deck.\n")
+		}
+		prompt.WriteString("\n")
+	}
+
+	if documentEvidenceBoard && !notebookLMStyle && !militaryBriefing {
+		prompt.WriteString("Subject-specific art direction: treat this slide as a premium editorial evidence board, not a generic dashboard or app mockup.\n")
+		prompt.WriteString("Use layered paper sheets, structured claim markers, page tabs, evidence rails, spreadsheet fragments, stamps, seals, annotation ticks, and disciplined comparison panels.\n")
+		prompt.WriteString("Prefer warm paper, graphite ink, controlled blue structure cues, amber highlights, and restrained red warnings over multicolor UI widgets.\n")
+		prompt.WriteString("No photoreal office people, no startup dashboard chrome, and no decorative 3D icons.\n")
+
+		switch layoutArchetype {
+		case "cover":
+			prompt.WriteString("For the cover, build a hero composition around a dossier stack, one bold title block, and a narrow evidence rail.\n")
+		case "timeline":
+			prompt.WriteString("For timeline slides, use dated tabs or evidence markers on a single axis with short callout plaques.\n")
+		case "two-cols", "image-right":
+			prompt.WriteString("For comparison slides, use left-right document stacks or summary-versus-evidence panels with strict column alignment.\n")
+		case "fact":
+			prompt.WriteString("For key-fact slides, use one oversized number or claim panel backed by one supporting document fragment.\n")
+		default:
+			prompt.WriteString("For board slides, use two to four large document panels with clear hierarchy, not many equal-weight cards.\n")
+		}
+		prompt.WriteString("\n")
+	}
+
+	if style := strings.TrimSpace(slide.Style); style != "" {
+		prompt.WriteString("Global deck style and art direction:\n")
+		prompt.WriteString(style)
+		prompt.WriteString("\n\n")
+	}
+
+	if title = strings.TrimSpace(title); title != "" {
+		prompt.WriteString("Primary slide title:\n")
+		prompt.WriteString(title)
+		prompt.WriteString("\n\n")
+	}
+
+	if subtitle != "" {
+		prompt.WriteString("Supporting subtitle or lead copy:\n")
+		prompt.WriteString(subtitle)
+		prompt.WriteString("\n\n")
+	}
+
+	appendSectionLines(&prompt, "Allowed Korean copy for the slide:", allowedCopyLines)
+	appendSectionLines(&prompt, "Numeric facts to preserve verbatim:", numericEvidenceLines)
+	appendSectionLines(&prompt, "Source or footnote chips if space allows:", footnoteLines)
+	appendSectionLines(&prompt, "Narrative focus for the designer only:", narrativeFocusLines)
+	appendSectionLines(&prompt, "Visual direction for the designer only. Use as composition guidance, do not print verbatim:", visualFocusLines)
+	appendSectionLines(&prompt, "Layout direction for the designer only. Use as composition guidance, do not print verbatim:", layoutFocusLines)
+	prompt.WriteString("Prefer structured information design, precise spacing, and premium presentation hierarchy.\n")
+	prompt.WriteString("If the source references tables, metadata chips, timeline strips, document layers, or evidence boards, translate them into refined slide graphics rather than literal prompt labels.\n")
+	prompt.WriteString("The final slide should look comparable to a polished open-source Slidev or Marp theme demo, not an AI draft.\n")
+
+	return prompt.String()
+}
+
+func cloneMetadata(metadata map[string]interface{}) map[string]interface{} {
+	if len(metadata) == 0 {
+		return make(map[string]interface{})
+	}
+
+	cloned := make(map[string]interface{}, len(metadata))
+	for key, value := range metadata {
+		cloned[key] = value
+	}
+	return cloned
 }
 
 func getTitleForType(t string) string {
@@ -1527,148 +3620,6 @@ func (s *Server) handleNotebookOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, overview)
 }
 
-// Utility functions
-
-// handleServeFile serves uploaded files with proper access control
-// Rules:
-// 1. If notebook is public -> allow access
-// 2. If notebook is private -> require authentication and ownership
-//
-// Files can come from two sources:
-// 1. Uploaded files (stored in sources table)
-// 2. Generated files (infographics, PPT slides) - stored in note metadata
-func (s *Server) handleServeFile(c *gin.Context) {
-	golog.Info("===== handleServeFile called =====")
-	ctx := context.Background()
-	filename := c.Param("filename")
-	userID := c.GetString("user_id")
-
-	// URL decode the filename to handle Chinese characters and special characters
-	decodedFilename, err := url.QueryUnescape(filename)
-	if err != nil {
-		golog.Errorf("Failed to decode filename: %v", err)
-		decodedFilename = filename // Use original if decode fails
-	}
-
-	golog.Infof("Request for file: %s (decoded: %s), userID: %s", filename, decodedFilename, userID)
-
-	if decodedFilename == "" {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "filename required"})
-		return
-	}
-
-	var ownerUserID string
-	var isPublic bool
-	var notebookID string
-
-	// Try to find the file in sources table first (uploaded files)
-	golog.Infof("Trying to find file %s in sources table", decodedFilename)
-	source, notebook, err := s.store.GetSourceByFileName(ctx, decodedFilename)
-	if err == nil && source != nil && notebook != nil {
-		// File is from a source upload
-		golog.Infof("File found in sources table, source_id: %s, notebook_id: %s", source.ID, notebook.ID)
-		ownerUserID = notebook.UserID
-		isPublic = notebook.IsPublic
-		notebookID = notebook.ID
-	} else {
-		golog.Infof("File not in sources table (err: %v), trying notes table", err)
-		// File not in sources table - try notes table (generated files like infographics)
-		note, nb, err := s.store.GetNoteByFileName(ctx, decodedFilename)
-		if err == nil && note != nil && nb != nil {
-			golog.Infof("File found in notes table, note_id: %s, notebook_id: %s, is_public: %v", note.ID, nb.ID, nb.IsPublic)
-			ownerUserID = nb.UserID
-			isPublic = nb.IsPublic
-			notebookID = nb.ID
-		} else {
-			// File not found in either table
-			golog.Errorf("File not found in either table (notes err: %v)", err)
-			c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
-			return
-		}
-	}
-
-	golog.Infof("File owner: %s, isPublic: %v, notebookID: %s", ownerUserID, isPublic, notebookID)
-
-	// Access control logic
-	if isPublic {
-		// Public notebook - allow access
-		golog.Debugf("Serving public file: %s from notebook: %s", decodedFilename, notebookID)
-	} else {
-		// Private notebook - require authentication and ownership
-		if userID == "" {
-			c.JSON(http.StatusUnauthorized, ErrorResponse{Error: "인증이 필요합니다"})
-			return
-		}
-		if userID != ownerUserID && !s.isAdminUser(userID) {
-			golog.Warnf("Unauthorized access attempt by user %s to file %s owned by %s", userID, decodedFilename, ownerUserID)
-			c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
-			return
-		}
-	}
-
-	// Build file path using the owner's user ID
-	filePath := filepath.Join("./data/uploads", ownerUserID, decodedFilename)
-
-	golog.Infof("Trying to load file: %s (owner: %s, public: %v)", filePath, ownerUserID, isPublic)
-
-	// Security check
-	absPath, err := filepath.Abs(filePath)
-	if err != nil {
-		golog.Errorf("Failed to get absolute path for %s: %v", filePath, err)
-		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
-		return
-	}
-
-	golog.Infof("Absolute path: %s", absPath)
-
-	// Verify the path is within the uploads directory
-	absUploadDir, _ := filepath.Abs("./data/uploads")
-	if !strings.HasPrefix(absPath, absUploadDir) {
-		golog.Warnf("Attempted directory traversal for file: %s", decodedFilename)
-		c.JSON(http.StatusForbidden, ErrorResponse{Error: "접근이 거부되었습니다"})
-		return
-	}
-
-	// Check if file exists
-	if _, err := os.Stat(absPath); os.IsNotExist(err) {
-		golog.Errorf("File not found: %s", absPath)
-		c.JSON(http.StatusNotFound, ErrorResponse{Error: "파일을 찾을 수 없습니다"})
-		return
-	}
-
-	golog.Infof("File found and serving: %s", absPath)
-
-	// Determine content type
-	ext := filepath.Ext(decodedFilename)
-	contentType := "application/octet-stream"
-	switch ext {
-	case ".jpg", ".jpeg":
-		contentType = "image/jpeg"
-	case ".png":
-		contentType = "image/png"
-	case ".gif":
-		contentType = "image/gif"
-	case ".webp":
-		contentType = "image/webp"
-	case ".svg":
-		contentType = "image/svg+xml"
-	case ".pdf":
-		contentType = "application/pdf"
-	}
-
-	c.Header("Content-Type", contentType)
-	// Cache public files for 1 hour, private files for no-cache
-	if isPublic {
-		c.Header("Cache-Control", "public, max-age=3600")
-	} else {
-		c.Header("Cache-Control", "no-cache")
-	}
-	c.File(absPath)
-
-	golog.Infof("File served: %s (notebook: %s, public: %v, user: %s)",
-		filename, notebookID, isPublic, userID)
-}
-
 func writeFile(path, content string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -1783,6 +3734,7 @@ func (s *Server) handleListPublicSources(c *gin.Context) {
 		return
 	}
 
+	normalizeSourcesForClient(sources)
 	c.JSON(http.StatusOK, sources)
 }
 
@@ -1811,6 +3763,7 @@ func (s *Server) handleGetPublicSource(c *gin.Context) {
 		return
 	}
 
+	normalizeSourceForClient(source)
 	c.JSON(http.StatusOK, source)
 }
 
@@ -1839,6 +3792,7 @@ func (s *Server) handleListPublicNotes(c *gin.Context) {
 		}
 	}
 
+	normalizeNotesForClient(notes)
 	c.JSON(http.StatusOK, notes)
 }
 
@@ -1954,15 +3908,14 @@ func (pq *ProcessingQueue) processTask(task ProcessingTask) {
 			llm := pq.agent.GetLLM()
 
 			// Use LLM to format the text
-			prompt := fmt.Sprintf("다음 문장에 문장 부호와 문단을 추가하세요:\n\n%s\n\n추가 설명, 서문, 형식 없이 문장 부호가 반영된 텍스트만 출력하세요.", content)
+			if llm != nil {
+				prompt := fmt.Sprintf("다음 문장에 문장 부호와 문단을 추가하세요:\n\n%s\n\n추가 설명, 서문, 형식 없이 문장 부호가 반영된 텍스트만 출력하세요.", content)
 
-			formattedContent, err := llms.GenerateFromSinglePrompt(ctx, llm, prompt)
-			if err != nil {
-				golog.Warnf("failed to format transcribed text with LLM: %v, using original text", err)
-				// Continue with original text if LLM fails
-			} else {
-				// Extract content from response
-				if formattedContent != "" {
+				formattedContent, err := llms.GenerateFromSinglePrompt(ctx, llm, prompt)
+				if err != nil {
+					golog.Warnf("failed to format transcribed text with LLM: %v, using original text", err)
+					// Continue with original text if LLM fails
+				} else if formattedContent != "" {
 					content = formattedContent
 					golog.Infof("Successfully formatted transcribed text with LLM")
 				}

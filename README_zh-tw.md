@@ -34,10 +34,10 @@ go run . -server
 
 ## 설정
 
-`.env.example`을 `.env`로 복사한 뒤 제공자를 설정합니다.
+`.env.example`을 `.env`로 복사한 뒤 제공자를 설정합니다. 로컬 기본값은 `LLM_MODE=ollama`, `OLLAMA_MODEL=qwen3.5:9b`, `OLLAMA_THINK=false`, `OLLAMA_NUM_PREDICT=8192`입니다.
 
 - OpenAI: `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`
-- Ollama: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`
+- Ollama: `OLLAMA_BASE_URL=http://localhost:11434`, `OLLAMA_MODEL=qwen3.5:9b`, `OLLAMA_THINK=false`, `OLLAMA_NUM_PREDICT=8192`
 - 선택 사항: `GOOGLE_API_KEY`, `ENABLE_VOSK_TRANSCRIBER`
 
 ## 사용법
