@@ -9,6 +9,7 @@ import (
 func TestValidateConfigAllowsOllamaWithoutOpenAIKey(t *testing.T) {
 	cfg := Config{
 		OllamaBaseURL:   "http://localhost:11434",
+		OllamaModel:     "qwen3.5:9b",
 		VectorStoreType: "sqlite",
 	}
 
@@ -22,6 +23,39 @@ func TestValidateConfigAllowsOllamaWithoutOpenAIKey(t *testing.T) {
 
 	if got := cfg.GetBaseURL(); got != "http://localhost:11434" {
 		t.Fatalf("GetBaseURL() = %q, want %q", got, "http://localhost:11434")
+	}
+}
+
+func TestLoadConfigDefaultsToLocalQwenOllama(t *testing.T) {
+	for _, key := range []string{
+		"LLM_MODE",
+		"OLLAMA_BASE_URL",
+		"OLLAMA_MODEL",
+		"OPENAI_API_KEY",
+		"OPENAI_BASE_URL",
+	} {
+		t.Setenv(key, "")
+	}
+
+	cfg := LoadConfig()
+
+	if got := cfg.EffectiveLLMMode(); got != "ollama" {
+		t.Fatalf("EffectiveLLMMode() = %q, want %q", got, "ollama")
+	}
+	if got := cfg.OllamaBaseURL; got != defaultOllamaBaseURL {
+		t.Fatalf("OllamaBaseURL = %q, want %q", got, defaultOllamaBaseURL)
+	}
+	if got := cfg.OllamaModel; got != defaultOllamaModel {
+		t.Fatalf("OllamaModel = %q, want %q", got, defaultOllamaModel)
+	}
+	if cfg.OllamaThink {
+		t.Fatal("OllamaThink = true, want false")
+	}
+	if got := cfg.OllamaNumPredict; got != defaultOllamaNumPredict {
+		t.Fatalf("OllamaNumPredict = %d, want %d", got, defaultOllamaNumPredict)
+	}
+	if got := cfg.LLMLabel(); got != "qwen3.5:9b (Ollama)" {
+		t.Fatalf("LLMLabel() = %q, want %q", got, "qwen3.5:9b (Ollama)")
 	}
 }
 
@@ -123,6 +157,7 @@ func TestValidateConfigRejectsInsecureDefaultsOnPublicHost(t *testing.T) {
 	cfg := Config{
 		ServerHost:         "0.0.0.0",
 		OllamaBaseURL:      "http://localhost:11434",
+		OllamaModel:        "qwen3.5:9b",
 		VectorStoreType:    "sqlite",
 		JWTSecret:          defaultJWTSecret,
 		LocalAdminPassword: defaultLocalAdminPassword,
@@ -141,6 +176,7 @@ func TestValidateConfigAllowsLocalhostWithWarnings(t *testing.T) {
 	cfg := Config{
 		ServerHost:         "127.0.0.1",
 		OllamaBaseURL:      "http://localhost:11434",
+		OllamaModel:        "qwen3.5:9b",
 		VectorStoreType:    "sqlite",
 		JWTSecret:          defaultJWTSecret,
 		LocalAdminPassword: defaultLocalAdminPassword,
@@ -160,6 +196,7 @@ func TestValidateConfigRejectsHashIDAPIOnPublicHost(t *testing.T) {
 	cfg := Config{
 		ServerHost:         "0.0.0.0",
 		OllamaBaseURL:      "http://localhost:11434",
+		OllamaModel:        "qwen3.5:9b",
 		VectorStoreType:    "sqlite",
 		JWTSecret:          "test-secret",
 		LocalAdminPassword: "strong-password",
@@ -179,6 +216,7 @@ func TestSecurityWarningsIncludeHashIDAPI(t *testing.T) {
 	cfg := Config{
 		ServerHost:      "127.0.0.1",
 		OllamaBaseURL:   "http://localhost:11434",
+		OllamaModel:     "qwen3.5:9b",
 		VectorStoreType: "sqlite",
 		EnableHashIDAPI: true,
 	}

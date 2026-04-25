@@ -571,9 +571,15 @@
         }
 
         if (styleText.includes('notebooklm night') || styleText.includes('notebooklm dark')) return 'basic-dark';
+        if (styleText.includes('red-accent publication') || styleText.includes('붉은 포인트') || styleText.includes('출판형')) return 'basic-light';
         if (styleText.includes('notebooklm') || styleText.includes('research notebook') || styleText.includes('source notebook')) return 'basic-light';
         if (styleText.includes('light slides') || styleText.includes('genspark basic') || styleText.includes('basic light')) return 'basic-light';
         if (styleText.includes('dark slides') || styleText.includes('high-contrast')) return 'basic-dark';
+        if (styleText.includes('typographic grid') || styleText.includes('pentagram')) return 'pentagram-grid';
+        if (styleText.includes('scientific data') || styleText.includes('data narrative') || styleText.includes('fathom')) return 'fathom-data';
+        if (styleText.includes('muller') || styleText.includes('swiss grid') || styleText.includes('modernist poster')) return 'muller-swiss';
+        if (styleText.includes('takram') || styleText.includes('system design')) return 'takram-system';
+        if (styleText.includes('quiet minimal') || styleText.includes('kenya hara')) return 'quiet-minimal';
         if (styleText.includes('marp gaia')) return 'marp-gaia';
         if (styleText.includes('reveal.js') || styleText.includes('swiss modernist')) return 'reveal-swiss';
         if (styleText.includes('slidev') || styleText.includes('editorial')) return 'slidev-editorial';
@@ -808,8 +814,8 @@
             },
             ppt: {
                 title: '슬라이드 덱 설정',
-                subtitle: '기본 템플릿 2개만 고르고, 슬라이드는 LLM이 매번 새롭게 조립합니다.',
-                templateLabel: 'Basic',
+                subtitle: '자료 성격에 맞는 시각 규칙을 고르면, LLM이 그 규칙 안에서 슬라이드를 조립합니다.',
+                templateLabel: '템플릿',
                 defaultTemplate: this.pptTemplates[0]?.id || 'basic-light',
                 templateOptions: this.pptTemplates,
                 presetOptions: [
@@ -1048,8 +1054,8 @@
                 previewPane.innerHTML = `
                     <div class="transform-template-preview-card">
                         <div class="transform-template-preview-header">
-                            <span class="transform-template-preview-kicker">Live preview</span>
-                            <span class="transform-template-preview-status">실제 결과 없음</span>
+                        <span class="transform-template-preview-kicker">Template rule</span>
+                        <span class="transform-template-preview-status">생성 전 기준</span>
                         </div>
                         <div class="transform-template-preview-stage">
                             <div class="transform-template-preview transform-template-preview-frame" data-template-preview="${option.id}" style="--template-surface:${option.preview?.surface || '#F7F5EF'};--template-inverse:${option.preview?.surfaceInverse || '#1C2228'};--template-primary:${option.preview?.primary || '#245C7A'};--template-accent:${option.preview?.accent || '#C48A2A'};">
@@ -1071,6 +1077,7 @@
                             <span class="transform-template-preview-benchmark">${this.escapeHtml(option.benchmark || '')}</span>
                             <h4 class="transform-template-preview-name">${this.escapeHtml(option.name)}</h4>
                             <p class="transform-template-preview-desc">${this.escapeHtml(option.description || '')}</p>
+                            <p class="transform-template-preview-usecase"><strong>적합한 자료</strong>${this.escapeHtml(option.useCase || '자료 성격에 맞춰 레이아웃과 강조 방식을 조정합니다.')}</p>
                             <div class="transform-template-preview-tags">
                                 ${tagMarkup}
                             </div>
@@ -1107,6 +1114,7 @@
                         </div>
                         <span class="transform-template-title">${this.escapeHtml(option.name)}</span>
                         <span class="transform-template-desc">${this.escapeHtml(option.description)}</span>
+                        <span class="transform-template-usecase">${this.escapeHtml(option.useCase || '')}</span>
                         <div class="transform-template-tags">
                             ${(option.tags || []).map(tag => `<span class="transform-template-tag">${this.escapeHtml(tag)}</span>`).join('')}
                         </div>
@@ -4046,8 +4054,8 @@
             surfaceInverse: backgroundMatch?.[2]
                 || pickHex(/(?:차콜|charcoal)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.surfaceInverse || '#1C2228'),
             ink: pickHex(/(?:주요 텍스트|text)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.ink || '#1F2328'),
-            primary: pickHex(/(?:구조 강조 블루|주요 강조 색상|카테고리 A|primary)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.primary || '#245C7A'),
-            accent: pickHex(/(?:증빙 강조 앰버|카테고리 C|accent)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.accent || '#C48A2A'),
+            primary: pickHex(/(?:깊은 붉은 포인트|구조 강조 블루|주요 강조 색상|카테고리 A|primary)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.primary || '#245C7A'),
+            accent: pickHex(/(?:옅은 베이지 패널|증빙 강조 앰버|카테고리 C|accent)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.accent || '#C48A2A'),
             danger: pickHex(/(?:경고 레드|카테고리 D|warning)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.danger || '#A63D40'),
             muted: pickHex(/(?:보조 메타데이터 그레이|연결선|메타데이터|gray|grey)[^\n]*(#[0-9A-Fa-f]{6})/i, fallback.muted || '#6B7280'),
         };
@@ -4370,6 +4378,19 @@
             ...(slide.visuals || []),
             ...(slide.layout || []),
         ].join(' ');
+        const normalizedLayout = (slide.layout || []).join(' ').toLowerCase();
+
+        if (/(?:fact|key fact|big number|큰\s*수치|핵심\s*수치|숫자\s*중심)/i.test(normalizedLayout)) {
+            return 'fact';
+        }
+
+        if (/(?:image-right|image right|오른쪽\s*시각|우측\s*비주얼|split hero)/i.test(normalizedLayout)) {
+            return 'image-right';
+        }
+
+        if (/(?:two-cols|two columns|two column|좌우|2열|두\s*열|비교형)/i.test(normalizedLayout)) {
+            return 'two-cols';
+        }
 
         if (this.extractPptTimelineEntries(slide).length >= 2 || /(타임라인|연표|timeline|chronology|변천|흐름)/i.test(joined)) {
             return 'timeline';
@@ -4380,6 +4401,86 @@
         }
 
         return 'section';
+    }
+
+    getPptDesignSeed(slide, index = 0, totalSlides = 1) {
+        const source = [
+            slide?.displayTitle,
+            slide?.subtitle,
+            slide?.narrative,
+            ...(slide?.facts || []).map(item => `${item.label || ''} ${item.value || ''}`),
+            ...(slide?.visuals || []),
+            ...(slide?.layout || []),
+            index,
+            totalSlides,
+        ].join('|');
+
+        let hash = 0;
+        for (let i = 0; i < source.length; i += 1) {
+            hash = ((hash << 5) - hash) + source.charCodeAt(i);
+            hash |= 0;
+        }
+        return Math.abs(hash);
+    }
+
+    getPptVisualFamily(slide, index, totalSlides, variant = '') {
+        const joined = [
+            slide?.title,
+            slide?.displayTitle,
+            slide?.subtitle,
+            slide?.narrative,
+            ...(slide?.facts || []).map(item => `${item.label || ''} ${item.value || ''}`),
+            ...(slide?.visuals || []),
+            ...(slide?.layout || []),
+        ].join(' ').toLowerCase();
+
+        if (/(육군|국군|참모|군수|병참|전장|작전|지휘|권한|군사|국방|army|military|command|logistics)/i.test(joined)) {
+            return 'command';
+        }
+        if (/(문서|증빙|근거|청구|계약|감사|보고서|정산|자료|출처|dossier|evidence|audit|claim|document)/i.test(joined)) {
+            return 'dossier';
+        }
+        if (/(데이터|수치|통계|비율|%|차트|그래프|표|분석|data|chart|scientific|metric)/i.test(joined)) {
+            return 'data';
+        }
+        if (/(swiss|typographic|grid|pentagram|모더니스트|타이포그래피)/i.test(joined)) {
+            return 'swiss';
+        }
+        if (/(quiet|minimal|여백|미니멀|절제|정숙)/i.test(joined)) {
+            return 'quiet';
+        }
+
+        const families = variant === 'cover' || variant === 'end'
+            ? ['editorial', 'swiss', 'command', 'quiet']
+            : ['editorial', 'dossier', 'data', 'swiss', 'quiet'];
+        return families[this.getPptDesignSeed(slide, index, totalSlides) % families.length];
+    }
+
+    getPptCompositionVariant(slide, index, totalSlides, variant = '', family = '') {
+        const seed = this.getPptDesignSeed(slide, index, totalSlides);
+        const layoutText = (slide?.layout || []).join(' ').toLowerCase();
+
+        if (variant === 'cover' || variant === 'end') {
+            return seed % 2 === 0 ? 'poster' : 'manifesto';
+        }
+        if (variant === 'timeline') {
+            return 'timeline';
+        }
+        if (variant === 'fact') {
+            return 'fact';
+        }
+        if (variant === 'image-right' || variant === 'two-cols') {
+            return 'split';
+        }
+        if (/(gallery|wall|작품|콜라주|showcase)/i.test(layoutText)) {
+            return 'gallery';
+        }
+        if (/(ledger|table|matrix|표|행렬|목록)/i.test(layoutText) || family === 'dossier') {
+            return seed % 2 === 0 ? 'ledger' : 'split';
+        }
+
+        const variants = ['split', 'ledger', 'gallery', 'manifesto'];
+        return variants[seed % variants.length];
     }
 
     renderPptMasterChipRow(items = [], className = '') {
@@ -4572,105 +4673,155 @@
         const variant = this.getPptSlideVariant(slide, index, totalSlides);
         const metrics = slide.metrics?.slice(0, 4) || [];
         const cards = this.getPptSlideCards(slide, variant === 'cover' || variant === 'end' ? 3 : 4);
-        const timelineEntries = this.extractPptTimelineEntries(slide);
         const isPoster = variant === 'cover' || variant === 'end';
+        const family = this.getPptVisualFamily(slide, index, totalSlides, variant);
+        const composition = this.getPptCompositionVariant(slide, index, totalSlides, variant, family);
+        const timelineEntries = this.extractPptTimelineEntries(slide);
         const subtitle = this.getPptVisibleSubtitle(slide);
         const bodyCopy = this.getPptPrimaryBodyCopy(slide);
         const footnotes = slide.footnotes?.filter(Boolean).slice(0, 2) || [];
-        const asideLines = [...new Set([
-            subtitle,
-            ...cards.map(card => card.value),
-            ...footnotes,
-        ].filter(Boolean))].slice(0, 4);
-        const summary = subtitle || cards[0]?.value || '';
+        const summary = subtitle || bodyCopy || cards[0]?.value || '';
         const eyebrow = slide.eyebrow || '';
+        const slideNumberLabel = String(slide.number || index + 1).padStart(2, '0');
+        const deckTotalLabel = String(totalSlides || 1).padStart(2, '0');
+        const uniquePoints = [...new Set([
+            ...cards.map(card => card.value),
+            bodyCopy,
+        ].filter(Boolean))]
+            .filter(point => !footnotes.includes(point))
+            .slice(0, isPoster ? 3 : 5);
+        const metricValue = metric => {
+            if (typeof metric === 'string') return metric;
+            return metric?.value || metric?.label || '';
+        };
+        const metricLabel = metric => {
+            if (!metric || typeof metric === 'string') return '';
+            return metric.label && metric.value ? metric.label : '';
+        };
+        const metricsHTML = metrics.length ? `
+            <div class="ppt-publication-metrics">
+                ${metrics.map(metric => `
+                    <span>
+                        <b>${this.escapeHtml(metricValue(metric))}</b>
+                        ${metricLabel(metric) ? `<small>${this.escapeHtml(metricLabel(metric))}</small>` : ''}
+                    </span>
+                `).join('')}
+            </div>
+        ` : '';
+        const evidenceHTML = (points = uniquePoints, className = '') => points.length ? `
+            <div class="ppt-publication-evidence ${className}">
+                ${points.map((point, pointIndex) => `
+                    <article class="ppt-publication-note">
+                        <span class="ppt-publication-note-index">${String(pointIndex + 1).padStart(2, '0')}</span>
+                        <p>${this.escapeHtml(point)}</p>
+                    </article>
+                `).join('')}
+            </div>
+        ` : '';
+        const titleHTML = `
+            <section class="ppt-publication-copy">
+                <h3>${this.escapeHtml(slide.displayTitle || `슬라이드 ${slide.number}`)}</h3>
+                ${summary ? `<p class="ppt-publication-lead">${this.escapeHtml(summary)}</p>` : ''}
+            </section>
+        `;
+        const indexHTML = `
+            <aside class="ppt-publication-index">
+                <strong>${this.escapeHtml(slideNumberLabel)}</strong>
+                ${metricsHTML}
+            </aside>
+        `;
+        const timelineHTML = timelineEntries.length ? timelineEntries : uniquePoints.map((point, pointIndex) => ({
+            marker: String(pointIndex + 1).padStart(2, '0'),
+            heading: point,
+            detail: point,
+        }));
+        const timelineBlockHTML = timelineHTML.length ? `
+            <div class="ppt-publication-timeline">
+                ${timelineHTML.slice(0, 5).map(item => `
+                    <article>
+                        <span>${this.escapeHtml(item.marker || '')}</span>
+                        <p>${this.escapeHtml(item.heading || item.detail || '')}</p>
+                    </article>
+                `).join('')}
+            </div>
+        ` : evidenceHTML(uniquePoints.slice(0, 4));
+        const footnoteHTML = footnotes.length ? `
+            <footer class="ppt-publication-footer">
+                ${footnotes.map(note => `<span>${this.escapeHtml(note)}</span>`).join('')}
+            </footer>
+        ` : '';
+        const primaryFact = metricValue(metrics[0]) || uniquePoints[0] || summary || slide.displayTitle || slideNumberLabel;
 
         let bodyHTML = '';
-        switch (variant) {
+        switch (composition) {
+        case 'poster':
+            bodyHTML = `
+                <main class="ppt-publication-body ppt-publication-body--poster">
+                    <section class="ppt-publication-poster-copy">
+                        <span class="ppt-publication-super">${this.escapeHtml(slideNumberLabel)}</span>
+                        <h3>${this.escapeHtml(slide.displayTitle || `슬라이드 ${slide.number}`)}</h3>
+                        ${summary ? `<p>${this.escapeHtml(summary)}</p>` : ''}
+                    </section>
+                    <aside class="ppt-publication-poster-rail">
+                        ${evidenceHTML(uniquePoints.slice(0, 3), 'is-rail')}
+                        ${metricsHTML}
+                    </aside>
+                </main>
+            `;
+            break;
+        case 'manifesto':
+            bodyHTML = `
+                <main class="ppt-publication-body ppt-publication-body--manifesto">
+                    <section class="ppt-publication-manifesto-copy">
+                        <span>${this.escapeHtml(slideNumberLabel)} / ${this.escapeHtml(deckTotalLabel)}</span>
+                        <h3>${this.escapeHtml(slide.displayTitle || `슬라이드 ${slide.number}`)}</h3>
+                        ${summary ? `<p>${this.escapeHtml(summary)}</p>` : ''}
+                    </section>
+                    ${evidenceHTML(uniquePoints.slice(0, 4), 'is-manifesto')}
+                </main>
+            `;
+            break;
         case 'timeline':
             bodyHTML = `
-                <div class="ppt-master-layout is-timeline">
-                    ${summary ? `<div class="ppt-master-summary-strip">${this.escapeHtml(summary)}</div>` : ''}
-                    <div class="ppt-master-main-grid">
-                        ${this.renderPptMasterTimeline(timelineEntries.length ? timelineEntries : cards.map(card => ({
-                            marker: card.label || '핵심',
-                            heading: card.value,
-                            detail: card.value,
-                        })))}
-                        <div class="ppt-master-side-column">
-                            ${bodyCopy ? `<div class="ppt-master-copy-panel"><p>${this.escapeHtml(bodyCopy)}</p></div>` : ''}
-                            ${this.renderPptMasterDocPanel(asideLines, eyebrow || slide.displayTitle)}
-                        </div>
-                    </div>
-                    ${this.renderPptMasterFootnote(footnotes)}
-                </div>
+                <main class="ppt-publication-body ppt-publication-body--timeline">
+                    ${titleHTML}
+                    ${timelineBlockHTML}
+                </main>
             `;
             break;
-        case 'board':
+        case 'fact':
             bodyHTML = `
-                <div class="ppt-master-layout is-board">
-                    ${summary ? `<div class="ppt-master-summary-strip">${this.escapeHtml(summary)}</div>` : ''}
-                    <div class="ppt-master-main-grid">
-                        <div class="ppt-master-copy-panel">
-                            ${bodyCopy ? `<p>${this.escapeHtml(bodyCopy)}</p>` : ''}
-                            ${this.renderPptMasterChipRow(metrics)}
-                            ${this.renderPptMasterDocPanel(asideLines, eyebrow || '근거 패널')}
-                        </div>
-                        ${this.renderPptMasterCards(cards, 'is-two-col')}
-                    </div>
-                    ${this.renderPptMasterFootnote(footnotes)}
-                </div>
+                <main class="ppt-publication-body ppt-publication-body--fact">
+                    <aside class="ppt-publication-fact-number">${this.escapeHtml(primaryFact)}</aside>
+                    ${titleHTML}
+                    ${evidenceHTML(uniquePoints.slice(1, 4), 'is-fact')}
+                </main>
             `;
             break;
-        case 'end':
+        case 'ledger':
             bodyHTML = `
-                <div class="ppt-master-layout is-cover">
-                    <div class="ppt-master-hero">
-                        ${summary ? `<p class="ppt-master-lead">${this.escapeHtml(summary)}</p>` : ''}
-                        ${bodyCopy ? `<p class="ppt-master-body">${this.escapeHtml(bodyCopy)}</p>` : ''}
-                        ${this.renderPptMasterChipRow(metrics)}
-                    </div>
-                    <div class="ppt-master-side-column">
-                        ${this.renderPptMasterDocPanel(asideLines, eyebrow || '정리 노트')}
-                        ${this.renderPptMasterCards(cards.slice(0, 2), 'is-stack')}
-                    </div>
-                </div>
-                ${this.renderPptMasterFootnote(footnotes, 'is-poster')}
+                <main class="ppt-publication-body ppt-publication-body--ledger">
+                    ${titleHTML}
+                    ${evidenceHTML(uniquePoints.slice(0, 5), 'is-ledger')}
+                </main>
             `;
             break;
-        case 'cover':
+        case 'gallery':
             bodyHTML = `
-                <div class="ppt-master-layout is-cover">
-                    <div class="ppt-master-hero">
-                        ${summary ? `<p class="ppt-master-lead">${this.escapeHtml(summary)}</p>` : ''}
-                        ${bodyCopy ? `<p class="ppt-master-body">${this.escapeHtml(bodyCopy)}</p>` : ''}
-                        ${this.renderPptMasterChipRow(metrics)}
-                    </div>
-                    <div class="ppt-master-side-column">
-                        ${this.renderPptMasterDocPanel(asideLines, eyebrow || '문서 개요')}
-                        ${this.renderPptMasterCards(cards.slice(0, 2), 'is-stack')}
-                    </div>
-                </div>
-                ${this.renderPptMasterFootnote(footnotes, 'is-poster')}
+                <main class="ppt-publication-body ppt-publication-body--gallery">
+                    ${titleHTML}
+                    ${evidenceHTML(uniquePoints.slice(0, 5), 'is-gallery')}
+                </main>
             `;
             break;
-        case 'section':
+        case 'split':
         default:
             bodyHTML = `
-                <div class="ppt-master-layout is-section">
-                    ${summary ? `<div class="ppt-master-summary-strip">${this.escapeHtml(summary)}</div>` : ''}
-                    <div class="ppt-master-main-grid">
-                        <div class="ppt-master-copy-panel">
-                            ${bodyCopy ? `<p>${this.escapeHtml(bodyCopy)}</p>` : ''}
-                            ${this.renderPptMasterChipRow(metrics)}
-                        </div>
-                        <div class="ppt-master-side-column">
-                            ${this.renderPptMasterCards(cards.slice(0, 3), 'is-stack')}
-                            ${this.renderPptMasterDocPanel(asideLines, eyebrow || slide.displayTitle)}
-                        </div>
-                    </div>
-                    ${this.renderPptMasterFootnote(footnotes)}
-                </div>
+                <main class="ppt-publication-body ppt-publication-body--split">
+                    ${indexHTML}
+                    ${titleHTML}
+                    ${evidenceHTML(uniquePoints)}
+                </main>
             `;
             break;
         }
@@ -4678,21 +4829,115 @@
         return `
             <div class="ppt-stage-frame ppt-stage-frame--outline ${isPoster ? 'is-poster' : ''}">
                 <div class="ppt-stage-canvas">
-                    <div class="ppt-master-slide is-${variant}">
-                        <div class="ppt-master-topbar">
-                            <div class="ppt-master-topbar-copy">
-                                <span class="ppt-master-kicker">Slide ${slide.number}</span>
-                                ${eyebrow ? `<span class="ppt-master-eyebrow">${this.escapeHtml(eyebrow)}</span>` : ''}
-                            </div>
-                            ${isPending ? `<span class="ppt-master-state is-live">생성 중</span>` : ''}
-                        </div>
-                        <div class="ppt-master-heading">
-                            <h3 class="ppt-master-title">${this.escapeHtml(slide.displayTitle || `슬라이드 ${slide.number}`)}</h3>
-                        </div>
+                    <section class="ppt-publication-slide is-${variant} is-family-${family} is-composition-${composition}">
+                        <header class="ppt-publication-header">
+                            <span>SLIDE ${this.escapeHtml(slideNumberLabel)} / ${this.escapeHtml(deckTotalLabel)}</span>
+                            ${eyebrow ? `<span>${this.escapeHtml(eyebrow)}</span>` : ''}
+                            ${isPending ? `<span class="ppt-publication-state">생성 중</span>` : ''}
+                        </header>
+                        <div class="ppt-publication-rule"></div>
                         ${bodyHTML}
-                    </div>
+                        ${footnoteHTML}
+                    </section>
                 </div>
             </div>
+        `;
+    }
+
+    extractPptHtmlDocument(content = '') {
+        const raw = String(content || '').trim();
+        if (!raw) {
+            return '';
+        }
+
+        const fencedMatch = raw.match(/```(?:html)?\s*([\s\S]*?<html[\s\S]*?<\/html>)\s*```/i);
+        if (fencedMatch?.[1]) {
+            return fencedMatch[1].trim();
+        }
+
+        const htmlMatch = raw.match(/<!doctype html>[\s\S]*?<\/html>|<html[\s\S]*?<\/html>/i);
+        return htmlMatch?.[0]?.trim() || '';
+    }
+
+    countPptHtmlSlides(content = '') {
+        const html = this.extractPptHtmlDocument(content) || String(content || '');
+        const matches = html.match(/<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>/gi) || [];
+        return matches.length;
+    }
+
+    isPptHtmlDeck(note) {
+        if (note?.type !== 'ppt') {
+            return false;
+        }
+        if (String(note?.metadata?.ppt_render_mode || '').trim().toLowerCase() === 'html') {
+            return true;
+        }
+        return Boolean(this.extractPptHtmlDocument(note?.content || ''));
+    }
+
+    preparePptHtmlForIframe(content = '') {
+        let html = this.extractPptHtmlDocument(content);
+        if (!html) {
+            return '';
+        }
+
+        html = html
+            .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+            .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
+            .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
+            .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '');
+
+        const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;">`;
+        if (!/Content-Security-Policy/i.test(html)) {
+            if (/<head[^>]*>/i.test(html)) {
+                html = html.replace(/<head[^>]*>/i, match => `${match}\n${csp}`);
+            } else {
+                html = html.replace(/<html[^>]*>/i, match => `${match}\n<head>${csp}</head>`);
+            }
+        }
+
+        return html;
+    }
+
+    escapeHtmlAttribute(text) {
+        return String(text ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    renderPptHtmlDeck(note) {
+        const html = this.preparePptHtmlForIframe(note?.content || '');
+        const slideCount = Number(note?.metadata?.slide_count) || this.countPptHtmlSlides(note?.content || '');
+        const status = this.getPptRenderStatus(note) || 'completed';
+
+        if (!html) {
+            return '';
+        }
+
+        return `
+            <section class="ppt-deck-shell ppt-deck-shell--html" id="pptDeck" data-ppt-template="html-first">
+                <div class="ppt-deck-header">
+                    <div class="ppt-deck-heading">
+                        <span class="ppt-deck-kicker">HTML 슬라이드 덱</span>
+                        <h3 class="ppt-deck-title">${this.escapeHtml(note.title || '슬라이드')}</h3>
+                    </div>
+                    <div class="ppt-deck-meta">
+                        <span class="ppt-deck-badge">HTML-first</span>
+                        ${slideCount ? `<span class="ppt-deck-badge">${slideCount}장</span>` : ''}
+                        <span class="ppt-deck-badge">${this.escapeHtml(status)}</span>
+                    </div>
+                </div>
+                <div class="ppt-html-deck-wrap">
+                    <iframe
+                        class="ppt-html-deck-frame"
+                        title="${this.escapeHtmlAttribute(note.title || 'HTML 슬라이드 덱')}"
+                        sandbox=""
+                        srcdoc="${this.escapeHtmlAttribute(html)}"></iframe>
+                </div>
+            </section>
         `;
     }
 
@@ -4703,6 +4948,11 @@
             debugLog('viewNote - slide original:', src, 'rewritten:', rewritten);
             return rewritten;
         });
+
+        if (this.isPptHtmlDeck(note)) {
+            return this.renderPptHtmlDeck(note);
+        }
+
         const outlineSlides = this.parsePptOutline(note.content);
         const totalSlides = Math.max(renderMetrics.totalSlides, slideURLs.length, outlineSlides.length);
         const readySlideCount = this.countReadyPptSlides(slideURLs);
@@ -5126,6 +5376,9 @@
 
             if (type === 'ppt') {
                 await this.viewNote(createdNote);
+                if (this.isPptRenderPending(createdNote)) {
+                    await this.pollNoteStatus(createdNote.id);
+                }
             }
 
             // If type is insight, refresh sources list to show the injected insight report
@@ -5232,12 +5485,12 @@
         const container = document.getElementById('chatMessages');
         container.innerHTML = `
             <div class="chat-welcome">
-                <span class="chat-welcome-kicker">ArmyNotebook Copilot</span>
+                <span class="chat-welcome-kicker">대화 시작</span>
                 <div class="chat-welcome-emblem" aria-hidden="true">
                     <img src="/static/army-notebook-badge.svg" alt="" class="chat-welcome-emblem-mark">
                 </div>
-                <h3>자료를 쌓는 대신, 판단을 끌어내세요</h3>
-                <p>ArmyNotebook은 근거를 한곳에 모으고, 질문을 압축하고, 결과물을 바로 생산하는 리서치 워크벤치입니다.</p>
+                <h3>자료에 대해 질문하세요</h3>
+                <p>업로드한 자료를 기준으로 요약, 비교, 질문 추출을 바로 시작할 수 있습니다.</p>
                 <div class="chat-welcome-pills">
                     <button type="button" class="welcome-prompt-chip" data-prompt="이 노트북의 핵심 개념을 요약해줘.">핵심 요약</button>
                     <button type="button" class="welcome-prompt-chip" data-prompt="자료들 사이의 공통점과 차이를 비교해줘.">관점 비교</button>

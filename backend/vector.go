@@ -70,6 +70,10 @@ func (vs *VectorStore) IngestDocuments(ctx context.Context, notebookID string, p
 func (vs *VectorStore) ExtractDocument(ctx context.Context, path string) (string, error) {
 	// Check if file is an audio file
 	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".hwp" || ext == ".hwpx" {
+		return fmt.Sprintf("한글 문서 파일입니다. 원본 파일명: %s. 문서 본문은 내장 rhwp 편집기에서 열어 확인하고 편집할 수 있습니다.", filepath.Base(path)), nil
+	}
+
 	if vs.isAudioFile(ext) {
 		return vs.transcribeAudio(path)
 	}

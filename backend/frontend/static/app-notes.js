@@ -773,20 +773,18 @@ Object.assign(OpenNotebook.prototype, {
                     securityLevel: 'strict',
                     fontFamily: 'var(--font-sans)',
                     themeVariables: {
-                        // Vibrant WeChat Green Theme
-                        primaryColor: '#ecfdf5', // Lighter, more vibrant green background
-                        primaryTextColor: '#065f46', // Deep emerald for text
-                        primaryBorderColor: '#10b981', // Bright emerald border
-                        lineColor: '#10b981', // Bright line color
-                        secondaryColor: '#f0fdf4',
+                        primaryColor: '#eef4ff',
+                        primaryTextColor: '#172554',
+                        primaryBorderColor: '#1f5eff',
+                        lineColor: '#315fbe',
+                        secondaryColor: '#f8fafc',
                         tertiaryColor: '#ffffff',
                         fontSize: '14px',
-                        mainBkg: '#ecfdf5',
-                        nodeBorder: '#10b981',
-                        clusterBkg: '#f0fdf4',
-                        // Mindmap specific vibrancy
-                        nodeTextColor: '#065f46',
-                        edgeColor: '#34d399' // Slightly lighter green for edges
+                        mainBkg: '#eef4ff',
+                        nodeBorder: '#1f5eff',
+                        clusterBkg: '#f8fafc',
+                        nodeTextColor: '#172554',
+                        edgeColor: '#6b7c93'
                     },
                     mindmap: {
                         useMaxWidth: true,

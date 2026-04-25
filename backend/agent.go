@@ -22,6 +22,11 @@ var pptPlaceholderTokenPattern = regexp.MustCompile(`\[[^\]\n]{1,40}\]`)
 var pptPlaceholderLetterPattern = regexp.MustCompile(`[A-Za-z가-힣]`)
 var pptPlaceholderDigitPattern = regexp.MustCompile(`\d`)
 var pptSlideHeaderPattern = regexp.MustCompile(`(?m)^(?:\s*#{1,6}\s*)?(?:Slide|슬라이드|第\d+장 슬라이드|##)\s*\d+[:\s]*.*$`)
+var pptHTMLDocumentPattern = regexp.MustCompile(`(?is)<html\b[\s\S]*</html>`)
+var pptHTMLSlidePattern = regexp.MustCompile(`(?is)<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>`)
+var pptHTMLSlideSectionPattern = regexp.MustCompile(`(?is)<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>[\s\S]*?</section>`)
+var pptHTMLStyleTagPattern = regexp.MustCompile(`(?is)<style\b[^>]*>[\s\S]*?</style>`)
+var pptHTMLScriptTagPattern = regexp.MustCompile(`(?is)<script\b[\s\S]*?</script>`)
 
 type transformationValidationError struct {
 	message string
@@ -232,14 +237,11 @@ func validatePPTTransformationSources(sources []Source) error {
 }
 
 func validateGeneratedPPTContent(content string) error {
-	if len(strings.TrimSpace(content)) == 0 {
+	trimmed := strings.TrimSpace(content)
+	if len(trimmed) == 0 {
 		return &transformationValidationError{message: "PPT 생성 결과가 비어 있어 저장하지 않았습니다"}
 	}
-	if !pptSlideHeaderPattern.MatchString(content) {
-		return &transformationValidationError{message: "PPT 생성 결과에 슬라이드 구조가 없어 저장하지 않았습니다"}
-	}
-
-	placeholderCount := countPPTPlaceholderTokens(content)
+	placeholderCount := countPPTPlaceholderTokens(trimmed)
 	if placeholderCount >= 5 {
 		return &transformationValidationError{
 			message: fmt.Sprintf(
@@ -248,8 +250,35 @@ func validateGeneratedPPTContent(content string) error {
 			),
 		}
 	}
+	if isGeneratedPPTHTMLContent(trimmed) {
+		return nil
+	}
+	if !pptSlideHeaderPattern.MatchString(trimmed) {
+		return &transformationValidationError{message: "PPT 생성 결과에 슬라이드 구조가 없어 저장하지 않았습니다"}
+	}
 
 	return nil
+}
+
+func isGeneratedPPTHTMLContent(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "<script") {
+		return false
+	}
+	if !pptHTMLDocumentPattern.MatchString(trimmed) {
+		return false
+	}
+	return countPPTHTMLSlides(trimmed) > 0
+}
+
+func countPPTHTMLSlides(content string) int {
+	matches := pptHTMLSlidePattern.FindAllStringIndex(content, -1)
+	return len(matches)
 }
 
 func (a *Agent) chatCodexExecutionProfile(message string, historyCount, docsCount int) (codexExecutionProfile, bool) {
@@ -372,7 +401,12 @@ func (a *Agent) GenerateTransformation(ctx context.Context, req *TransformationR
 	}
 	if req.Type == "ppt" {
 		if err := validateGeneratedPPTContent(response); err != nil {
-			return nil, err
+			repaired, repairErr := a.repairGeneratedPPTContent(ctx, req, sources, response, err)
+			if repairErr != nil {
+				golog.Warnf("failed to repair invalid PPT generation: original=%v repair=%v", err, repairErr)
+				return nil, err
+			}
+			response = repaired
 		}
 	}
 
@@ -396,6 +430,70 @@ func (a *Agent) GenerateTransformation(ctx context.Context, req *TransformationR
 			"format": req.Format,
 		},
 	}, nil
+}
+
+func (a *Agent) repairGeneratedPPTContent(ctx context.Context, req *TransformationRequest, sources []Source, invalidContent string, validationErr error) (string, error) {
+	sourceContext := a.buildSourceContext(sources)
+	length := strings.TrimSpace(req.Length)
+	if length == "" {
+		length = "medium"
+	}
+	style := getPPTTemplateStyle(req.Style)
+
+	var prompt strings.Builder
+	prompt.WriteString("아래 자료를 바탕으로 PPT용 HTML 슬라이드 덱을 다시 작성하세요.\n")
+	prompt.WriteString("이전 생성 결과는 저장 형식 검증에 실패했습니다. 이번 응답은 반드시 완전한 단일 HTML 문서만 출력해야 합니다.\n\n")
+	prompt.WriteString("검증 실패 사유:\n")
+	prompt.WriteString(validationErr.Error())
+	prompt.WriteString("\n\n")
+	prompt.WriteString("필수 출력 규칙:\n")
+	prompt.WriteString("- 반드시 한국어로 작성하세요.\n")
+	prompt.WriteString("- markdown 코드 블록, 설명문, 제작 메모를 쓰지 마세요.\n")
+	prompt.WriteString("- 응답은 반드시 <!doctype html>로 시작하고 </html>로 끝나야 합니다.\n")
+	prompt.WriteString("- <main class=\"deck\"> 안에 <section class=\"slide ...\">를 4~10개 작성하세요.\n")
+	prompt.WriteString("- 모든 CSS는 <style> 안에 넣고, 외부 리소스와 script 태그는 쓰지 마세요.\n")
+	prompt.WriteString("- 화면에 보일 수 없는 내부 지시문, 프롬프트 설명, 서사 목표/핵심 내용/레이아웃 같은 제작 라벨을 쓰지 마세요.\n")
+	prompt.WriteString("- 플레이스홀더 대괄호 표현을 쓰지 말고, 자료에서 읽은 실제 내용으로 채우세요.\n")
+	prompt.WriteString("- `short`는 4~5장, `medium`은 6~8장, `long`은 8~10장으로 제한하세요.\n")
+	prompt.WriteString("- 한 장에는 핵심 주장 1개와 보조 근거 2~4개만 넣으세요.\n\n")
+	prompt.WriteString("선택된 템플릿:\n")
+	prompt.WriteString(fmt.Sprintf("- 이름: %s\n", style.Name))
+	prompt.WriteString(fmt.Sprintf("- 방향: %s\n", style.Aesthetic))
+	prompt.WriteString(fmt.Sprintf("- 분량: %s\n\n", length))
+	prompt.WriteString("출력 예시 형식:\n")
+	prompt.WriteString("<!doctype html>\n<html lang=\"ko\">\n<head>\n<meta charset=\"utf-8\">\n<style>\n")
+	prompt.WriteString("body{margin:0;background:#111}.deck{display:grid;gap:48px;padding:48px}.slide{width:min(1600px,100%);aspect-ratio:16/9;overflow:hidden}\n")
+	prompt.WriteString("</style>\n</head>\n<body>\n<main class=\"deck\">\n<section class=\"slide cover\">...</section>\n<section class=\"slide end\">...</section>\n</main>\n</body>\n</html>\n\n")
+	if trimmedInvalid := strings.TrimSpace(invalidContent); trimmedInvalid != "" {
+		prompt.WriteString("이전 실패 응답은 참고만 하고, 형식은 반드시 새로 맞추세요:\n")
+		prompt.WriteString(truncateForPrompt(trimmedInvalid, 4000))
+		prompt.WriteString("\n\n")
+	}
+	prompt.WriteString("자료:\n")
+	prompt.WriteString(sourceContext)
+
+	repairCtx, cancel := context.WithTimeout(ctx, 240*time.Second)
+	defer cancel()
+
+	repaired, err := a.generateTextWithModel(repairCtx, prompt.String(), "gemini-3-flash-preview")
+	if err != nil {
+		return "", err
+	}
+	if err := validateGeneratedPPTContent(repaired); err != nil {
+		return "", err
+	}
+	return repaired, nil
+}
+
+func truncateForPrompt(value string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(value)
+	if len(runes) <= maxRunes {
+		return value
+	}
+	return string(runes[:maxRunes]) + "\n...(생략)"
 }
 
 // Chat performs a chat query with RAG

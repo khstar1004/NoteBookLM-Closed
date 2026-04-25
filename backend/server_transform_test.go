@@ -139,6 +139,50 @@ func TestBuildPPTDeckMetadataDefaultsToMasterDeck(t *testing.T) {
 	}
 }
 
+func TestBuildPPTHTMLDeckMetadataMarksHTMLMode(t *testing.T) {
+	content := `<!doctype html>
+<html lang="ko">
+<head><style>.slide{aspect-ratio:16/9}</style></head>
+<body>
+<main class="deck">
+<section class="slide cover"></section>
+<section class="slide end"></section>
+</main>
+</body>
+</html>`
+
+	metadata := buildPPTHTMLDeckMetadata(content)
+
+	if got := metadata["ppt_render_mode"]; got != pptRenderModeHTML {
+		t.Fatalf("ppt_render_mode = %v, want %q", got, pptRenderModeHTML)
+	}
+	if got := metadata["slide_generation_status"]; got != "completed" {
+		t.Fatalf("slide_generation_status = %v, want completed", got)
+	}
+	if got := metadata["slide_count"]; got != 2 {
+		t.Fatalf("slide_count = %v, want 2", got)
+	}
+	if got := metadata["slide_generation_renderer"]; got != "html-first" {
+		t.Fatalf("slide_generation_renderer = %v, want html-first", got)
+	}
+}
+
+func TestValidateGeneratedPPTContentAcceptsHTMLDeckAndRejectsScripts(t *testing.T) {
+	valid := `<!doctype html>
+<html lang="ko"><head><style>.slide{aspect-ratio:16/9}</style></head>
+<body><main class="deck"><section class="slide cover"></section></main></body></html>`
+	if err := validateGeneratedPPTContent(valid); err != nil {
+		t.Fatalf("validateGeneratedPPTContent(valid html) error = %v", err)
+	}
+
+	invalid := `<!doctype html>
+<html lang="ko"><head><script>alert(1)</script></head>
+<body><main class="deck"><section class="slide cover"></section></main></body></html>`
+	if err := validateGeneratedPPTContent(invalid); err == nil {
+		t.Fatalf("validateGeneratedPPTContent(script html) = nil, want error")
+	}
+}
+
 func TestBuildPPTDeckMetadataMarksParseFailures(t *testing.T) {
 	metadata := buildPPTDeckMetadata(nil)
 
@@ -457,6 +501,9 @@ func TestBuildPPTSlideImagePromptHidesPromptLabels(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "Chosen layout archetype: ") {
 		t.Fatalf("prompt = %q, want inferred slide archetype", prompt)
+	}
+	if !strings.Contains(prompt, "PPT 장면 문법") || strings.Contains(strings.ToLower(prompt), "playwright") {
+		t.Fatalf("prompt = %q, want lightweight scene grammar without Playwright dependency", prompt)
 	}
 }
 

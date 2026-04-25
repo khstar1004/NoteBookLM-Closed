@@ -149,6 +149,8 @@ class ResourceTabManager {
                 return new PdfPreviewer(this.app, tabData, body);
             case 'url':
                 return new UrlPreviewer(this.app, tabData, body);
+            case 'hwp':
+                return new RhwpDocumentPreviewer(this.app, tabData, body);
             default:
                 return new TextPreviewer(this.app, tabData, body);
         }
@@ -163,7 +165,9 @@ class ResourceTabManager {
             const imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'];
             const audioExtensions = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'];
             const pdfExtensions = ['pdf'];
+            const hwpExtensions = ['hwp', 'hwpx'];
 
+            if (hwpExtensions.includes(ext)) return 'hwp';
             if (pdfExtensions.includes(ext)) return 'pdf';
             if (imageExtensions.includes(ext)) return 'image';
             if (audioExtensions.includes(ext)) return 'audio';

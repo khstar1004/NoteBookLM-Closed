@@ -96,7 +96,7 @@ run-openai:
 
 # Run with Ollama
 run-ollama:
-	@echo "Starting with Ollama..."
+	@echo "Starting with Ollama (default model: qwen3.5:9b)..."
 	$(GORUN) backend/*.go -server
 
 # Show help

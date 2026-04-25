@@ -35,6 +35,7 @@ uploads/
 data/
 logs/
 tmp
+.tmp/
 .gocache/
 
 notex

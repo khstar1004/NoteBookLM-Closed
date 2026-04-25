@@ -17,7 +17,6 @@ import (
 
 	"github.com/kataras/golog"
 	"github.com/tmc/langchaingo/llms"
-	ollamallm "github.com/tmc/langchaingo/llms/ollama"
 	"github.com/tmc/langchaingo/llms/openai"
 )
 
@@ -57,10 +56,7 @@ func codexExecutionProfileFromContext(ctx context.Context) (codexExecutionProfil
 func createLLM(cfg Config) (llms.Model, error) {
 	switch cfg.EffectiveLLMMode() {
 	case "ollama":
-		return ollamallm.New(
-			ollamallm.WithModel(cfg.OllamaModel),
-			ollamallm.WithServerURL(cfg.OllamaBaseURL),
-		)
+		return NewOllamaHTTPModel(cfg)
 	case "openai":
 		opts := []openai.Option{
 			openai.WithToken(cfg.OpenAIAPIKey),
@@ -184,6 +180,148 @@ func mapRoleToOpenAI(role llms.ChatMessageType) string {
 type localHTTPChatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
+}
+
+type ollamaChatCompletionRequest struct {
+	Model    string                 `json:"model"`
+	Messages []localHTTPChatMessage `json:"messages"`
+	Stream   bool                   `json:"stream"`
+	Think    bool                   `json:"think"`
+	Format   string                 `json:"format,omitempty"`
+	Options  ollamaRequestOptions   `json:"options"`
+}
+
+type ollamaRequestOptions struct {
+	NumPredict  int      `json:"num_predict,omitempty"`
+	Temperature *float64 `json:"temperature,omitempty"`
+	Stop        []string `json:"stop,omitempty"`
+}
+
+type ollamaChatCompletionResponse struct {
+	Message struct {
+		Content string `json:"content"`
+	} `json:"message"`
+	Done       bool   `json:"done"`
+	DoneReason string `json:"done_reason,omitempty"`
+}
+
+// OllamaHTTPModel calls Ollama's native chat API so we can force think=false.
+type OllamaHTTPModel struct {
+	baseURL    string
+	model      string
+	think      bool
+	numPredict int
+	httpClient *http.Client
+}
+
+var _ llms.Model = (*OllamaHTTPModel)(nil)
+
+func NewOllamaHTTPModel(cfg Config) (*OllamaHTTPModel, error) {
+	if cfg.OllamaBaseURL == "" {
+		return nil, fmt.Errorf("OLLAMA_BASE_URL is required for ollama mode")
+	}
+	if cfg.OllamaModel == "" {
+		return nil, fmt.Errorf("OLLAMA_MODEL is required for ollama mode")
+	}
+
+	return &OllamaHTTPModel{
+		baseURL:    strings.TrimRight(cfg.OllamaBaseURL, "/"),
+		model:      cfg.OllamaModel,
+		think:      cfg.OllamaThink,
+		numPredict: cfg.OllamaNumPredict,
+		httpClient: &http.Client{
+			Timeout: time.Duration(cfg.LocalLLMTimeoutSeconds) * time.Second,
+		},
+	}, nil
+}
+
+func (m *OllamaHTTPModel) endpoint() string {
+	return m.baseURL + "/api/chat"
+}
+
+func (m *OllamaHTTPModel) Call(ctx context.Context, prompt string, options ...llms.CallOption) (string, error) {
+	return llms.GenerateFromSinglePrompt(ctx, m, prompt, options...)
+}
+
+func (m *OllamaHTTPModel) GenerateContent(ctx context.Context, messages []llms.MessageContent, options ...llms.CallOption) (*llms.ContentResponse, error) {
+	if len(messages) == 0 {
+		return nil, fmt.Errorf("no messages provided")
+	}
+
+	opts := buildCallOptions(options...)
+	requestMessages := make([]localHTTPChatMessage, 0, len(messages))
+	for _, message := range messages {
+		requestMessages = append(requestMessages, localHTTPChatMessage{
+			Role:    mapRoleToOpenAI(message.Role),
+			Content: flattenMessageText(message),
+		})
+	}
+
+	model := m.model
+	if opts.Model != "" {
+		model = opts.Model
+	}
+
+	numPredict := m.numPredict
+	if opts.MaxTokens > 0 {
+		numPredict = opts.MaxTokens
+	}
+
+	requestBody := ollamaChatCompletionRequest{
+		Model:    model,
+		Messages: requestMessages,
+		Stream:   false,
+		Think:    m.think,
+		Options: ollamaRequestOptions{
+			NumPredict: numPredict,
+		},
+	}
+	if opts.JSONMode {
+		requestBody.Format = "json"
+	}
+	if opts.Temperature > 0 {
+		requestBody.Options.Temperature = &opts.Temperature
+	}
+	if len(opts.StopWords) > 0 {
+		requestBody.Options.Stop = opts.StopWords
+	}
+
+	payload, err := json.Marshal(requestBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal Ollama request: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.endpoint(), bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("failed to build Ollama request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := m.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("Ollama request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read Ollama response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("Ollama returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var decoded ollamaChatCompletionResponse
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		return nil, fmt.Errorf("failed to decode Ollama response: %w", err)
+	}
+
+	return &llms.ContentResponse{
+		Choices: []*llms.ContentChoice{{
+			Content:    decoded.Message.Content,
+			StopReason: decoded.DoneReason,
+		}},
+	}, nil
 }
 
 type localHTTPChatCompletionRequest struct {

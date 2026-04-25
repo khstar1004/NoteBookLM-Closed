@@ -69,9 +69,43 @@ If you later expose the app beyond your machine by changing `SERVER_HOST` to `0.
 
 ### Step 2: Configure Your LLM Provider
 
-Edit the `.env` file, set `LLM_MODE`, and configure **one** of the following text backends:
+Edit the `.env` file, set `LLM_MODE`, and configure **one** of the following text backends. The checked-in local default is Ollama at `http://localhost:11434` with `qwen3.5:9b`.
 
-#### Option A: Using OpenAI (Cloud-based)
+#### Option A: Using Ollama (Local, Free)
+
+Ollama runs locally on your machine and is completely free, but requires a capable computer.
+
+1. Install Ollama from [https://ollama.com](https://ollama.com)
+2. Pull the local model: `ollama pull qwen3.5:9b`
+3. Start Ollama: `ollama serve`
+4. Edit `.env` and configure:
+
+```env
+# Ollama Configuration
+LLM_MODE=ollama
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=qwen3.5:9b
+OLLAMA_THINK=false
+OLLAMA_NUM_PREDICT=8192
+```
+
+**Available Ollama Models:**
+
+- `qwen3.5:9b` - Default local model for this repo
+- `llama3.2` - Small local general-purpose model
+- `qwen2.5` - Excellent for Chinese content
+- `mistral` - Good English performance
+- `codellama` - Specialized for code
+
+**Tips:**
+
+- Ollama models run entirely on your machine - no data leaves your computer
+- `OLLAMA_THINK=false` keeps Qwen reasoning output out of app responses
+- `OLLAMA_NUM_PREDICT=8192` gives the model enough room for longer notebook answers
+- Make sure Ollama is running before starting ArmyNotebook
+- Larger models require more RAM and CPU
+
+#### Option B: Using OpenAI (Cloud-based)
 
 OpenAI provides high-quality models but requires an API key and charges per usage.
 
@@ -89,7 +123,7 @@ EMBEDDING_MODEL=text-embedding-3-small
 
 **Available OpenAI Models:**
 
-- `gpt-4o-mini` - Fast and cost-effective (recommended)
+- `gpt-4o-mini` - Fast and cost-effective
 - `gpt-4o` - Most capable
 - `gpt-3.5-turbo` - Legacy option
 
@@ -97,35 +131,6 @@ EMBEDDING_MODEL=text-embedding-3-small
 
 - You can also use compatible OpenAI APIs like Azure OpenAI or other providers by changing `OPENAI_BASE_URL`
 - For example, to use DeepSeek: `OPENAI_BASE_URL=https://api.deepseek.com/v1` and `OPENAI_MODEL=deepseek-chat`
-
-#### Option B: Using Ollama (Local, Free)
-
-Ollama runs locally on your machine and is completely free, but requires a capable computer.
-
-1. Install Ollama from [https://ollama.com](https://ollama.com)
-2. Pull a model (e.g., `ollama pull llama3.2`)
-3. Start Ollama: `ollama serve`
-4. Edit `.env` and configure:
-
-```env
-# Ollama Configuration
-LLM_MODE=ollama
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.2
-```
-
-**Available Ollama Models:**
-
-- `llama3.2` - Recommended balance of speed and quality
-- `qwen2.5` - Excellent for Chinese content
-- `mistral` - Good English performance
-- `codellama` - Specialized for code
-
-**Tips:**
-
-- Ollama models run entirely on your machine - no data leaves your computer
-- Make sure Ollama is running before starting ArmyNotebook
-- Larger models require more RAM and CPU
 
 #### Option C: Using Codex CLI (Local)
 

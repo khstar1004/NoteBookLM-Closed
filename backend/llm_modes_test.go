@@ -80,6 +80,66 @@ func TestLocalHTTPModelGenerateContent(t *testing.T) {
 	}
 }
 
+func TestOllamaHTTPModelDisablesThinkingAndSetsNumPredict(t *testing.T) {
+	var captured struct {
+		Model    string `json:"model"`
+		Think    *bool  `json:"think"`
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+		Options struct {
+			NumPredict int `json:"num_predict"`
+		} `json:"options"`
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			t.Fatalf("request path = %q, want %q", r.URL.Path, "/api/chat")
+		}
+		if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+			t.Fatalf("Decode() error = %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"OK"},"done":true,"done_reason":"stop"}`))
+	}))
+	defer server.Close()
+
+	model, err := NewOllamaHTTPModel(Config{
+		OllamaBaseURL:    server.URL,
+		OllamaModel:      "qwen3.5:9b",
+		OllamaThink:      false,
+		OllamaNumPredict: 8192,
+	})
+	if err != nil {
+		t.Fatalf("NewOllamaHTTPModel() error = %v", err)
+	}
+
+	resp, err := model.GenerateContent(
+		context.Background(),
+		[]llms.MessageContent{llms.TextParts(llms.ChatMessageTypeHuman, "Respond exactly with: OK")},
+	)
+	if err != nil {
+		t.Fatalf("GenerateContent() error = %v", err)
+	}
+
+	if len(resp.Choices) != 1 || resp.Choices[0].Content != "OK" {
+		t.Fatalf("response = %#v, want OK", resp)
+	}
+	if captured.Model != "qwen3.5:9b" {
+		t.Fatalf("request model = %q, want %q", captured.Model, "qwen3.5:9b")
+	}
+	if captured.Think == nil || *captured.Think {
+		t.Fatalf("request think = %v, want explicit false", captured.Think)
+	}
+	if captured.Options.NumPredict != 8192 {
+		t.Fatalf("request num_predict = %d, want 8192", captured.Options.NumPredict)
+	}
+	if len(captured.Messages) != 1 || captured.Messages[0].Role != "user" {
+		t.Fatalf("request messages = %#v, want one user message", captured.Messages)
+	}
+}
+
 func TestWithConfiguredTimeoutPreservesExistingDeadline(t *testing.T) {
 	parentCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

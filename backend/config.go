@@ -15,7 +15,11 @@ const (
 	defaultServerHost         = "127.0.0.1"
 	defaultJWTSecret          = "your-secret-key-change-me"
 	defaultLocalAdminPassword = "dlsrhdwlsmd"
-	defaultLLMMode            = "legacy"
+	defaultLLMMode            = "ollama"
+	legacyLLMMode             = "legacy"
+	defaultOllamaBaseURL      = "http://localhost:11434"
+	defaultOllamaModel        = "qwen3.5:9b"
+	defaultOllamaNumPredict   = 8192
 	defaultCodexModel         = "gpt-5.2"
 	defaultCodexReasoning     = "xhigh"
 	defaultCodexSimpleQAModel = "gpt-5.3-codex-spark"
@@ -41,6 +45,8 @@ type Config struct {
 	GeminiBaseURL           string
 	OllamaBaseURL           string
 	OllamaModel             string
+	OllamaThink             bool
+	OllamaNumPredict        int
 	LocalLLMBaseURL         string
 	LocalLLMModel           string
 	LocalLLMAPIKey          string
@@ -145,8 +151,10 @@ func LoadConfig() Config {
 		EmbeddingModel:               getEnv("EMBEDDING_MODEL", "text-embedding-3-small"),
 		GoogleAPIKey:                 getEnv("GOOGLE_API_KEY", getEnv("GEMINI_API_KEY", "")),
 		GeminiBaseURL:                getEnv("GEMINI_BASE_URL", ""),
-		OllamaBaseURL:                getEnv("OLLAMA_BASE_URL", "http://localhost:11434"),
-		OllamaModel:                  getEnv("OLLAMA_MODEL", "llama3.2"),
+		OllamaBaseURL:                getEnv("OLLAMA_BASE_URL", defaultOllamaBaseURL),
+		OllamaModel:                  getEnv("OLLAMA_MODEL", defaultOllamaModel),
+		OllamaThink:                  getEnvBool("OLLAMA_THINK", false),
+		OllamaNumPredict:             getEnvInt("OLLAMA_NUM_PREDICT", defaultOllamaNumPredict),
 		LocalLLMBaseURL:              getEnv("LOCAL_LLM_BASE_URL", ""),
 		LocalLLMModel:                getEnv("LOCAL_LLM_MODEL", defaultLocalHTTPModel),
 		LocalLLMAPIKey:               getEnv("LOCAL_LLM_API_KEY", ""),
@@ -225,6 +233,12 @@ func ValidateConfig(cfg Config) error {
 	case "ollama":
 		if cfg.OllamaBaseURL == "" {
 			return fmt.Errorf("OLLAMA_BASE_URL must be set when LLM_MODE=ollama")
+		}
+		if cfg.OllamaModel == "" {
+			return fmt.Errorf("OLLAMA_MODEL must be set when LLM_MODE=ollama")
+		}
+		if cfg.OllamaNumPredict < 0 {
+			return fmt.Errorf("OLLAMA_NUM_PREDICT must be zero or greater when LLM_MODE=ollama")
 		}
 	case "local_http":
 		if cfg.LocalLLMBaseURL == "" {
@@ -359,13 +373,14 @@ func isValidCodexReasoningEffort(effort string) bool {
 }
 
 func (c Config) usesLegacyLLMMode() bool {
-	return c.LLMMode == "" || c.LLMMode == defaultLLMMode
+	mode := normalizeLLMMode(c.LLMMode)
+	return mode == "" || mode == legacyLLMMode
 }
 
 // EffectiveLLMMode returns the actual text LLM backend in use.
 func (c Config) EffectiveLLMMode() string {
 	mode := normalizeLLMMode(c.LLMMode)
-	if mode != "" && mode != defaultLLMMode {
+	if mode != "" && mode != legacyLLMMode {
 		return mode
 	}
 

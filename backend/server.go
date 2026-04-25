@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"mime"
@@ -24,7 +25,7 @@ import (
 	"github.com/tmc/langchaingo/llms"
 )
 
-//go:embed frontend/index.html frontend/static
+//go:embed frontend/index.html frontend/hwp.html frontend/static
 var frontendFS embed.FS
 
 var uploadValidationExtractDocument = func(vs *VectorStore, ctx context.Context, path string) (string, error) {
@@ -51,6 +52,7 @@ const (
 	maxPPTSlideImageCount = 10
 	pptSlideRenderTimeout = 30 * time.Minute
 	pptRenderModeMaster   = "master"
+	pptRenderModeHTML     = "html"
 )
 
 // NewServer creates a new server
@@ -155,6 +157,12 @@ func (s *Server) setupRoutes() {
 	s.http.GET("/notes/:id", AuditMiddlewareLite(), func(c *gin.Context) {
 		c.Header("Cache-Control", "no-cache")
 		content, _ := frontendFS.ReadFile("frontend/index.html")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
+	})
+
+	s.http.GET("/hwp", AuditMiddlewareLite(), func(c *gin.Context) {
+		c.Header("Cache-Control", "no-cache")
+		content, _ := frontendFS.ReadFile("frontend/hwp.html")
 		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
 	})
 
@@ -1416,6 +1424,17 @@ func (s *Server) handleTransform(c *gin.Context) {
 		return
 	}
 
+	assetUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
+		return
+	}
+
+	if req.Type == "ppt" {
+		s.handlePPTHTMLProgressiveTransform(c, notebookID, assetUserID, &req, sources)
+		return
+	}
+
 	// Generate transformation
 	response, err := s.agent.GenerateTransformation(ctx, &req, sources)
 	if err != nil {
@@ -1440,11 +1459,6 @@ func (s *Server) handleTransform(c *gin.Context) {
 		metadata["style"] = strings.TrimSpace(req.Style)
 	}
 
-	assetUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
-		return
-	}
 	if strings.TrimSpace(assetUserID) != "" {
 		metadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
 	}
@@ -1463,11 +1477,24 @@ func (s *Server) handleTransform(c *gin.Context) {
 		}
 	}
 
-	// For ppt, persist a deterministic master-deck first.
+	var pptSlides []Slide
+	shouldStartPPTSlideImages := false
+
+	// For ppt, persist a deterministic master-deck first and start VLM image generation when configured.
 	if req.Type == "ppt" {
-		pptSlides := s.agent.ParsePPTSlides(response.Content)
-		for key, value := range buildPPTDeckMetadata(pptSlides) {
-			metadata[key] = value
+		if isGeneratedPPTHTMLContent(response.Content) {
+			for key, value := range buildPPTHTMLDeckMetadata(response.Content) {
+				metadata[key] = value
+			}
+		} else {
+			pptSlides = s.agent.ParsePPTSlides(response.Content)
+			for key, value := range buildPPTDeckMetadata(pptSlides) {
+				metadata[key] = value
+			}
+			if s.shouldGeneratePPTSlideImages(pptSlides) {
+				markPPTDeckMetadataPendingImageGeneration(metadata, len(pptSlides))
+				shouldStartPPTSlideImages = true
+			}
 		}
 	}
 
@@ -1495,6 +1522,10 @@ func (s *Server) handleTransform(c *gin.Context) {
 	if err := s.store.CreateNote(ctx, note); err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 저장하지 못했습니다"})
 		return
+	}
+
+	if shouldStartPPTSlideImages {
+		s.startPPTSlideGeneration(note.ID, pptSlides, assetUserID)
 	}
 
 	// Log transformation activity
@@ -1539,6 +1570,320 @@ func (s *Server) handleTransform(c *gin.Context) {
 
 	normalizeNoteForClient(note)
 	c.JSON(http.StatusOK, note)
+}
+
+func (s *Server) handlePPTHTMLProgressiveTransform(c *gin.Context, notebookID, assetUserID string, req *TransformationRequest, sources []Source) {
+	if s.agent == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "PPT 생성 에이전트가 설정되지 않았습니다"})
+		return
+	}
+
+	slideCount := pptSlideCountForLength(req.Length)
+	metadata := buildPPTHTMLProgressMetadata(slideCount, 0, 0, "pending", "HTML 슬라이드 디자인을 준비 중입니다", "")
+	metadata["length"] = req.Length
+	metadata["format"] = req.Format
+	if strings.TrimSpace(req.Style) != "" {
+		metadata["style"] = strings.TrimSpace(req.Style)
+	}
+	if strings.TrimSpace(assetUserID) != "" {
+		metadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
+	}
+
+	note := &Note{
+		NotebookID: notebookID,
+		Title:      getTitleForType(req.Type),
+		Content:    buildProgressivePPTHTMLDocument(nil, slideCount, "디자인 시스템 준비 중"),
+		Type:       req.Type,
+		SourceIDs:  append([]string(nil), req.SourceIDs...),
+		Metadata:   metadata,
+	}
+
+	if err := s.store.CreateNote(c.Request.Context(), note); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "노트를 저장하지 못했습니다"})
+		return
+	}
+
+	reqCopy := *req
+	sourcesCopy := append([]Source(nil), sources...)
+	s.startPPTHTMLProgressiveGeneration(note.ID, reqCopy, sourcesCopy)
+
+	normalizeNoteForClient(note)
+	c.JSON(http.StatusOK, note)
+}
+
+func pptSlideCountForLength(length string) int {
+	switch strings.ToLower(strings.TrimSpace(length)) {
+	case "short":
+		return 4
+	case "long":
+		return 8
+	default:
+		return 6
+	}
+}
+
+func buildPPTHTMLProgressMetadata(total, generated, failed int, status, message, imageErr string) map[string]interface{} {
+	if total < 0 {
+		total = 0
+	}
+	processed := generated + failed
+	if processed > total {
+		processed = total
+	}
+	progress := 0
+	if total > 0 {
+		progress = processed * 100 / total
+	}
+	if status == "completed" {
+		progress = 100
+		processed = total
+	}
+
+	metadata := map[string]interface{}{
+		"ppt_render_mode":           pptRenderModeHTML,
+		"html_deck":                 true,
+		"slide_count":               total,
+		"generated_slide_count":     generated,
+		"processed_slide_count":     processed,
+		"failed_slide_count":        failed,
+		"slide_generation_progress": progress,
+		"slide_generation_status":   status,
+		"slide_generation_message":  message,
+		"slide_generation_renderer": "html-first-progressive",
+		"slides":                    make([]string, total),
+	}
+	if imageErr != "" {
+		metadata["image_error"] = imageErr
+	}
+	return metadata
+}
+
+func buildProgressivePPTHTMLDocument(slideSnippets []string, total int, status string) string {
+	var builder strings.Builder
+	builder.WriteString(`<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--deck-bg:#111;--paper:#f6f1e7;--ink:#18130f;--accent:#a9040b;--muted:#867c6e}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.deck{display:grid;gap:48px;padding:48px;place-items:center}
+.slide{position:relative;width:min(1600px,100%);aspect-ratio:16/9;overflow:hidden;background:var(--paper);border-radius:14px;box-shadow:0 28px 80px rgba(0,0,0,.28)}
+.slide-loading{display:grid;place-items:center;padding:72px;background:linear-gradient(135deg,#171717,#26221d);color:#f8f1e4;text-align:left}
+.slide-loading .inner{width:min(820px,80%);border-top:3px solid #c8a46a;padding-top:28px}
+.slide-loading h1{margin:0 0 18px;font-size:clamp(42px,6vw,86px);line-height:.92;letter-spacing:0}
+.slide-loading p{margin:0;color:rgba(248,241,228,.72);font-size:24px;line-height:1.45}
+</style>
+</head>
+<body>
+<main class="deck">
+`)
+	for _, snippet := range slideSnippets {
+		builder.WriteString(snippet)
+		builder.WriteString("\n")
+	}
+	if len(slideSnippets) < total {
+		builder.WriteString(`<section class="slide slide-loading">
+  <div class="inner">
+    <h1>`)
+		builder.WriteString(html.EscapeString(status))
+		builder.WriteString(`</h1>
+    <p>완성된 슬라이드가 생성되는 즉시 이 덱에 추가됩니다.</p>
+  </div>
+</section>
+`)
+	}
+	builder.WriteString(`</main>
+</body>
+</html>`)
+	return builder.String()
+}
+
+func cleanPPTHTMLSlideSnippet(raw string, slideNumber int) (string, error) {
+	cleaned := strings.TrimSpace(raw)
+	cleaned = strings.TrimPrefix(cleaned, "```html")
+	cleaned = strings.TrimPrefix(cleaned, "```HTML")
+	cleaned = strings.TrimPrefix(cleaned, "```")
+	cleaned = strings.TrimSuffix(cleaned, "```")
+	cleaned = pptHTMLScriptTagPattern.ReplaceAllString(cleaned, "")
+
+	styleParts := pptHTMLStyleTagPattern.FindAllString(cleaned, -1)
+	section := pptHTMLSlideSectionPattern.FindString(cleaned)
+	if strings.TrimSpace(section) == "" {
+		return "", fmt.Errorf("generated slide %d did not contain a .slide section", slideNumber)
+	}
+	if strings.Contains(strings.ToLower(section), "<script") {
+		return "", fmt.Errorf("generated slide %d contained a script tag", slideNumber)
+	}
+
+	var builder strings.Builder
+	for _, style := range styleParts {
+		builder.WriteString(style)
+		builder.WriteString("\n")
+	}
+	builder.WriteString(section)
+	return strings.TrimSpace(builder.String()), nil
+}
+
+func fallbackPPTHTMLSlideSnippet(slideNumber int, err error) string {
+	message := "슬라이드 생성 중 오류가 발생했습니다"
+	if err != nil {
+		message = err.Error()
+	}
+	return fmt.Sprintf(`<style>
+.slide-%02d-error{display:grid;place-items:center;padding:80px;background:#f6f1e7;color:#18130f}
+.slide-%02d-error .box{max-width:820px;border-top:4px solid #a9040b;padding-top:28px}
+.slide-%02d-error h2{margin:0 0 18px;font-size:64px;line-height:.95}
+.slide-%02d-error p{margin:0;font-size:22px;color:#867c6e;line-height:1.5}
+</style>
+<section class="slide slide-%02d-error">
+  <div class="box">
+    <h2>슬라이드 %02d 생성 실패</h2>
+    <p>%s</p>
+  </div>
+</section>`, slideNumber, slideNumber, slideNumber, slideNumber, slideNumber, slideNumber, html.EscapeString(message))
+}
+
+func (s *Server) startPPTHTMLProgressiveGeneration(noteID string, req TransformationRequest, sources []Source) {
+	if noteID == "" || s == nil || s.agent == nil {
+		return
+	}
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), pptSlideRenderTimeout)
+		defer cancel()
+		if err := s.generatePPTHTMLProgressiveForNote(ctx, noteID, req, sources); err != nil {
+			golog.Errorf("failed to generate progressive html ppt for note %s: %v", noteID, err)
+		}
+	}()
+}
+
+func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID string, req TransformationRequest, sources []Source) error {
+	total := pptSlideCountForLength(req.Length)
+	snippets := make([]string, 0, total)
+	failedCount := 0
+
+	for i := 1; i <= total; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		snippet, err := s.generatePPTHTMLSlideSnippet(ctx, req, sources, i, total, snippets)
+		if err != nil {
+			golog.Errorf("failed to generate html slide %d/%d: %v", i, total, err)
+			failedCount++
+			snippet = fallbackPPTHTMLSlideSnippet(i, err)
+		}
+		snippets = append(snippets, snippet)
+
+		latestNote, err := s.store.GetNote(ctx, noteID)
+		if err != nil {
+			return fmt.Errorf("failed to reload ppt html note: %w", err)
+		}
+		metadata := cloneMetadata(latestNote.Metadata)
+		for key, value := range buildPPTHTMLProgressMetadata(total, len(snippets)-failedCount, failedCount, "running", fmt.Sprintf("%d/%d 슬라이드를 생성했습니다", len(snippets), total), metadataStringValue(metadata["image_error"])) {
+			metadata[key] = value
+		}
+		content := buildProgressivePPTHTMLDocument(snippets, total, fmt.Sprintf("%d/%d 슬라이드 생성 중", len(snippets), total))
+		if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
+			return fmt.Errorf("failed to persist html slide progress: %w", err)
+		}
+	}
+
+	latestNote, err := s.store.GetNote(ctx, noteID)
+	if err != nil {
+		return fmt.Errorf("failed to reload ppt html note for final update: %w", err)
+	}
+	status := "completed"
+	message := fmt.Sprintf("%d개 HTML 슬라이드 덱을 생성했습니다", total)
+	imageErr := ""
+	if failedCount > 0 {
+		status = "partial"
+		message = fmt.Sprintf("%d/%d 슬라이드를 생성했고 %d개는 오류 슬라이드로 대체했습니다", total-failedCount, total, failedCount)
+		imageErr = message
+	}
+	metadata := cloneMetadata(latestNote.Metadata)
+	for key, value := range buildPPTHTMLProgressMetadata(total, total-failedCount, failedCount, status, message, imageErr) {
+		metadata[key] = value
+	}
+	content := buildProgressivePPTHTMLDocument(snippets, total, "완료")
+	if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
+		return fmt.Errorf("failed to persist final html deck: %w", err)
+	}
+	return nil
+}
+
+func (s *Server) generatePPTHTMLSlideSnippet(ctx context.Context, req TransformationRequest, sources []Source, slideNumber, totalSlides int, previousSnippets []string) (string, error) {
+	style := getPPTTemplateStyle(req.Style)
+	sourceContext := truncateForPrompt(s.agent.buildSourceContext(sources), 12000)
+	previousContext := ""
+	if len(previousSnippets) > 0 {
+		previousContext = truncateForPrompt(strings.Join(previousSnippets, "\n"), 2600)
+	}
+	role := "content"
+	switch {
+	case slideNumber == 1:
+		role = "cover"
+	case slideNumber == totalSlides:
+		role = "end"
+	case slideNumber%3 == 0:
+		role = "timeline/fact"
+	case slideNumber%2 == 0:
+		role = "split/evidence"
+	default:
+		role = "section/manifesto"
+	}
+
+	var prompt strings.Builder
+	prompt.WriteString("당신은 Claude Design/Genspark처럼 주제에 맞는 HTML 슬라이드를 직접 코딩하는 시니어 발표자료 디자이너입니다.\n")
+	prompt.WriteString("아래 자료를 바탕으로 전체 덱 중 한 장만 완성하세요. 템플릿 채우기가 아니라 이 장에 맞는 HTML/CSS를 직접 설계하세요.\n\n")
+	prompt.WriteString("출력 규칙:\n")
+	prompt.WriteString("- 코드블록, 설명, markdown 없이 <style>...</style>와 <section class=\"slide slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString(" ...\">...</section>만 출력하세요.\n")
+	prompt.WriteString("- script, 외부 CDN, 외부 이미지, 외부 폰트는 금지입니다.\n")
+	prompt.WriteString("- CSS 선택자는 되도록 .slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString(" 접두를 사용해 이 장에만 적용되게 하세요.\n")
+	prompt.WriteString("- 모든 화면 텍스트는 한국어여야 하며, 서사 목표/핵심 내용/레이아웃 같은 제작 라벨은 화면에 노출하지 마세요.\n")
+	prompt.WriteString("- 한 장은 16:9이며 .slide 기본 클래스가 이미 있습니다. 이 섹션 안에서 제목, 근거, 시각 은유를 완성하세요.\n")
+	prompt.WriteString("- 이 장 하나만 봐도 고급 PPT 완성본처럼 보여야 합니다.\n\n")
+	prompt.WriteString(fmt.Sprintf("슬라이드 순서: %d/%d\n", slideNumber, totalSlides))
+	prompt.WriteString("이 장의 역할: ")
+	prompt.WriteString(role)
+	prompt.WriteString("\n")
+	prompt.WriteString("선택된 출발 스타일:\n")
+	prompt.WriteString(style.Name)
+	prompt.WriteString(" / ")
+	prompt.WriteString(style.Aesthetic)
+	prompt.WriteString("\n\n")
+	if guide := strings.TrimSpace(req.Prompt); guide != "" {
+		prompt.WriteString("사용자 추가 지시:\n")
+		prompt.WriteString(guide)
+		prompt.WriteString("\n\n")
+	}
+	if previousContext != "" {
+		prompt.WriteString("이미 생성된 이전 슬라이드 HTML 일부입니다. 내용과 구도를 반복하지 마세요:\n")
+		prompt.WriteString(previousContext)
+		prompt.WriteString("\n\n")
+	}
+	prompt.WriteString("디자인 원칙:\n")
+	prompt.WriteString(designContextContractPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(antiAISlopBlacklistPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(scaleAndLegibilityPrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString("자료:\n")
+	prompt.WriteString(sourceContext)
+
+	response, err := s.agent.generateTextWithModel(ctx, prompt.String(), "gemini-3-flash-preview")
+	if err != nil {
+		return "", err
+	}
+	return cleanPPTHTMLSlideSnippet(response, slideNumber)
 }
 
 func (s *Server) startPPTSlideGeneration(noteID string, slides []Slide, assetUserID string) bool {
@@ -1619,6 +1964,66 @@ func buildPPTDeckMetadata(slides []Slide) map[string]interface{} {
 	metadata["slide_generation_status"] = "completed"
 	metadata["slide_generation_message"] = fmt.Sprintf("%d개 슬라이드 마스터 덱을 준비했습니다", count)
 	return metadata
+}
+
+func buildPPTHTMLDeckMetadata(content string) map[string]interface{} {
+	count := countPPTHTMLSlides(content)
+	metadata := map[string]interface{}{
+		"ppt_render_mode":            pptRenderModeHTML,
+		"slide_count":                count,
+		"generated_slide_count":      count,
+		"processed_slide_count":      count,
+		"failed_slide_count":         0,
+		"slide_generation_progress":  100,
+		"slide_generation_status":    "completed",
+		"slide_generation_message":   fmt.Sprintf("%d개 HTML 슬라이드 덱을 생성했습니다", count),
+		"html_deck":                  true,
+		"slides":                     make([]string, count),
+		"slide_generation_renderer":  "html-first",
+		"slide_generation_artifact":  "self-contained-html",
+		"slide_generation_edit_mode": "code",
+	}
+	if count == 0 {
+		metadata["slide_generation_status"] = "error"
+		metadata["slide_generation_progress"] = 0
+		metadata["slide_generation_message"] = "HTML 슬라이드 구조를 찾지 못했습니다"
+		metadata["image_error"] = "HTML 덱에서 .slide 섹션을 찾지 못했습니다"
+	}
+	return metadata
+}
+
+func markPPTDeckMetadataPendingImageGeneration(metadata map[string]interface{}, count int) {
+	if metadata == nil || count <= 0 {
+		return
+	}
+
+	metadata["generated_slide_count"] = 0
+	metadata["processed_slide_count"] = 0
+	metadata["failed_slide_count"] = 0
+	metadata["slide_generation_progress"] = 0
+	metadata["slide_generation_status"] = "pending"
+	metadata["slide_generation_message"] = fmt.Sprintf("0/%d 슬라이드 이미지를 생성 대기 중입니다", count)
+	metadata["slides"] = make([]string, count)
+}
+
+func (s *Server) shouldGeneratePPTSlideImages(slides []Slide) bool {
+	if len(slides) == 0 || len(slides) > maxPPTSlideImageCount {
+		return false
+	}
+	if s == nil || s.agent == nil || s.agent.imageProvider == nil {
+		return false
+	}
+
+	switch strings.ToLower(strings.TrimSpace(s.cfg.ImageProvider)) {
+	case "gemini":
+		return strings.TrimSpace(s.cfg.GeminiImageKey()) != ""
+	case "glm":
+		return strings.TrimSpace(s.cfg.GLMAPIKey) != ""
+	case "zimage":
+		return strings.TrimSpace(s.cfg.ZImageAPIKey) != ""
+	default:
+		return false
+	}
 }
 
 func normalizeImageGenerationError(err error) string {
@@ -1745,7 +2150,7 @@ func (s *Server) generatePPTSlidesForNote(ctx context.Context, noteID string, sl
 		finalMetadata["slide_generation_status"] = "partial"
 		finalMetadata["slide_generation_message"] = fmt.Sprintf("%d/%d 슬라이드 미리보기를 준비했습니다", countNonEmptyStrings(slideURLs), totalSlides)
 		if failureReason != "" {
-			finalMetadata["image_error"] = failureReason
+			finalMetadata["image_error"] = fmt.Sprintf("%d개 슬라이드 중 %d개 이미지를 생성하지 못했습니다: %s", len(slides), finalFailedCount, failureReason)
 		} else {
 			finalMetadata["image_error"] = fmt.Sprintf("%d개 슬라이드 중 %d개 이미지를 생성하지 못했습니다", len(slides), finalFailedCount)
 		}
@@ -1921,7 +2326,11 @@ func (s *Server) servePPTNoteExport(c *gin.Context, notebook *Notebook, note *No
 
 	zipWriter := zip.NewWriter(c.Writer)
 
-	if err := writeZipTextFile(zipWriter, "deck.md", note.Content); err != nil {
+	deckFilename := "deck.md"
+	if metadataStringValue(note.Metadata["ppt_render_mode"]) == pptRenderModeHTML || isGeneratedPPTHTMLContent(note.Content) {
+		deckFilename = "deck.html"
+	}
+	if err := writeZipTextFile(zipWriter, deckFilename, note.Content); err != nil {
 		_ = zipWriter.Close()
 		return err
 	}
@@ -2250,6 +2659,68 @@ func (s *Server) resolveNotebookAssetPath(ownerUserID, assetRef string) (string,
 	}
 
 	return absPath, assetName, nil
+}
+
+func pptCreativeDesignDirectorPrompt(layoutArchetype, joinedContent, style string, slideNumber, totalSlides int) string {
+	lower := strings.ToLower(joinedContent + " " + style)
+	dialect := "editorial publication system"
+	composition := "asymmetric editorial grid with one dominant focal object"
+
+	switch {
+	case strings.Contains(lower, "육군") || strings.Contains(lower, "국군") || strings.Contains(lower, "참모") ||
+		strings.Contains(lower, "군수") || strings.Contains(lower, "병참") || strings.Contains(lower, "군사") ||
+		strings.Contains(lower, "army") || strings.Contains(lower, "military") || strings.Contains(lower, "command"):
+		dialect = "strategic command board"
+		composition = "rank-insignia geometry, archival map lines, brass rails, and a defense briefing hierarchy"
+	case strings.Contains(lower, "문서") || strings.Contains(lower, "증빙") || strings.Contains(lower, "계약") ||
+		strings.Contains(lower, "감사") || strings.Contains(lower, "보고서") || strings.Contains(lower, "dossier") ||
+		strings.Contains(lower, "evidence") || strings.Contains(lower, "audit"):
+		dialect = "archival dossier board"
+		composition = "layered documents, page tabs, evidence rails, stamps, and annotation marks"
+	case strings.Contains(lower, "데이터") || strings.Contains(lower, "통계") || strings.Contains(lower, "비율") ||
+		strings.Contains(lower, "차트") || strings.Contains(lower, "그래프") || strings.Contains(lower, "%") ||
+		strings.Contains(lower, "data") || strings.Contains(lower, "chart"):
+		dialect = "scientific data atlas"
+		composition = "large quantified statement, axis-like structure, sparse chart fragments, and footnote discipline"
+	case strings.Contains(lower, "swiss") || strings.Contains(lower, "grid") || strings.Contains(lower, "typographic") ||
+		strings.Contains(lower, "타이포그래피") || strings.Contains(lower, "모더니스트"):
+		dialect = "swiss typographic poster"
+		composition = "strict grid, oversized type, hard alignment, black-white contrast, and one accent color"
+	case strings.Contains(lower, "quiet") || strings.Contains(lower, "minimal") || strings.Contains(lower, "여백") ||
+		strings.Contains(lower, "미니멀"):
+		dialect = "quiet museum editorial"
+		composition = "high whitespace, low contrast paper texture, small metadata, and one carefully placed concept block"
+	}
+
+	if slideNumber == 1 {
+		composition = "cinematic cover poster with one dominant title block and one symbolic visual anchor"
+	} else if slideNumber == totalSlides {
+		composition = "closing manifesto slide with a strong final statement and restrained reference rail"
+	} else {
+		switch layoutArchetype {
+		case "timeline":
+			composition = "timeline scene with one continuous axis, 3 to 5 milestones, and varied marker scale"
+		case "fact":
+			composition = "fact poster with one oversized number or claim and one compact proof strip"
+		case "image-right":
+			composition = "split composition with concise copy on the left and one large visual object on the right"
+		case "two-cols":
+			composition = "two-column comparison with unequal column widths and a clear evidence-versus-claim role"
+		case "board":
+			composition = "ledger or gallery board with fewer larger evidence blocks, not equal repeated cards"
+		}
+	}
+
+	return fmt.Sprintf(`Design director mode:
+- Do not fill a fixed template. Invent a slide-specific composition that belongs to the same deck system.
+- Selected visual dialect: %s.
+- Composition for this slide: %s.
+- Keep deck consistency through palette, typography, spacing, and small recurring marks, not by repeating the same card layout.
+- Make this slide feel like a finished high-end design artifact: poster, editorial spread, command board, dossier, atlas, or manifesto depending on the content.
+- Vary the geometry from neighboring slides. If the previous slide could use cards, this one should change scale, axis, image field, or title placement.
+- Use exactly the allowed visible Korean copy. Do not expose these design instructions.
+
+`, dialect, composition)
 }
 
 func buildPPTSlideImagePrompt(slide Slide, slideNumber, totalSlides int) string {
@@ -2666,6 +3137,13 @@ func buildPPTSlideImagePrompt(slide Slide, slideNumber, totalSlides int) string 
 	prompt.WriteString("If any instruction text feels ambiguous, omit it instead of printing raw prompt fragments.\n")
 	prompt.WriteString("Do not show UI chrome, prompt annotations, or design notes.\n")
 	prompt.WriteString("Use Korean typography only, and avoid people or portraits unless the source explicitly requires them.\n\n")
+	prompt.WriteString("Design context and craft rules for the image renderer:\n")
+	prompt.WriteString(designContextContractPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(designPromptReferenceBundle())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptCreativeDesignDirectorPrompt(layoutArchetype, joinedContent, slide.Style, slideNumber, totalSlides))
+	prompt.WriteString("\n")
 	prompt.WriteString(fmt.Sprintf("Slide sequence: %d/%d\n\n", slideNumber, totalSlides))
 	prompt.WriteString("Benchmark the visual system against public open-source presentation tools and follow their layout discipline closely:\n")
 	prompt.WriteString("- Slidev built-in layouts: cover, section, fact, image-right, two-cols, end.\n")

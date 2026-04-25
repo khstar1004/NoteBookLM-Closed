@@ -37,9 +37,9 @@
 
     /* Radius */
     --radius-sm: 6px;
-    --radius-md: 10px;
-    --radius-lg: 16px;
-    --radius-xl: 20px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
     --radius-full: 9999px;
 
     /* Spacing */
@@ -203,6 +203,61 @@ body {
 
 .btn-new-notebook:active {
     transform: translateY(0);
+}
+
+.btn-hwp-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 44px;
+    padding: 0.45rem 0.9rem 0.45rem 0.55rem;
+    border: 1px solid #1d4ed8;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #0f172a;
+    text-decoration: none;
+    box-shadow: 0 8px 20px rgba(29, 78, 216, 0.12);
+    transition: transform var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+}
+
+.btn-hwp-primary:hover {
+    transform: translateY(-1px);
+    background: #f8fbff;
+    box-shadow: 0 10px 24px rgba(29, 78, 216, 0.18);
+}
+
+.btn-hwp-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 1rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.btn-hwp-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+.btn-hwp-copy strong {
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0;
+}
+
+.btn-hwp-copy small {
+    color: #475569;
+    font-size: 0.68rem;
+    letter-spacing: 0;
 }
 
 /* Main Grid */
@@ -1535,25 +1590,125 @@ body {
 }
 
 .ppt-deck-shell[data-ppt-template="basic-light"] {
-    --ppt-font-body: "IBM Plex Sans KR", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-body: "Noto Sans KR", "IBM Plex Sans KR", "Segoe UI", sans-serif;
     --ppt-font-heading: "Noto Serif KR", "SUIT", serif;
-    --ppt-title-tracking: -0.06em;
-    --ppt-panel-radius: 28px;
-    --ppt-panel-bg: rgba(255, 255, 255, 0.84);
-    --ppt-panel-shadow: 0 18px 40px rgba(17, 24, 39, 0.08);
-    --ppt-chip-bg: rgba(47, 111, 237, 0.08);
-    --ppt-chip-border: rgba(47, 111, 237, 0.14);
-    --ppt-doc-row-bg: rgba(47, 111, 237, 0.05);
-    --ppt-doc-row-strong-bg: rgba(217, 154, 43, 0.12);
-    --ppt-axis-gradient: linear-gradient(90deg, rgba(47, 111, 237, 0.22), rgba(217, 154, 43, 0.28));
-    --ppt-surface-end: #fcfaf6;
-    --ppt-surface-glow: rgba(47, 111, 237, 0.08);
-    --ppt-poster-glow: rgba(47, 111, 237, 0.08);
+    --ppt-title-tracking: -0.055em;
+    --ppt-kicker-tracking: 0.24em;
+    --ppt-panel-radius: 3px;
+    --ppt-panel-bg: rgba(238, 229, 212, 0.72);
+    --ppt-panel-border: rgba(24, 19, 15, 0.08);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(169, 4, 11, 0.08);
+    --ppt-chip-border: rgba(169, 4, 11, 0.16);
+    --ppt-doc-row-bg: rgba(238, 229, 212, 0.72);
+    --ppt-doc-row-strong-bg: rgba(169, 4, 11, 0.08);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(169, 4, 11, 0.88), rgba(200, 164, 106, 0.34));
+    --ppt-rail-gradient: #a9040b;
+    --ppt-surface-end: #f0e7d8;
+    --ppt-surface-glow: rgba(169, 4, 11, 0.035);
+    --ppt-poster-glow: rgba(246, 241, 231, 0.08);
 }
 
 .ppt-deck-shell[data-ppt-template="forensic-board"] {
     --ppt-font-body: "SUIT", "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif;
     --ppt-font-heading: "SUIT", "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif;
+}
+
+.ppt-deck-shell[data-ppt-template="pentagram-grid"] {
+    --ppt-font-body: "IBM Plex Sans KR", "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.075em;
+    --ppt-kicker-tracking: 0.16em;
+    --ppt-panel-radius: 6px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.94);
+    --ppt-panel-border: rgba(17, 17, 17, 0.16);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(217, 35, 35, 0.08);
+    --ppt-chip-border: rgba(217, 35, 35, 0.16);
+    --ppt-doc-row-bg: rgba(17, 17, 17, 0.04);
+    --ppt-doc-row-strong-bg: rgba(217, 35, 35, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(17, 17, 17, 0.9), rgba(217, 35, 35, 0.74));
+    --ppt-rail-gradient: #111111;
+    --ppt-surface-end: #f4f3ee;
+    --ppt-surface-glow: rgba(17, 17, 17, 0.03);
+    --ppt-poster-glow: rgba(217, 35, 35, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="fathom-data"] {
+    --ppt-font-body: "IBM Plex Sans KR", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "Noto Sans KR", "SUIT", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.045em;
+    --ppt-panel-radius: 14px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.9);
+    --ppt-panel-border: rgba(36, 59, 90, 0.14);
+    --ppt-panel-shadow: 0 12px 28px rgba(36, 59, 90, 0.07);
+    --ppt-chip-bg: rgba(43, 140, 153, 0.08);
+    --ppt-chip-border: rgba(43, 140, 153, 0.16);
+    --ppt-doc-row-bg: rgba(36, 59, 90, 0.05);
+    --ppt-doc-row-strong-bg: rgba(217, 130, 43, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(36, 59, 90, 0.2), rgba(43, 140, 153, 0.28));
+    --ppt-rail-gradient: linear-gradient(90deg, #243b5a, #2b8c99);
+    --ppt-surface-end: #f2f5f3;
+    --ppt-surface-glow: rgba(43, 140, 153, 0.08);
+    --ppt-poster-glow: rgba(43, 140, 153, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="muller-swiss"] {
+    --ppt-font-body: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.08em;
+    --ppt-kicker-tracking: 0.18em;
+    --ppt-panel-radius: 0;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.92);
+    --ppt-panel-border: rgba(17, 17, 17, 0.18);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(211, 54, 45, 0.08);
+    --ppt-chip-border: rgba(211, 54, 45, 0.16);
+    --ppt-doc-row-bg: rgba(17, 17, 17, 0.04);
+    --ppt-doc-row-strong-bg: rgba(31, 95, 168, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, #111111, #d3362d);
+    --ppt-rail-gradient: #d3362d;
+    --ppt-surface-end: #f0eee7;
+    --ppt-surface-glow: rgba(211, 54, 45, 0.06);
+    --ppt-poster-glow: rgba(211, 54, 45, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="takram-system"] {
+    --ppt-font-body: "IBM Plex Sans KR", "Noto Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "SUIT", "IBM Plex Sans KR", "Segoe UI", sans-serif;
+    --ppt-title-tracking: -0.055em;
+    --ppt-panel-radius: 18px;
+    --ppt-panel-bg: rgba(255, 255, 255, 0.88);
+    --ppt-panel-border: rgba(50, 103, 168, 0.13);
+    --ppt-panel-shadow: 0 14px 32px rgba(23, 33, 43, 0.07);
+    --ppt-chip-bg: rgba(50, 103, 168, 0.08);
+    --ppt-chip-border: rgba(50, 103, 168, 0.14);
+    --ppt-doc-row-bg: rgba(50, 103, 168, 0.05);
+    --ppt-doc-row-strong-bg: rgba(47, 143, 131, 0.1);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(50, 103, 168, 0.24), rgba(47, 143, 131, 0.26));
+    --ppt-rail-gradient: linear-gradient(90deg, #3267a8, #2f8f83);
+    --ppt-surface-end: #eef3f7;
+    --ppt-surface-glow: rgba(50, 103, 168, 0.08);
+    --ppt-poster-glow: rgba(50, 103, 168, 0.08);
+}
+
+.ppt-deck-shell[data-ppt-template="quiet-minimal"] {
+    --ppt-font-body: "Noto Sans KR", "IBM Plex Sans KR", "Segoe UI", sans-serif;
+    --ppt-font-heading: "Noto Serif KR", "SUIT", serif;
+    --ppt-title-tracking: -0.05em;
+    --ppt-panel-radius: 10px;
+    --ppt-panel-bg: rgba(255, 252, 244, 0.72);
+    --ppt-panel-border: rgba(42, 39, 34, 0.1);
+    --ppt-panel-shadow: none;
+    --ppt-chip-bg: rgba(168, 181, 160, 0.13);
+    --ppt-chip-border: rgba(168, 181, 160, 0.18);
+    --ppt-doc-row-bg: rgba(42, 39, 34, 0.035);
+    --ppt-doc-row-strong-bg: rgba(168, 181, 160, 0.11);
+    --ppt-axis-gradient: linear-gradient(90deg, rgba(42, 39, 34, 0.18), rgba(168, 181, 160, 0.24));
+    --ppt-rail-gradient: rgba(42, 39, 34, 0.26);
+    --ppt-surface-end: #f2ecdf;
+    --ppt-surface-glow: rgba(42, 39, 34, 0.025);
+    --ppt-poster-glow: rgba(168, 181, 160, 0.06);
 }
 
 .ppt-deck-shell[data-ppt-template="slidev-editorial"] {
@@ -2472,6 +2627,741 @@ body {
         linear-gradient(180deg, var(--ppt-surface) 0%, var(--ppt-surface-end) 100%);
 }
 
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame {
+    border-radius: 10px;
+    border: 1px solid rgba(24, 19, 15, 0.12);
+    box-shadow: 0 28px 70px rgba(70, 55, 34, 0.16);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline {
+    background: #f6f1e7;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster {
+    background: #a9040b;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide {
+    gap: 1.15rem;
+    padding: 2.25rem 2.45rem 2.05rem;
+    background:
+        radial-gradient(circle at 8% 10%, rgba(169, 4, 11, 0.045), transparent 18%),
+        linear-gradient(180deg, #f8f2e7 0%, #f1e7d8 100%);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-slide {
+    background:
+        linear-gradient(90deg, rgba(0, 0, 0, 0.06) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+        #a9040b;
+    background-size: 42px 42px, 42px 42px, auto;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide::before {
+    inset: 1.05rem;
+    border-radius: 7px;
+    border-color: rgba(24, 19, 15, 0.12);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-slide::before {
+    border-color: rgba(246, 241, 231, 0.26);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-topbar {
+    position: relative;
+    z-index: 1;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(24, 19, 15, 0.14);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-topbar {
+    border-bottom-color: rgba(246, 241, 231, 0.3);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-kicker {
+    color: var(--ppt-primary);
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-kicker,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-eyebrow {
+    color: rgba(246, 241, 231, 0.72);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-title {
+    position: relative;
+    z-index: 1;
+    max-width: 13ch;
+    color: #18130f;
+    font-size: 4.7rem;
+    font-weight: 900;
+    line-height: 0.94;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide.is-cover .ppt-master-title,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide.is-end .ppt-master-title {
+    max-width: 8.5ch;
+    font-size: 6.4rem;
+    line-height: 0.9;
+    color: #f8f2e7;
+}
+
+.ppt-master-big-number {
+    display: block;
+    margin: -0.4rem 0 0.25rem;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 8.6rem;
+    line-height: 0.85;
+    font-weight: 900;
+    letter-spacing: -0.09em;
+    color: var(--ppt-primary);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-big-number {
+    color: #f8f2e7;
+    text-shadow: 0 18px 50px rgba(0, 0, 0, 0.2);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-layout.is-cover {
+    grid-template-columns: minmax(0, 0.82fr) minmax(420px, 1.18fr);
+    gap: 1.25rem;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-main-grid {
+    grid-template-columns: minmax(0, 0.84fr) minmax(420px, 1.16fr);
+    gap: 1rem;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-hero,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-copy-panel,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-footnote,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card {
+    border-radius: 4px;
+    border: 1px solid rgba(24, 19, 15, 0.09);
+    background: rgba(238, 229, 212, 0.76);
+    box-shadow: none;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-hero,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-copy-panel,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-doc,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-footnote,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-card {
+    background: rgba(246, 241, 231, 0.1);
+    border-color: rgba(246, 241, 231, 0.2);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-hero {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    background: transparent;
+    border: 0;
+    padding: 0.2rem 0 0;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card::before,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-summary-strip::before,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-footnote::before,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc::before {
+    height: 2px;
+    border-radius: 0;
+    background: var(--ppt-primary);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card-label,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-timeline-marker,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc-head {
+    color: var(--ppt-primary);
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-card-value,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc-row p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-copy-panel p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-lead,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-body {
+    color: #18130f;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-card-value,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-doc-row p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-copy-panel p,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-summary-strip,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-lead,
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-stage-frame--outline.is-poster .ppt-master-body {
+    color: #f8f2e7;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-doc-row {
+    border-radius: 2px;
+}
+
+.ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-chip {
+    border-radius: 2px;
+    min-height: 1.7rem;
+    color: var(--ppt-primary);
+}
+
+.ppt-publication-slide {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid rgba(24, 19, 15, 0.16);
+    border-radius: 10px;
+    background:
+        linear-gradient(90deg, rgba(169, 4, 11, 0.045) 1px, transparent 1px) 0 0 / 56px 100%,
+        linear-gradient(rgba(24, 19, 15, 0.035) 1px, transparent 1px) 0 0 / 100% 34px,
+        radial-gradient(circle at 88% 18%, rgba(169, 4, 11, 0.1), transparent 28%),
+        #f7f0e3;
+    color: #18130f;
+    box-shadow: 0 22px 55px rgba(24, 19, 15, 0.08);
+    padding: 36px 42px 34px;
+}
+
+.ppt-publication-slide::before {
+    content: '';
+    position: absolute;
+    inset: 18px;
+    border: 1px solid rgba(169, 4, 11, 0.12);
+    pointer-events: none;
+}
+
+.ppt-publication-slide.is-cover,
+.ppt-publication-slide.is-end {
+    background:
+        linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 56px 100%,
+        linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px) 0 0 / 100% 34px,
+        radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.18), transparent 30%),
+        #a9040b;
+    color: #fff8ea;
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.ppt-publication-header {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #1e63ff;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-header,
+.ppt-publication-slide.is-end .ppt-publication-header {
+    color: rgba(255, 248, 234, 0.88);
+}
+
+.ppt-publication-rule {
+    position: relative;
+    z-index: 1;
+    height: 2px;
+    margin: 20px 0 18px;
+    background: linear-gradient(90deg, #1e63ff 0 74%, #a9040b 74% 100%);
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-rule,
+.ppt-publication-slide.is-end .ppt-publication-rule {
+    background: linear-gradient(90deg, #fff8ea 0 64%, rgba(255, 248, 234, 0.36) 64% 100%);
+}
+
+.ppt-publication-body {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1.02fr) minmax(360px, 0.98fr);
+    gap: 28px;
+    min-height: 620px;
+}
+
+.ppt-publication-index {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+}
+
+.ppt-publication-index strong {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(5rem, 8.4vw, 8.6rem);
+    line-height: 0.78;
+    color: #a9040b;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-index strong,
+.ppt-publication-slide.is-end .ppt-publication-index strong {
+    color: #fff8ea;
+}
+
+.ppt-publication-metrics {
+    display: grid;
+    gap: 7px;
+}
+
+.ppt-publication-metrics span {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    border-top: 1px solid rgba(169, 4, 11, 0.22);
+    padding-top: 7px;
+}
+
+.ppt-publication-metrics b {
+    font-size: 0.92rem;
+}
+
+.ppt-publication-metrics small {
+    color: #7c7163;
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+
+.ppt-publication-copy {
+    min-width: 0;
+}
+
+.ppt-publication-copy h3 {
+    max-width: 760px;
+    margin: 0;
+    font-family: Georgia, 'Noto Serif KR', 'Times New Roman', serif;
+    font-size: clamp(3.35rem, 5.7vw, 6rem);
+    font-weight: 900;
+    line-height: 0.88;
+    letter-spacing: 0;
+    word-break: keep-all;
+}
+
+.ppt-publication-lead {
+    max-width: 690px;
+    margin: 24px 0 0;
+    font-size: 1rem;
+    font-weight: 750;
+    line-height: 1.58;
+    color: rgba(24, 19, 15, 0.84);
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-lead,
+.ppt-publication-slide.is-end .ppt-publication-lead {
+    color: rgba(255, 248, 234, 0.9);
+}
+
+.ppt-publication-evidence {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(112px, auto);
+    gap: 14px;
+    align-content: start;
+}
+
+.ppt-publication-note {
+    min-width: 0;
+    border-top: 3px solid #1e63ff;
+    background: rgba(246, 232, 211, 0.72);
+    padding: 15px 17px 18px;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-note,
+.ppt-publication-slide.is-end .ppt-publication-note {
+    border-top-color: #fff8ea;
+    background: rgba(255, 248, 234, 0.14);
+}
+
+.ppt-publication-note-index {
+    display: block;
+    margin-bottom: 10px;
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.6rem;
+    font-weight: 900;
+    line-height: 1;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-note-index,
+.ppt-publication-slide.is-end .ppt-publication-note-index {
+    color: #fff8ea;
+}
+
+.ppt-publication-note p {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 720;
+    line-height: 1.5;
+    color: inherit;
+    word-break: keep-all;
+}
+
+.ppt-publication-footer {
+    position: absolute;
+    z-index: 1;
+    left: 42px;
+    right: 42px;
+    bottom: 24px;
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    color: rgba(24, 19, 15, 0.58);
+    font-size: 0.68rem;
+    font-weight: 750;
+}
+
+.ppt-publication-slide.is-cover .ppt-publication-footer,
+.ppt-publication-slide.is-end .ppt-publication-footer {
+    color: rgba(255, 248, 234, 0.68);
+}
+
+.ppt-publication-state {
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 4px 10px;
+}
+
+.ppt-deck-shell--html {
+    background: #f7f7f4;
+}
+
+.ppt-html-deck-wrap {
+    width: 100%;
+    height: min(82vh, 980px);
+    min-height: 620px;
+    overflow: hidden;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 14px;
+    background: #111;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
+}
+
+.ppt-html-deck-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #111;
+}
+
+.ppt-publication-slide.is-family-command {
+    background:
+        linear-gradient(90deg, rgba(198, 163, 91, 0.08) 1px, transparent 1px) 0 0 / 54px 100%,
+        linear-gradient(rgba(198, 163, 91, 0.06) 1px, transparent 1px) 0 0 / 100% 32px,
+        radial-gradient(circle at 78% 18%, rgba(198, 163, 91, 0.22), transparent 26%),
+        #17221d;
+    color: #f8eed8;
+    border-color: rgba(198, 163, 91, 0.34);
+}
+
+.ppt-publication-slide.is-family-dossier {
+    background:
+        linear-gradient(90deg, rgba(37, 92, 122, 0.05) 1px, transparent 1px) 0 0 / 50px 100%,
+        linear-gradient(rgba(36, 92, 122, 0.035) 1px, transparent 1px) 0 0 / 100% 30px,
+        #f4efe4;
+    color: #20242a;
+    border-color: rgba(36, 92, 122, 0.24);
+}
+
+.ppt-publication-slide.is-family-data {
+    background:
+        linear-gradient(90deg, rgba(43, 140, 153, 0.06) 1px, transparent 1px) 0 0 / 44px 100%,
+        linear-gradient(rgba(23, 32, 51, 0.04) 1px, transparent 1px) 0 0 / 100% 28px,
+        radial-gradient(circle at 80% 22%, rgba(43, 140, 153, 0.16), transparent 24%),
+        #f7f9f7;
+    color: #172033;
+    border-color: rgba(43, 140, 153, 0.25);
+}
+
+.ppt-publication-slide.is-family-swiss {
+    background:
+        linear-gradient(90deg, rgba(17, 17, 17, 0.05) 1px, transparent 1px) 0 0 / 62px 100%,
+        #fbfaf5;
+    color: #111111;
+    border-color: rgba(17, 17, 17, 0.24);
+}
+
+.ppt-publication-slide.is-family-quiet {
+    background:
+        linear-gradient(90deg, rgba(42, 39, 34, 0.035) 1px, transparent 1px) 0 0 / 72px 100%,
+        #f9f4ea;
+    color: #1d1b18;
+    border-color: rgba(42, 39, 34, 0.14);
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-header,
+.ppt-publication-slide.is-family-command .ppt-publication-note-index,
+.ppt-publication-slide.is-family-command .ppt-publication-index strong,
+.ppt-publication-slide.is-family-command .ppt-publication-super {
+    color: #c6a35b;
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-rule,
+.ppt-publication-slide.is-family-command .ppt-publication-note {
+    border-color: #c6a35b;
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-rule {
+    background: linear-gradient(90deg, #c6a35b 0 68%, rgba(248, 238, 216, 0.28) 68% 100%);
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-note {
+    background: rgba(248, 238, 216, 0.1);
+}
+
+.ppt-publication-slide.is-family-command .ppt-publication-lead,
+.ppt-publication-slide.is-family-command .ppt-publication-footer,
+.ppt-publication-slide.is-family-command .ppt-publication-metrics small {
+    color: rgba(248, 238, 216, 0.72);
+}
+
+.ppt-publication-slide.is-family-dossier .ppt-publication-header,
+.ppt-publication-slide.is-family-dossier .ppt-publication-note-index,
+.ppt-publication-slide.is-family-dossier .ppt-publication-index strong,
+.ppt-publication-slide.is-family-dossier .ppt-publication-super {
+    color: #245c7a;
+}
+
+.ppt-publication-slide.is-family-dossier .ppt-publication-rule {
+    background: linear-gradient(90deg, #245c7a 0 70%, #c48a2a 70% 100%);
+}
+
+.ppt-publication-slide.is-family-dossier .ppt-publication-note {
+    border-top-color: #245c7a;
+    background: rgba(232, 221, 202, 0.76);
+}
+
+.ppt-publication-slide.is-family-data .ppt-publication-header,
+.ppt-publication-slide.is-family-data .ppt-publication-note-index,
+.ppt-publication-slide.is-family-data .ppt-publication-index strong,
+.ppt-publication-slide.is-family-data .ppt-publication-super {
+    color: #2b8c99;
+}
+
+.ppt-publication-slide.is-family-data .ppt-publication-rule {
+    background: linear-gradient(90deg, #2b8c99 0 72%, #d9822b 72% 100%);
+}
+
+.ppt-publication-slide.is-family-data .ppt-publication-note {
+    border-top-color: #2b8c99;
+    background: rgba(225, 238, 238, 0.78);
+}
+
+.ppt-publication-slide.is-family-swiss .ppt-publication-header,
+.ppt-publication-slide.is-family-swiss .ppt-publication-note-index,
+.ppt-publication-slide.is-family-swiss .ppt-publication-index strong,
+.ppt-publication-slide.is-family-swiss .ppt-publication-super {
+    color: #d3362d;
+}
+
+.ppt-publication-slide.is-family-swiss .ppt-publication-rule {
+    background: linear-gradient(90deg, #111111 0 78%, #d3362d 78% 100%);
+}
+
+.ppt-publication-slide.is-family-swiss .ppt-publication-note {
+    border-top-color: #111111;
+    background: rgba(17, 17, 17, 0.055);
+}
+
+.ppt-publication-slide.is-family-quiet .ppt-publication-header,
+.ppt-publication-slide.is-family-quiet .ppt-publication-note-index,
+.ppt-publication-slide.is-family-quiet .ppt-publication-index strong,
+.ppt-publication-slide.is-family-quiet .ppt-publication-super {
+    color: #6f7c63;
+}
+
+.ppt-publication-slide.is-family-quiet .ppt-publication-rule {
+    background: linear-gradient(90deg, #2a2722 0 42%, rgba(111, 124, 99, 0.45) 42% 100%);
+}
+
+.ppt-publication-slide.is-family-quiet .ppt-publication-note {
+    border-top-color: rgba(42, 39, 34, 0.45);
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.ppt-publication-body--poster {
+    grid-template-columns: minmax(0, 1fr) 390px;
+    align-items: end;
+}
+
+.ppt-publication-poster-copy {
+    align-self: end;
+    max-width: 940px;
+}
+
+.ppt-publication-super {
+    display: block;
+    margin-bottom: 18px;
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(6.4rem, 10vw, 10.8rem);
+    font-weight: 900;
+    line-height: 0.74;
+}
+
+.ppt-publication-poster-copy h3,
+.ppt-publication-manifesto-copy h3 {
+    margin: 0;
+    font-family: Georgia, 'Noto Serif KR', 'Times New Roman', serif;
+    font-size: clamp(4.2rem, 7vw, 7.4rem);
+    font-weight: 950;
+    line-height: 0.86;
+    letter-spacing: 0;
+    word-break: keep-all;
+}
+
+.ppt-publication-poster-copy p,
+.ppt-publication-manifesto-copy p {
+    max-width: 720px;
+    margin: 24px 0 0;
+    font-size: 1.08rem;
+    font-weight: 760;
+    line-height: 1.52;
+}
+
+.ppt-publication-poster-rail {
+    display: grid;
+    gap: 16px;
+    align-content: end;
+}
+
+.ppt-publication-evidence.is-rail,
+.ppt-publication-evidence.is-fact,
+.ppt-publication-evidence.is-manifesto {
+    grid-template-columns: 1fr;
+}
+
+.ppt-publication-body--manifesto {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 26px;
+}
+
+.ppt-publication-manifesto-copy {
+    max-width: 1060px;
+}
+
+.ppt-publication-manifesto-copy > span {
+    display: block;
+    margin-bottom: 22px;
+    color: currentColor;
+    font-size: 0.78rem;
+    font-weight: 900;
+    letter-spacing: 0.18em;
+}
+
+.ppt-publication-evidence.is-manifesto {
+    max-width: 760px;
+    margin-left: auto;
+}
+
+.ppt-publication-body--timeline {
+    grid-template-columns: minmax(360px, 0.78fr) minmax(0, 1.22fr);
+    align-items: start;
+}
+
+.ppt-publication-timeline {
+    display: grid;
+    gap: 0;
+    align-content: center;
+    padding-top: 18px;
+}
+
+.ppt-publication-timeline article {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 24px;
+    min-height: 82px;
+    border-top: 2px solid currentColor;
+    padding: 15px 0 18px;
+}
+
+.ppt-publication-timeline article span {
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 2rem;
+    font-weight: 900;
+    line-height: 1;
+}
+
+.ppt-publication-timeline article p {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 760;
+    line-height: 1.45;
+    word-break: keep-all;
+}
+
+.ppt-publication-body--fact {
+    grid-template-columns: minmax(260px, 0.72fr) minmax(0, 1fr) 330px;
+    align-items: center;
+}
+
+.ppt-publication-fact-number {
+    min-width: 0;
+    color: #a9040b;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(4.6rem, 8vw, 8.8rem);
+    font-weight: 950;
+    line-height: 0.85;
+    word-break: keep-all;
+}
+
+.ppt-publication-body--ledger {
+    grid-template-columns: minmax(360px, 0.72fr) minmax(0, 1.28fr);
+}
+
+.ppt-publication-evidence.is-ledger {
+    grid-template-columns: 1fr;
+    gap: 0;
+    border-top: 2px solid currentColor;
+}
+
+.ppt-publication-evidence.is-ledger .ppt-publication-note {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 18px;
+    min-height: 82px;
+    border-top: 0;
+    border-bottom: 1px solid rgba(24, 19, 15, 0.14);
+    background: rgba(255, 255, 255, 0.34);
+}
+
+.ppt-publication-evidence.is-ledger .ppt-publication-note-index {
+    margin: 0;
+}
+
+.ppt-publication-body--gallery {
+    grid-template-columns: minmax(330px, 0.65fr) minmax(0, 1.35fr);
+    align-items: start;
+}
+
+.ppt-publication-evidence.is-gallery {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 116px;
+}
+
+.ppt-publication-evidence.is-gallery .ppt-publication-note {
+    grid-column: span 3;
+}
+
+.ppt-publication-evidence.is-gallery .ppt-publication-note:nth-child(3n + 1) {
+    grid-column: span 4;
+}
+
+.ppt-publication-evidence.is-gallery .ppt-publication-note:nth-child(3n + 2) {
+    transform: translateY(22px);
+}
+
+.ppt-publication-body--split {
+    grid-template-columns: 170px minmax(0, 0.95fr) minmax(340px, 1.05fr);
+}
+
 .ppt-master-slide::before {
     content: "";
     position: absolute;
@@ -2508,12 +3398,53 @@ body {
 
 .ppt-deck-shell[data-ppt-template="basic-light"] .ppt-master-slide::after {
     background:
-        radial-gradient(circle at 16% 16%, rgba(47, 111, 237, 0.08), transparent 20%),
-        linear-gradient(125deg, transparent 0 63%, rgba(47, 111, 237, 0.08) 63% 100%),
-        linear-gradient(90deg, rgba(47, 111, 237, 0.05) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(47, 111, 237, 0.05) 1px, transparent 1px);
-    background-size: auto, auto, 24px 24px, 24px 24px;
-    opacity: 0.8;
+        linear-gradient(90deg, rgba(169, 4, 11, 0.08) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(24, 19, 15, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, transparent 0 9%, rgba(169, 4, 11, 0.11) 9% calc(9% + 2px), transparent calc(9% + 2px)),
+        radial-gradient(circle at 82% 14%, rgba(169, 4, 11, 0.08), transparent 18%);
+    background-size: 34px 34px, 34px 34px, auto, auto;
+    opacity: 0.62;
+}
+
+.ppt-deck-shell[data-ppt-template="pentagram-grid"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, rgba(17, 17, 17, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(17, 17, 17, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, transparent 0 72%, rgba(217, 35, 35, 0.08) 72% 100%);
+    background-size: 36px 36px, 36px 36px, auto;
+    opacity: 0.78;
+}
+
+.ppt-deck-shell[data-ppt-template="fathom-data"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, rgba(36, 59, 90, 0.045) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(36, 59, 90, 0.045) 1px, transparent 1px),
+        radial-gradient(circle at 78% 18%, rgba(43, 140, 153, 0.11), transparent 22%);
+    background-size: 28px 28px, 28px 28px, auto;
+}
+
+.ppt-deck-shell[data-ppt-template="muller-swiss"] .ppt-master-slide::after {
+    background:
+        linear-gradient(90deg, transparent 0 9%, rgba(17, 17, 17, 0.12) 9% calc(9% + 2px), transparent calc(9% + 2px)),
+        linear-gradient(180deg, transparent 0 16%, rgba(211, 54, 45, 0.12) 16% calc(16% + 3px), transparent calc(16% + 3px)),
+        linear-gradient(90deg, rgba(17, 17, 17, 0.045) 1px, transparent 1px);
+    background-size: auto, auto, 48px 48px;
+}
+
+.ppt-deck-shell[data-ppt-template="takram-system"] .ppt-master-slide::after {
+    background:
+        radial-gradient(circle at 18% 18%, rgba(50, 103, 168, 0.1), transparent 22%),
+        linear-gradient(135deg, transparent 0 60%, rgba(47, 143, 131, 0.08) 60% 100%),
+        linear-gradient(90deg, rgba(50, 103, 168, 0.045) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(50, 103, 168, 0.045) 1px, transparent 1px);
+    background-size: auto, auto, 32px 32px, 32px 32px;
+}
+
+.ppt-deck-shell[data-ppt-template="quiet-minimal"] .ppt-master-slide::after {
+    background:
+        radial-gradient(circle at 72% 18%, rgba(168, 181, 160, 0.09), transparent 24%),
+        linear-gradient(180deg, rgba(42, 39, 34, 0.025), transparent 36%);
+    opacity: 0.7;
 }
 
 .ppt-deck-shell[data-ppt-template="slidev-editorial"] .ppt-master-slide::after {
@@ -5143,6 +6074,151 @@ body {
         linear-gradient(90deg, rgba(47, 111, 237, 0.05) 1px, transparent 1px),
         linear-gradient(180deg, rgba(47, 111, 237, 0.05) 1px, transparent 1px);
     background-size: auto, auto, 18px 18px, 18px 18px;
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview,
+.transform-template-preview[data-template-preview="pentagram-grid"] {
+    border-radius: 6px;
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-title,
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-line,
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-rail,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-title,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-line,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-rail {
+    border-radius: 2px;
+    background: #111111;
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview-panel.is-side,
+.transform-template-preview[data-template-preview="pentagram-grid"] .transform-template-preview-panel.is-side {
+    background: rgba(217, 35, 35, 0.16);
+}
+
+.transform-template-card[data-template-id="pentagram-grid"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="pentagram-grid"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(90deg, rgba(17, 17, 17, 0.07) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(17, 17, 17, 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, transparent 0 70%, rgba(217, 35, 35, 0.1) 70% 100%);
+    background-size: 20px 20px, 20px 20px, auto;
+}
+
+.transform-template-card[data-template-id="fathom-data"] .transform-template-preview,
+.transform-template-preview[data-template-preview="fathom-data"] {
+    border-radius: 12px;
+}
+
+.transform-template-card[data-template-id="fathom-data"] .transform-template-preview-panel.is-main,
+.transform-template-preview[data-template-preview="fathom-data"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(36, 59, 90, 0.12);
+}
+
+.transform-template-card[data-template-id="fathom-data"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="fathom-data"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 78% 18%, rgba(43, 140, 153, 0.16), transparent 24%),
+        linear-gradient(90deg, rgba(36, 59, 90, 0.06) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(36, 59, 90, 0.06) 1px, transparent 1px);
+    background-size: auto, 18px 18px, 18px 18px;
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview,
+.transform-template-preview[data-template-preview="muller-swiss"] {
+    border-radius: 0;
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-panel,
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-title,
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-line,
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-rail,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-panel,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-title,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-line,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-rail {
+    border-radius: 0;
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview-panel.is-side,
+.transform-template-preview[data-template-preview="muller-swiss"] .transform-template-preview-panel.is-side {
+    background: rgba(211, 54, 45, 0.16);
+}
+
+.transform-template-card[data-template-id="muller-swiss"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="muller-swiss"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(90deg, transparent 0 12%, rgba(17, 17, 17, 0.16) 12% calc(12% + 2px), transparent calc(12% + 2px)),
+        linear-gradient(180deg, transparent 0 22%, rgba(211, 54, 45, 0.14) 22% calc(22% + 3px), transparent calc(22% + 3px));
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview,
+.transform-template-preview[data-template-preview="takram-system"] {
+    border-radius: 14px;
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview-panel.is-main,
+.transform-template-preview[data-template-preview="takram-system"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(50, 103, 168, 0.12);
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview-panel.is-side,
+.transform-template-preview[data-template-preview="takram-system"] .transform-template-preview-panel.is-side {
+    background: rgba(47, 143, 131, 0.14);
+}
+
+.transform-template-card[data-template-id="takram-system"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="takram-system"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 18% 18%, rgba(50, 103, 168, 0.15), transparent 22%),
+        linear-gradient(135deg, transparent 0 62%, rgba(47, 143, 131, 0.1) 62% 100%),
+        linear-gradient(90deg, rgba(50, 103, 168, 0.05) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(50, 103, 168, 0.05) 1px, transparent 1px);
+    background-size: auto, auto, 18px 18px, 18px 18px;
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview,
+.transform-template-preview[data-template-preview="quiet-minimal"] {
+    border-radius: 10px;
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-panel.is-main,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-panel.is-main {
+    background: rgba(255, 252, 244, 0.82);
+    border: 1px solid rgba(42, 39, 34, 0.08);
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-title,
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-line,
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview-rail,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-title,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-line,
+.transform-template-preview[data-template-preview="quiet-minimal"] .transform-template-preview-rail {
+    background: rgba(29, 27, 24, 0.78);
+}
+
+.transform-template-card[data-template-id="quiet-minimal"] .transform-template-preview::after,
+.transform-template-preview[data-template-preview="quiet-minimal"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 72% 16%, rgba(168, 181, 160, 0.14), transparent 24%),
+        linear-gradient(180deg, rgba(42, 39, 34, 0.025), transparent 36%);
 }
 
 .transform-template-card[data-template-id="slidev-editorial"] .transform-template-preview-title {
@@ -8360,4 +9436,237 @@ body {
 #transformSetupTemplateSection .transform-template-preview-status-block .ppt-status-head p {
     font-size: 0.78rem;
     line-height: 1.45;
+}
+
+/* Professional UI tightening: reduce soft corners, heavy shadows, and unclear template copy. */
+.modal {
+    border-radius: 10px;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18);
+}
+
+.transform-setup-modal {
+    border-radius: 12px;
+    border: 1px solid rgba(15, 23, 42, 0.16);
+    background: #ffffff;
+    box-shadow: 0 24px 58px rgba(15, 23, 42, 0.22);
+}
+
+.transform-setup-modal .modal-header {
+    background: #ffffff;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.transform-setup-section,
+#transformSetupTemplateSection .transform-template-list-panel,
+#transformSetupTemplateSection .transform-template-preview-card,
+.transform-setup-context-card {
+    border-radius: 10px;
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.14);
+    box-shadow: none;
+}
+
+.transform-preset-card,
+.transform-template-card,
+#transformSetupTemplateSection .transform-template-card {
+    border-radius: 8px;
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.14);
+    box-shadow: none;
+}
+
+.transform-preset-card:hover,
+.transform-template-card:hover,
+#transformSetupTemplateSection .transform-template-card:hover {
+    transform: none;
+    border-color: rgba(30, 64, 175, 0.35);
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+}
+
+.transform-preset-card.active,
+.transform-template-card.active,
+#transformSetupTemplateSection .transform-template-card.active {
+    border-color: #1d4ed8;
+    background: #f8fbff;
+    box-shadow: inset 3px 0 0 #1d4ed8;
+}
+
+.transform-template-card.active::before {
+    top: 0.65rem;
+    right: 0.65rem;
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 4px;
+    background: #1d4ed8;
+    box-shadow: none;
+}
+
+.transform-template-preview,
+#transformSetupTemplateSection .transform-template-card .transform-template-preview,
+#transformSetupTemplateSection .transform-template-preview-frame,
+#transformSetupTemplateSection .transform-template-live-image-frame {
+    border-radius: 6px;
+    box-shadow: none;
+}
+
+.transform-template-preview-title,
+.transform-template-preview-line,
+.transform-template-preview-rail {
+    border-radius: 2px;
+}
+
+.transform-template-preview-panel {
+    border-radius: 4px;
+}
+
+.transform-template-preview-dot,
+.transform-template-state,
+.transform-template-tag,
+.transform-length-chip,
+#transformSetupTemplateSection .transform-template-preview-status,
+#transformSetupTemplateSection .transform-template-preview-tag {
+    border-radius: 4px;
+}
+
+#transformSetupTemplateSection .transform-template-list-panel {
+    background: #f8fafc;
+}
+
+#transformSetupTemplateSection .transform-template-card {
+    align-items: flex-start;
+    padding: 0.85rem;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-preview {
+    flex: 0 0 96px;
+    width: 96px;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-copy {
+    justify-content: flex-start;
+    gap: 0.35rem;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-title {
+    font-size: 0.95rem;
+    line-height: 1.25;
+    letter-spacing: 0;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-desc,
+#transformSetupTemplateSection .transform-template-card .transform-template-usecase {
+    display: block;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-usecase {
+    color: #475569;
+}
+
+#transformSetupTemplateSection .transform-template-card .transform-template-tags {
+    display: flex;
+    margin-top: 0.15rem;
+}
+
+#transformSetupTemplateSection .transform-template-preview-stage {
+    padding: 0.75rem;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+#transformSetupTemplateSection .transform-template-preview-frame .transform-template-preview-label {
+    border-radius: 6px;
+    box-shadow: none;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+#transformSetupTemplateSection .transform-template-preview-name {
+    font-size: 1.25rem;
+    letter-spacing: 0;
+}
+
+#transformSetupTemplateSection .transform-template-preview-usecase {
+    margin: 0;
+    padding: 0.75rem 0.85rem;
+    border-left: 3px solid #1d4ed8;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.86rem;
+    line-height: 1.55;
+}
+
+#transformSetupTemplateSection .transform-template-preview-usecase strong {
+    display: block;
+    margin-bottom: 0.2rem;
+    color: #0f172a;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+#transformSetupTemplateSection .transform-template-preview-instruction {
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.rhwp-studio-frame-shell {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: #e5e7eb;
+}
+
+.rhwp-studio-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #ffffff;
+}
+
+.hwp-upload-callout {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    background: #eff6ff;
+    color: #0f172a;
+}
+
+.hwp-upload-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-weight: 800;
+}
+
+.hwp-upload-callout strong {
+    display: block;
+    margin-bottom: 0.15rem;
+    font-size: 0.9rem;
+}
+
+.hwp-upload-callout p {
+    margin: 0;
+    color: #475569;
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+@media (max-width: 768px) {
+    .btn-hwp-primary {
+        width: 100%;
+        justify-content: flex-start;
+    }
 }
