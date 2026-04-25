@@ -26,6 +26,7 @@ const (
 	defaultCodexSimpleQAThink = "low"
 	defaultCodexWorkDir       = "./data/codex-runtime"
 	defaultLocalHTTPModel     = "gpt-oss-20b"
+	defaultImageProvider      = "none"
 )
 
 // Config holds the application configuration
@@ -42,6 +43,7 @@ type Config struct {
 	OpenAIModel             string
 	EmbeddingModel          string
 	GoogleAPIKey            string
+	GeminiTextAPIKey        string
 	GeminiBaseURL           string
 	OllamaBaseURL           string
 	OllamaModel             string
@@ -64,7 +66,7 @@ type Config struct {
 	CodexTimeoutSeconds     int
 
 	// Image generation settings
-	ImageProvider     string // "gemini", "glm", "zimage"
+	ImageProvider     string // "none", "gemini", "glm", "zimage"
 	GLMAPIKey         string
 	GLMImageModel     string
 	GeminiImageAPIKey string
@@ -150,6 +152,7 @@ func LoadConfig() Config {
 		OpenAIModel:                  getEnv("OPENAI_MODEL", "gpt-4o-mini"),
 		EmbeddingModel:               getEnv("EMBEDDING_MODEL", "text-embedding-3-small"),
 		GoogleAPIKey:                 getEnv("GOOGLE_API_KEY", getEnv("GEMINI_API_KEY", "")),
+		GeminiTextAPIKey:             getEnv("GEMINI_TEXT_API_KEY", ""),
 		GeminiBaseURL:                getEnv("GEMINI_BASE_URL", ""),
 		OllamaBaseURL:                getEnv("OLLAMA_BASE_URL", defaultOllamaBaseURL),
 		OllamaModel:                  getEnv("OLLAMA_MODEL", defaultOllamaModel),
@@ -170,7 +173,7 @@ func LoadConfig() Config {
 		CodexSimpleQAMaxDocs:         getEnvInt("CODEX_SIMPLE_QA_MAX_DOCS", 4),
 		CodexWorkDir:                 getEnv("CODEX_WORKDIR", defaultCodexWorkDir),
 		CodexTimeoutSeconds:          getEnvInt("CODEX_TIMEOUT_SECONDS", 300),
-		ImageProvider:                getEnv("IMAGE_PROVIDER", "gemini"),
+		ImageProvider:                strings.ToLower(strings.TrimSpace(getEnv("IMAGE_PROVIDER", defaultImageProvider))),
 		GLMAPIKey:                    getEnv("GLM_API_KEY", ""),
 		GLMImageModel:                getEnv("GLM_IMAGE_MODEL", "glm-image"),
 		GeminiImageAPIKey:            getEnv("GEMINI_IMAGE_MODEL_API_KEY", getEnv("GOOGLE_API_KEY", getEnv("GEMINI_API_KEY", ""))),
@@ -513,10 +516,7 @@ func (c Config) GeminiImageKey() string {
 
 // GeminiTextKey returns the API key used for Gemini text generation.
 func (c Config) GeminiTextKey() string {
-	if key := strings.TrimSpace(c.GoogleAPIKey); key != "" {
-		return key
-	}
-	return strings.TrimSpace(c.GeminiImageAPIKey)
+	return strings.TrimSpace(c.GeminiTextAPIKey)
 }
 
 // IsOllama returns true if using Ollama as the LLM provider

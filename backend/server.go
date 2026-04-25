@@ -166,6 +166,12 @@ func (s *Server) setupRoutes() {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
 	})
 
+	s.http.GET("/hwp/editor", AuditMiddlewareLite(), func(c *gin.Context) {
+		c.Header("Cache-Control", "no-cache")
+		content, _ := frontendFS.ReadFile("frontend/static/rhwp-studio/index.html")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", content)
+	})
+
 	// Auth routes (local id/password login - no auth required)
 	auth := s.http.Group("/auth")
 	{
@@ -1465,15 +1471,21 @@ func (s *Server) handleTransform(c *gin.Context) {
 
 	// If type is infograph, generate the image as well
 	if req.Type == "infograph" {
-		extra := "**주의: 소스 언어와 관계없이 반드시 한국어로 답변하세요**"
-		prompt := response.Content + "\n\n" + extra
-		imageModel := s.getImageModelForProvider()
-		imagePath, err := s.agent.imageProvider.GenerateImage(ctx, imageModel, prompt, assetUserID, "infograph")
-		if err != nil {
-			golog.Errorf("failed to generate infographic image: %v", err)
-			metadata["image_error"] = normalizeImageGenerationError(err)
+		if s.agent.imageProvider == nil || strings.EqualFold(strings.TrimSpace(s.cfg.ImageProvider), "none") {
+			metadata["image_generation_disabled"] = true
+			metadata["slide_generation_renderer"] = "html-text-only"
+			metadata["image_error"] = "이미지 생성이 비활성화되어 텍스트/HTML 기반 결과만 저장했습니다."
 		} else {
-			metadata["image_url"] = filepath.Base(imagePath)
+			extra := "**주의: 소스 언어와 관계없이 반드시 한국어로 답변하세요**"
+			prompt := response.Content + "\n\n" + extra
+			imageModel := s.getImageModelForProvider()
+			imagePath, err := s.agent.imageProvider.GenerateImage(ctx, imageModel, prompt, assetUserID, "infograph")
+			if err != nil {
+				golog.Errorf("failed to generate infographic image: %v", err)
+				metadata["image_error"] = normalizeImageGenerationError(err)
+			} else {
+				metadata["image_url"] = filepath.Base(imagePath)
+			}
 		}
 	}
 
@@ -1666,15 +1678,17 @@ func buildProgressivePPTHTMLDocument(slideSnippets []string, total int, status s
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root{--deck-bg:#111;--paper:#f6f1e7;--ink:#18130f;--accent:#a9040b;--muted:#867c6e}
+:root{--deck-bg:#f5f3ee;--paper:#f6f1e7;--ink:#18130f;--accent:#a9040b;--muted:#867c6e}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.deck{display:grid;gap:48px;padding:48px;place-items:center}
-.slide{position:relative;width:min(1600px,100%);aspect-ratio:16/9;overflow:hidden;background:var(--paper);border-radius:14px;box-shadow:0 28px 80px rgba(0,0,0,.28)}
-.slide-loading{display:grid;place-items:center;padding:72px;background:linear-gradient(135deg,#171717,#26221d);color:#f8f1e4;text-align:left}
-.slide-loading .inner{width:min(820px,80%);border-top:3px solid #c8a46a;padding-top:28px}
+.deck{display:grid;gap:32px;padding:32px;place-items:center;background:radial-gradient(circle at 18% 0,rgba(169,4,11,.08),transparent 28%),var(--deck-bg)}
+.slide{position:relative;width:min(1440px,100%);aspect-ratio:16/9;overflow:hidden;background:var(--paper);border:1px solid rgba(24,19,15,.1);border-radius:14px;box-shadow:0 24px 70px rgba(24,19,15,.16)}
+.slide-loading{display:grid;place-items:center;padding:72px;background:linear-gradient(135deg,#f8f1e4,#ebe2d2);color:#18130f;text-align:left}
+.slide-loading .inner{width:min(820px,80%);border-top:3px solid #a9040b;padding-top:28px}
+.slide-loading .loader{width:52px;height:52px;margin:0 0 28px;border-radius:50%;border:5px solid rgba(169,4,11,.16);border-top-color:#a9040b;animation:notexSpin 1s linear infinite}
 .slide-loading h1{margin:0 0 18px;font-size:clamp(42px,6vw,86px);line-height:.92;letter-spacing:0}
-.slide-loading p{margin:0;color:rgba(248,241,228,.72);font-size:24px;line-height:1.45}
+.slide-loading p{margin:0;color:rgba(24,19,15,.68);font-size:24px;line-height:1.45}
+@keyframes notexSpin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -1687,6 +1701,7 @@ html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);fo
 	if len(slideSnippets) < total {
 		builder.WriteString(`<section class="slide slide-loading">
   <div class="inner">
+    <div class="loader" aria-hidden="true"></div>
     <h1>`)
 		builder.WriteString(html.EscapeString(status))
 		builder.WriteString(`</h1>
@@ -1786,6 +1801,7 @@ func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID s
 		for key, value := range buildPPTHTMLProgressMetadata(total, len(snippets)-failedCount, failedCount, "running", fmt.Sprintf("%d/%d 슬라이드를 생성했습니다", len(snippets), total), metadataStringValue(metadata["image_error"])) {
 			metadata[key] = value
 		}
+		metadata["html_slides"] = append([]string(nil), snippets...)
 		content := buildProgressivePPTHTMLDocument(snippets, total, fmt.Sprintf("%d/%d 슬라이드 생성 중", len(snippets), total))
 		if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
 			return fmt.Errorf("failed to persist html slide progress: %w", err)
@@ -1808,6 +1824,7 @@ func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID s
 	for key, value := range buildPPTHTMLProgressMetadata(total, total-failedCount, failedCount, status, message, imageErr) {
 		metadata[key] = value
 	}
+	metadata["html_slides"] = append([]string(nil), snippets...)
 	content := buildProgressivePPTHTMLDocument(snippets, total, "완료")
 	if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
 		return fmt.Errorf("failed to persist final html deck: %w", err)

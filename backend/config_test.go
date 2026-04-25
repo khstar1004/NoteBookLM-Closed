@@ -238,6 +238,7 @@ func TestSecurityWarningsIncludeHashIDAPI(t *testing.T) {
 func TestLoadConfigReadsGeminiImageAPIKey(t *testing.T) {
 	t.Setenv("GEMINI_IMAGE_MODEL_API_KEY", "image-test-key")
 	t.Setenv("GOOGLE_API_KEY", "legacy-text-key")
+	t.Setenv("GEMINI_TEXT_API_KEY", "text-test-key")
 
 	cfg := LoadConfig()
 
@@ -247,8 +248,8 @@ func TestLoadConfigReadsGeminiImageAPIKey(t *testing.T) {
 	if got := cfg.GeminiImageKey(); got != "image-test-key" {
 		t.Fatalf("GeminiImageKey() = %q, want %q", got, "image-test-key")
 	}
-	if got := cfg.GeminiTextKey(); got != "legacy-text-key" {
-		t.Fatalf("GeminiTextKey() = %q, want %q", got, "legacy-text-key")
+	if got := cfg.GeminiTextKey(); got != "text-test-key" {
+		t.Fatalf("GeminiTextKey() = %q, want %q", got, "text-test-key")
 	}
 }
 
@@ -282,7 +283,15 @@ func TestLoadConfigFallsBackToGeminiAPIKeyAlias(t *testing.T) {
 	if got := cfg.GeminiImageKey(); got != "alias-gemini-key" {
 		t.Fatalf("GeminiImageKey() = %q, want %q", got, "alias-gemini-key")
 	}
-	if got := cfg.GeminiTextKey(); got != "alias-gemini-key" {
-		t.Fatalf("GeminiTextKey() = %q, want %q", got, "alias-gemini-key")
+	if got := cfg.GeminiTextKey(); got != "" {
+		t.Fatalf("GeminiTextKey() = %q, want empty without GEMINI_TEXT_API_KEY", got)
+	}
+}
+
+func TestLoadConfigDefaultsImageProviderToNone(t *testing.T) {
+	cfg := LoadConfig()
+
+	if got := cfg.ImageProvider; got != "none" {
+		t.Fatalf("ImageProvider = %q, want %q", got, "none")
 	}
 }

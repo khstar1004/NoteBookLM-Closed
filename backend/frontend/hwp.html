@@ -10,17 +10,111 @@
             height: 100%;
             margin: 0;
             overflow: hidden;
+            background: #d8dadd;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        .hwp-shell {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+        }
+
+        .hwp-notebook-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0.45rem 0.75rem;
+            border-bottom: 1px solid #bfc4ca;
+            background: #f8fafc;
+            color: #334155;
+            font-size: 0.82rem;
+        }
+
+        .hwp-notebook-bar.active {
+            display: flex;
+        }
+
+        .hwp-notebook-status {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .hwp-notebook-status strong {
+            color: #0f172a;
         }
 
         iframe {
             display: block;
+            flex: 1;
+            min-height: 0;
             width: 100%;
-            height: 100%;
             border: 0;
         }
     </style>
 </head>
 <body>
-    <iframe title="한글 문서 편집기" src="/static/rhwp-studio/index.html?new=1"></iframe>
+    <div class="hwp-shell">
+        <div class="hwp-notebook-bar" id="notebookBar">
+            <span class="hwp-notebook-status" id="notebookStatus"></span>
+        </div>
+        <iframe id="hwpFrame" title="한글 문서 편집기" src="/hwp/editor?new=1" allow="clipboard-read; clipboard-write; file-system-access"></iframe>
+    </div>
+    <script>
+        const params = new URLSearchParams(location.search);
+        const notebookId = params.get('notebook_id') || '';
+        const notebookName = params.get('notebook_name') || '';
+        const bar = document.getElementById('notebookBar');
+        const statusEl = document.getElementById('notebookStatus');
+
+        if (notebookId) {
+            bar.classList.add('active');
+            statusEl.innerHTML = `<strong>${escapeHtml(notebookName || '현재 노트북')}</strong>에 저장 시 자료로 자동 추가됩니다.`;
+        }
+
+        window.addEventListener('message', async (event) => {
+            const msg = event.data;
+            if (!msg || msg.type !== 'rhwp-document-saved' || !notebookId) return;
+            try {
+                statusEl.textContent = `${msg.fileName || '한글 문서'} 업로드 중...`;
+                const bytes = new Uint8Array(msg.data || []);
+                const blob = new Blob([bytes], { type: msg.mimeType || 'application/x-hwp' });
+                const formData = new FormData();
+                formData.append('notebook_id', notebookId);
+                formData.append('file', blob, msg.fileName || `document.${msg.format || 'hwp'}`);
+
+                const headers = {};
+                const token = localStorage.getItem('token');
+                if (token) headers.Authorization = `Bearer ${token}`;
+
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    headers,
+                    body: formData
+                });
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.error || `HTTP ${response.status}`);
+                }
+                statusEl.innerHTML = `<strong>${escapeHtml(msg.fileName || '한글 문서')}</strong>를 노트북 자료에 추가했습니다.`;
+            } catch (error) {
+                statusEl.textContent = `노트북 연동 저장 실패: ${error.message || error}`;
+            }
+        });
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, (ch) => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[ch]));
+        }
+    </script>
 </body>
 </html>

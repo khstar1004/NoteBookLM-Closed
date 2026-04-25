@@ -190,6 +190,7 @@
 
             // 읽기 전용 모드로 설정
             this.setReadOnlyMode(true);
+            this.updateHwpEditorLink();
             this.syncSecondaryTransformLane();
             this.updateStudioFocus();
 
@@ -211,6 +212,7 @@
         this.currentSources = [];
         this.notes = [];
         this.currentNote = null;
+        this.updateHwpEditorLink();
 
         // Reset public notebooks cache to ensure fresh load
         this._publicNotebooksLoaded = false;
@@ -2415,6 +2417,7 @@
 
         // 공유 버튼 상태 업데이트
         this.updateShareButtonState();
+        this.updateHwpEditorLink();
 
         // Exit readonly mode when switching to private notebook
         this.setReadOnlyMode(false);
@@ -2435,6 +2438,31 @@
         ]);
 
         this.setStatus(`현재 선택: ${this.currentNotebook.name}`);
+    }
+
+    updateHwpEditorLink() {
+        const link = document.querySelector('.btn-hwp-primary');
+        if (!link) return;
+
+        if (this.currentNotebook?.id && !this.currentPublicToken) {
+            link.href = this.getLinkedHwpEditorURL();
+            link.title = `${this.currentNotebook.name}에 한글 문서를 저장합니다`;
+        } else {
+            link.href = '/hwp';
+            link.title = '한글 문서 제작 및 편집';
+        }
+    }
+
+    getLinkedHwpEditorURL() {
+        if (!this.currentNotebook?.id || this.currentPublicToken) {
+            return '/hwp';
+        }
+
+        const params = new URLSearchParams({
+            notebook_id: this.currentNotebook.id,
+            notebook_name: this.currentNotebook.name || ''
+        });
+        return `/hwp?${params.toString()}`;
     }
 
     initNotebookNameEditor() {
@@ -4878,6 +4906,106 @@
         return Boolean(this.extractPptHtmlDocument(note?.content || ''));
     }
 
+    buildPptHtmlDocumentFromSnippets(slideSnippets = [], total = 0) {
+        const snippets = slideSnippets.map(item => String(item || '').trim()).filter(Boolean);
+        if (!snippets.length) {
+            return '';
+        }
+
+        return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--deck-bg:#f5f3ee;--paper:#f6f1e7;--ink:#18130f;}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.deck{display:grid;gap:28px;padding:28px;place-items:center;background:#f5f3ee}
+.slide{position:relative;width:min(1280px,100%);aspect-ratio:16/9;overflow:hidden;background:var(--paper);border-radius:14px}
+</style>
+</head>
+<body>
+<main class="deck" data-total-slides="${this.escapeHtmlAttribute(total || snippets.length)}">
+${snippets.join('\n')}
+</main>
+</body>
+</html>`;
+    }
+
+    getPptHtmlContent(note) {
+        const content = String(note?.content || '');
+        if (this.extractPptHtmlDocument(content)) {
+            return content;
+        }
+
+        const snippets = this.normalizePptSlides(note?.metadata?.html_slides);
+        return this.buildPptHtmlDocumentFromSnippets(snippets, Number(note?.metadata?.slide_count) || snippets.length);
+    }
+
+    getPptHtmlSlideSnippets(note) {
+        const metadataSnippets = this.normalizePptSlides(note?.metadata?.html_slides).filter(Boolean);
+        if (metadataSnippets.length > 0) {
+            return metadataSnippets;
+        }
+
+        const html = this.extractPptHtmlDocument(note?.content || '');
+        if (!html) {
+            return [];
+        }
+
+        const snippets = [];
+        const globalStyles = (html.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) || []).join('\n');
+        const pattern = /(?:<style\b[^>]*>[\s\S]*?<\/style>\s*)*<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>[\s\S]*?<\/section>/gi;
+        let match;
+        while ((match = pattern.exec(html)) !== null) {
+            const snippet = String(match[0] || '').trim();
+            if (/<section\b/i.test(snippet)) {
+                snippets.push(/<style\b/i.test(snippet) ? snippet : `${globalStyles}\n${snippet}`.trim());
+            }
+        }
+        return snippets;
+    }
+
+    sanitizePptHtmlSnippet(snippet = '') {
+        return String(snippet || '')
+            .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+            .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
+            .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
+            .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '');
+    }
+
+    buildPptHtmlSlideDocument(snippet = '', slideNumber = 1) {
+        const cleaned = this.sanitizePptHtmlSnippet(snippet);
+        const styleBlocks = (cleaned.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) || []).join('\n');
+        const section = cleaned.match(/<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>[\s\S]*?<\/section>/i)?.[0] || '';
+        if (!section) {
+            return '';
+        }
+
+        return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;">
+${styleBlocks}
+<style id="notex-single-slide-frame">
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#f5f3ee;color:#111827;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.deck{width:100vw;height:100vh;margin:0;padding:0;overflow:hidden;background:#f5f3ee}
+.slide{width:100vw!important;height:100vh!important;max-width:none!important;min-height:0!important;aspect-ratio:auto!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;position:relative!important;overflow:hidden!important}
+</style>
+<title>Slide ${slideNumber}</title>
+</head>
+<body>
+<main class="deck">
+${section}
+</main>
+</body>
+</html>`;
+    }
+
     preparePptHtmlForIframe(content = '') {
         let html = this.extractPptHtmlDocument(content);
         if (!html) {
@@ -4899,6 +5027,24 @@
             }
         }
 
+        const previewStyle = `<style id="notex-html-deck-preview-fix">
+html,body{min-height:100%;background:#f5f3ee!important;}
+body{overflow:auto!important;}
+.deck{width:100%!important;max-width:100%!important;display:grid!important;gap:28px!important;padding:28px!important;place-items:center!important;background:#f5f3ee!important;}
+.slide{width:min(1280px,100%)!important;max-width:1280px!important;aspect-ratio:16/9!important;min-height:auto!important;}
+.slide-loading{display:grid!important;place-items:center!important;}
+@media (max-width:720px){.deck{gap:18px!important;padding:16px!important;}.slide{border-radius:10px!important;}}
+</style>`;
+        if (!/notex-html-deck-preview-fix/i.test(html)) {
+            if (/<\/head>/i.test(html)) {
+                html = html.replace(/<\/head>/i, `${previewStyle}\n</head>`);
+            } else if (/<head[^>]*>/i.test(html)) {
+                html = html.replace(/<head[^>]*>/i, match => `${match}\n${previewStyle}`);
+            } else {
+                html = html.replace(/<html[^>]*>/i, match => `${match}\n<head>${previewStyle}</head>`);
+            }
+        }
+
         return html;
     }
 
@@ -4912,13 +5058,55 @@
     }
 
     renderPptHtmlDeck(note) {
-        const html = this.preparePptHtmlForIframe(note?.content || '');
-        const slideCount = Number(note?.metadata?.slide_count) || this.countPptHtmlSlides(note?.content || '');
+        const htmlContent = this.getPptHtmlContent(note);
+        const html = this.preparePptHtmlForIframe(htmlContent);
+        const slideSnippets = this.getPptHtmlSlideSnippets(note);
+        const metrics = this.getPptRenderMetrics(note);
+        const pendingRender = this.isPptRenderPending(note);
+        const slideCount = Number(note?.metadata?.slide_count) || slideSnippets.length || this.countPptHtmlSlides(htmlContent);
+        const totalSlides = Math.max(metrics.totalSlides, slideCount);
+        const renderedSlides = slideSnippets.length;
+        const generatedSlides = Math.max(renderedSlides, Math.max(0, Math.min(metrics.generatedSlides, totalSlides || metrics.generatedSlides)));
+        const progress = Math.max(0, Math.min(100, metrics.progress));
         const status = this.getPptRenderStatus(note) || 'completed';
+        const liveMessage = metrics.message || (pendingRender
+            ? '완성된 슬라이드가 생성되는 즉시 이 화면에 추가됩니다.'
+            : 'HTML 슬라이드 렌더링 완료');
 
-        if (!html) {
+        if (!html && slideSnippets.length === 0) {
             return '';
         }
+
+        const slotCount = Math.max(totalSlides || 0, slideSnippets.length, pendingRender ? 1 : 0);
+        const slideCards = Array.from({ length: slotCount }, (_, index) => {
+            const hasSlide = Boolean(slideSnippets[index]);
+            const slideNo = String(index + 1).padStart(2, '0');
+            return `
+                <article class="ppt-html-slide-card ${hasSlide ? 'is-ready' : 'is-pending'}">
+                    <div class="ppt-html-slide-card-meta">
+                        <span>Slide ${slideNo}</span>
+                        <strong>${hasSlide ? '렌더링 준비 완료' : '생성 대기'}</strong>
+                    </div>
+                    <div
+                        class="ppt-html-slide-frame-host"
+                        id="ppt-html-slide-frame-${index}"
+                        data-slide-index="${index}">
+                        ${hasSlide ? `
+                            <div class="ppt-html-slide-frame-fallback">
+                                <span class="ppt-html-spinner" aria-hidden="true"></span>
+                                <span>슬라이드 ${slideNo} 렌더링 중</span>
+                            </div>
+                        ` : `
+                            <div class="ppt-html-slide-placeholder">
+                                <span class="ppt-html-spinner" aria-hidden="true"></span>
+                                <strong>슬라이드 ${slideNo} 생성 중</strong>
+                                <p>LLM이 이 장의 HTML/CSS를 작성하면 자동으로 추가됩니다.</p>
+                            </div>
+                        `}
+                    </div>
+                </article>
+            `;
+        }).join('');
 
         return `
             <section class="ppt-deck-shell ppt-deck-shell--html" id="pptDeck" data-ppt-template="html-first">
@@ -4929,19 +5117,89 @@
                     </div>
                     <div class="ppt-deck-meta">
                         <span class="ppt-deck-badge">HTML-first</span>
-                        ${slideCount ? `<span class="ppt-deck-badge">${slideCount}장</span>` : ''}
+                        ${totalSlides ? `<span class="ppt-deck-badge">${totalSlides}장</span>` : ''}
                         <span class="ppt-deck-badge">${this.escapeHtml(status)}</span>
                     </div>
                 </div>
-                <div class="ppt-html-deck-wrap">
-                    <iframe
-                        class="ppt-html-deck-frame"
-                        title="${this.escapeHtmlAttribute(note.title || 'HTML 슬라이드 덱')}"
-                        sandbox=""
-                        srcdoc="${this.escapeHtmlAttribute(html)}"></iframe>
+                <div class="ppt-html-deck-wrap ppt-html-deck-wrap--stack ${pendingRender ? 'is-loading' : ''}">
+                    ${pendingRender ? `
+                        <div class="ppt-html-live-pill" aria-live="polite">
+                            <span class="ppt-html-spinner" aria-hidden="true"></span>
+                            <span class="ppt-html-live-copy">
+                                <strong>${this.escapeHtml(generatedSlides ? `${generatedSlides}/${totalSlides || generatedSlides}장 표시 중` : '슬라이드 생성 중')}</strong>
+                                <span>${this.escapeHtml(liveMessage)}</span>
+                            </span>
+                            <span class="ppt-html-live-percent">${progress}%</span>
+                        </div>
+                    ` : ''}
+                    <div class="ppt-html-slide-stack">
+                        ${slideCards}
+                    </div>
                 </div>
             </section>
         `;
+    }
+
+    buildPptHtmlShadowMarkup(content = '') {
+        const html = this.preparePptHtmlForIframe(content);
+        if (!html) {
+            return '';
+        }
+
+        const styleBlocks = (html.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) || []).join('\n');
+        const mainMatch = html.match(/<main\b[^>]*class\s*=\s*["'][^"']*\bdeck\b[^"']*["'][^>]*>[\s\S]*?<\/main>/i);
+        const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+        const deckMarkup = mainMatch?.[0] || bodyMatch?.[1] || html;
+
+        return `
+            <style>
+                :host{display:block;width:100%;height:100%;overflow:auto;background:#f5f3ee;color:#111827;}
+                *{box-sizing:border-box;}
+            </style>
+            ${styleBlocks}
+            ${deckMarkup}
+        `;
+    }
+
+    hydratePptHtmlDeck(note) {
+        if (!this.isPptHtmlDeck(note)) {
+            return;
+        }
+
+        const wrap = document.querySelector('.ppt-html-deck-wrap');
+        if (!wrap) {
+            return;
+        }
+
+        const slideSnippets = this.getPptHtmlSlideSnippets(note);
+        const hosts = Array.from(wrap.querySelectorAll('.ppt-html-slide-frame-host'));
+        hosts.forEach((host, fallbackIndex) => {
+            const parsedIndex = Number(host.dataset.slideIndex);
+            const index = Number.isFinite(parsedIndex) ? parsedIndex : fallbackIndex;
+            const snippet = slideSnippets[index];
+            if (!snippet) {
+                return;
+            }
+
+            const html = this.buildPptHtmlSlideDocument(snippet, index + 1);
+            if (!html) {
+                return;
+            }
+
+            host.innerHTML = '';
+            const frame = document.createElement('iframe');
+            frame.className = 'ppt-html-slide-frame';
+            frame.setAttribute('title', `${note?.title || 'HTML 슬라이드'} ${index + 1}`);
+            frame.setAttribute('sandbox', '');
+            frame.setAttribute('loading', index === 0 ? 'eager' : 'lazy');
+            frame.srcdoc = html;
+            frame.addEventListener('load', () => {
+                host.classList.add('is-loaded');
+            }, { once: true });
+            host.appendChild(frame);
+        });
+
+        wrap.dataset.renderedSlides = String(slideSnippets.length);
     }
 
     renderPptDeck(note) {
@@ -5277,6 +5535,12 @@
         // 인사이트 버튼: 새 창에서 열기 insight.rpcx.io
         if (type === 'insight') {
             window.open('https://insight.rpcx.io', '_blank');
+            return;
+        }
+
+        if (type === 'hwp_document') {
+            window.open(this.getLinkedHwpEditorURL(), '_blank');
+            this.setStatus('현재 노트북과 연결된 한글 문서 편집기를 열었습니다');
             return;
         }
 

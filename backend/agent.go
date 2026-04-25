@@ -63,9 +63,12 @@ func NewAgent(cfg Config, vectorStore *VectorStore) (*Agent, error) {
 		return nil, fmt.Errorf("failed to create LLM: %w", err)
 	}
 
-	// Select image provider based on config
+	// Select image provider based on config. "none" keeps the app offline and
+	// lets PPT/infographic flows fall back to HTML/text-only artifacts.
 	var provider ImageProvider
-	switch cfg.ImageProvider {
+	switch strings.ToLower(strings.TrimSpace(cfg.ImageProvider)) {
+	case "", "none", "disabled", "off":
+		provider = nil
 	case "glm":
 		if cfg.GLMAPIKey == "" {
 			return nil, fmt.Errorf("glm_api_key is required when image_provider is 'glm'")
@@ -79,7 +82,7 @@ func NewAgent(cfg Config, vectorStore *VectorStore) (*Agent, error) {
 	case "gemini":
 		provider = NewGeminiClient(cfg.GeminiImageKey(), cfg.GeminiBaseURL, llm)
 	default:
-		return nil, fmt.Errorf("unknown image provider: %s (supported: gemini, glm, zimage)", cfg.ImageProvider)
+		return nil, fmt.Errorf("unknown image provider: %s (supported: none, gemini, glm, zimage)", cfg.ImageProvider)
 	}
 
 	var geminiText *GeminiClient

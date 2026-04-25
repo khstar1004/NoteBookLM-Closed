@@ -165,16 +165,19 @@ LOCAL_LLM_API_KEY=
 
 Only set `LOCAL_LLM_BASE_URL` if that endpoint is actually reachable. If the server runs on the same machine, prefer `http://127.0.0.1:<port>/v1`.
 
-### Step 3: Optional Google Gemini (for Infographics and PPT Slides)
+### Step 3: Optional Image Generation
 
-To use the infographic and slide image generation features with Google's Gemini models:
+Image generation is disabled by default for offline/local operation. PPT generation uses self-contained HTML/CSS without external images.
+
+To enable Gemini image generation explicitly:
 
 ```env
+IMAGE_PROVIDER=gemini
 GEMINI_IMAGE_MODEL=gemini-3.1-flash-image-preview
 GEMINI_IMAGE_MODEL_API_KEY=your-gemini-image-api-key-here
 ```
 
-If you already set `GOOGLE_API_KEY`, the app will keep using it as a fallback for Gemini image generation.
+Leave `GEMINI_TEXT_API_KEY` empty when you want text generation to stay on Ollama or another configured local LLM. If you already set `GOOGLE_API_KEY`, the app will keep using it as a fallback for Gemini image generation only.
 Get your key from [https://makersuite.google.com/app/apikey](https://makersuite.google.com/app/apikey)
 
 ### Step 4: Run the Application

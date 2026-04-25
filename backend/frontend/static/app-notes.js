@@ -753,6 +753,7 @@ Object.assign(OpenNotebook.prototype, {
         chatWrapper.insertAdjacentHTML('afterend', sanitizeHtml(noteViewHTML));
 
         if (pptDeckHTML) {
+            this.hydratePptHtmlDeck(note);
             this.initializePptDeck();
         }
 
