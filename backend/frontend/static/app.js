@@ -3059,7 +3059,7 @@
                     this.clearNotePollingInterval(noteId);
 
                     if (pollExpired && this.isPptRenderPending(refreshedNote) && this.currentNote?.id === noteId) {
-                        this.showWarn('슬라이드 이미지 생성이 오래 걸리고 있습니다. 잠시 후 다시 열면 최신 상태를 확인할 수 있습니다.');
+                        this.showWarn('슬라이드 생성이 오래 걸리고 있습니다. 잠시 후 다시 열면 최신 상태를 확인할 수 있습니다.');
                     }
                 }
             } catch (error) {
@@ -3812,6 +3812,7 @@
         const errorMessage = String(note.metadata?.image_error || '').trim();
         const contentIssue = this.getPptContentIssue(note);
         const isMasterDeck = this.isPptMasterDeck(note);
+        const isHtmlDeck = this.isPptHtmlDeck(note);
 
         if (!status && !errorMessage && !contentIssue) {
             return '';
@@ -3822,8 +3823,10 @@
         let description = '';
 
         if (status === 'pending' || status === 'running') {
-            title = '슬라이드 이미지를 실시간으로 생성 중입니다';
-            description = metrics.message || '문서형 프리뷰를 먼저 보여주고, 완성된 슬라이드는 자동으로 이미지로 교체합니다.';
+            title = isHtmlDeck ? 'HTML 슬라이드를 한 장씩 생성 중입니다' : '슬라이드 이미지를 실시간으로 생성 중입니다';
+            description = metrics.message || (isHtmlDeck
+                ? '완성된 슬라이드 코드가 생성되는 즉시 덱에 추가됩니다.'
+                : '문서형 프리뷰를 먼저 보여주고, 완성된 슬라이드는 자동으로 이미지로 교체합니다.');
         } else if (status === 'partial') {
             tone = 'warn';
             title = '일부 슬라이드 이미지를 만들지 못했습니다';
@@ -5367,7 +5370,7 @@
             if (type === 'infograph' && note.metadata?.image_error) {
                 this.showWarn(`인포그래픽 이미지 생성 실패: ${note.metadata.image_error}\n\n생성된 프롬프트는 노트에서 확인할 수 있습니다`);
             } else if (type === 'ppt' && this.isPptRenderPending(createdNote)) {
-                this.setStatus('슬라이드 초안 생성 완료, 이미지 렌더링 진행 중');
+                this.setStatus('HTML 슬라이드를 한 장씩 생성 중');
             } else if (type === 'ppt' && this.isPptMasterDeck(createdNote)) {
                 this.setStatus('슬라이드 마스터 덱 생성 완료');
             } else {
