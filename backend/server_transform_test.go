@@ -168,6 +168,166 @@ func TestBuildPPTHTMLDeckMetadataMarksHTMLMode(t *testing.T) {
 	}
 }
 
+func TestBuildProgressivePPTHTMLDocumentSanitizesFormatDiagnostics(t *testing.T) {
+	content := buildProgressivePPTHTMLDocument([]string{
+		`<section class="slide slide-01"><p>%!d(BADINDEX)</p></section>`,
+	}, 1, "완료")
+
+	if strings.Contains(content, "%!") || strings.Contains(content, "BADINDEX") {
+		t.Fatalf("content = %q, want format diagnostics sanitized", content)
+	}
+	if !strings.Contains(content, "<p>01</p>") {
+		t.Fatalf("content = %q, want slide number replacement", content)
+	}
+}
+
+func TestParsePPTHTMLDeckPlanNormalizesMissingBriefs(t *testing.T) {
+	raw := `덱 플랜:
+{
+  "deck_title": "지휘 구조 브리핑",
+  "audience": "작전 브리핑 청중",
+  "deck_thesis": "자료는 지휘 구조와 근거를 함께 보여줘야 한다.",
+  "story_arc": "선언에서 근거로 이동",
+  "design_system": "red editorial evidence grid",
+  "source_digest": ["지휘 구조", "근거 자료", "근거 자료"],
+  "key_facts": ["1991년", "군조직법", "군인사법"],
+  "slides": [
+    {"number":1,"role":"cover","title":"지휘 구조","core_message":"전체 판단을 선언한다.","speaker_takeaway":"자료의 판단점을 먼저 선언한다.","evidence":["자료 제목"],"source_anchors":["자료 제목"],"content_budget":"제목 12자, 리드 1문장","visual_lead":"oversized title","visual_hierarchy":"제목을 주인공으로 둔다","layout_hint":"poster cover","transition":"opening","avoid":"목차"},
+    {"number":3,"role":"fact","title":"전환점","core_message":"핵심 전환점을 확대한다.","evidence":["1991년","군조직법","군인사법","중복","중복","초과"],"source_anchors":["1991년","군조직법","군조직법"],"visual_lead":"large year","layout_hint":"large fact poster","transition":"focus","avoid":"연혁 나열"}
+  ]
+}`
+
+	plan, err := parsePPTHTMLDeckPlan(raw, 4)
+	if err != nil {
+		t.Fatalf("parsePPTHTMLDeckPlan() error = %v", err)
+	}
+	if len(plan.Slides) != 4 {
+		t.Fatalf("slides length = %d, want 4", len(plan.Slides))
+	}
+	if plan.Audience != "작전 브리핑 청중" {
+		t.Fatalf("audience = %q", plan.Audience)
+	}
+	if len(plan.SourceDigest) != 2 {
+		t.Fatalf("source digest = %#v, want unique digest entries", plan.SourceDigest)
+	}
+	if plan.Slides[0].Number != 1 || plan.Slides[0].Title != "지휘 구조" {
+		t.Fatalf("slide 1 = %+v", plan.Slides[0])
+	}
+	if plan.Slides[1].Number != 2 || plan.Slides[1].Role == "" || plan.Slides[1].VisualLead == "" {
+		t.Fatalf("missing slide should be filled with fallback brief: %+v", plan.Slides[1])
+	}
+	if got := plan.Slides[2].CoreMessage; got != "핵심 전환점을 확대한다." {
+		t.Fatalf("slide 3 core_message = %q", got)
+	}
+	if len(plan.Slides[2].Evidence) != 4 {
+		t.Fatalf("slide 3 evidence length = %d, want capped unique 4", len(plan.Slides[2].Evidence))
+	}
+	if len(plan.Slides[2].SourceAnchors) != 2 {
+		t.Fatalf("slide 3 source anchors = %#v, want unique anchors", plan.Slides[2].SourceAnchors)
+	}
+	if plan.Slides[2].ContentBudget == "" || plan.Slides[2].SpeakerTakeaway == "" {
+		t.Fatalf("slide 3 should receive planning defaults: %+v", plan.Slides[2])
+	}
+	if plan.Slides[3].Role != "end" {
+		t.Fatalf("slide 4 role = %q, want end fallback", plan.Slides[3].Role)
+	}
+}
+
+func TestPPTHTMLDeckPlanFromMetadataCoercesStoredMap(t *testing.T) {
+	metadataValue := map[string]interface{}{
+		"deck_title": "저장된 플랜",
+		"slides": []interface{}{
+			map[string]interface{}{
+				"number":       float64(1),
+				"role":         "cover",
+				"title":        "표지",
+				"core_message": "저장된 플랜의 표지 메시지",
+				"visual_lead":  "large title",
+				"layout_hint":  "poster",
+			},
+		},
+	}
+
+	plan := pptHTMLDeckPlanFromMetadata(metadataValue, 2)
+
+	if plan.Title != "저장된 플랜" {
+		t.Fatalf("plan title = %q", plan.Title)
+	}
+	if len(plan.Slides) != 2 {
+		t.Fatalf("slides length = %d, want 2", len(plan.Slides))
+	}
+	if plan.Slides[0].CoreMessage != "저장된 플랜의 표지 메시지" {
+		t.Fatalf("slide 1 = %+v", plan.Slides[0])
+	}
+	if plan.Slides[1].Number != 2 || plan.Slides[1].Role == "" {
+		t.Fatalf("slide 2 fallback = %+v", plan.Slides[1])
+	}
+}
+
+func TestNormalizeUpdatedNoteMetadataRebuildsEditedPPTHTMLMetadata(t *testing.T) {
+	content := `<!doctype html>
+<html lang="ko">
+<body>
+<main class="deck">
+<section class="slide slide-01"><h1>수정된 표지</h1></section>
+<section class="slide slide-02"><h1>수정된 결론</h1></section>
+<section class="slide slide-03"><h1>추가된 장</h1></section>
+</main>
+</body>
+</html>`
+
+	metadata, err := normalizeUpdatedNoteMetadata(&Note{Type: "ppt"}, content, map[string]interface{}{
+		"pinned":                     true,
+		"slide_count":                1,
+		"slides":                     []string{"old.png"},
+		"slide_generation_edit_mode": "open-pencil-local",
+		"slide_generation_editor":    "open-pencil-local",
+		"slide_generation_message":   "3개 HTML 슬라이드 덱을 편집했습니다",
+		"image_error":                "stale",
+	})
+	if err != nil {
+		t.Fatalf("normalizeUpdatedNoteMetadata() error = %v", err)
+	}
+
+	if got := metadata["ppt_render_mode"]; got != pptRenderModeHTML {
+		t.Fatalf("ppt_render_mode = %v, want %q", got, pptRenderModeHTML)
+	}
+	if got := metadata["slide_count"]; got != 3 {
+		t.Fatalf("slide_count = %v, want 3", got)
+	}
+	if got := metadata["generated_slide_count"]; got != 3 {
+		t.Fatalf("generated_slide_count = %v, want 3", got)
+	}
+	if got := metadata["slide_generation_edit_mode"]; got != "open-pencil-local" {
+		t.Fatalf("slide_generation_edit_mode = %v, want open-pencil-local", got)
+	}
+	if got := metadataStringValue(metadata["slide_generation_message"]); got != "3개 HTML 슬라이드 덱을 편집했습니다" {
+		t.Fatalf("slide_generation_message = %q", got)
+	}
+	if got := metadata["pinned"]; got != true {
+		t.Fatalf("pinned = %v, want true", got)
+	}
+	if _, ok := metadata["image_error"]; ok {
+		t.Fatalf("image_error should be cleared: %#v", metadata)
+	}
+	slides := metadataStringSlice(metadata["slides"])
+	if len(slides) != 3 {
+		t.Fatalf("slides length = %d, want 3", len(slides))
+	}
+	for index, slide := range slides {
+		if slide != "" {
+			t.Fatalf("slides[%d] = %q, want empty HTML placeholder", index, slide)
+		}
+	}
+}
+
+func TestNormalizeUpdatedNoteMetadataRejectsScriptedPPTHTML(t *testing.T) {
+	_, err := normalizeUpdatedNoteMetadata(&Note{Type: "ppt"}, `<!doctype html><html><body><main class="deck"><section class="slide"></section><script>alert(1)</script></main></body></html>`, nil)
+	if err == nil {
+		t.Fatal("normalizeUpdatedNoteMetadata() error = nil, want script rejection")
+	}
+}
+
 func TestCleanPPTHTMLSlideSnippetAddsLayoutGuardAndNormalizesHeadings(t *testing.T) {
 	raw := `<style>.custom h1{font-size:220px!important}.custom .lead{font-size:12vw}.custom h2{font-size:clamp(40px,10vw,220px)}.custom .masthead{font:900 220px/0.9 serif}.custom .stamp{position:absolute}</style>
 <section class="slide custom">
@@ -189,32 +349,213 @@ func TestCleanPPTHTMLSlideSnippetAddsLayoutGuardAndNormalizesHeadings(t *testing
 	if strings.Contains(strings.ToLower(snippet), "<br") {
 		t.Fatalf("snippet = %q, heading br tags should be removed", snippet)
 	}
-	if !strings.Contains(snippet, ".custom h1{font-size:128px}") {
+	if !strings.Contains(snippet, ".custom h1{font-size:132px}") {
 		t.Fatalf("snippet = %q, want oversized font capped", snippet)
 	}
-	if strings.Contains(snippet, ".custom h1{font-size:128px!important}") {
+	if strings.Contains(snippet, ".custom h1{font-size:132px!important}") {
 		t.Fatalf("snippet = %q, generated important flags should be stripped", snippet)
 	}
-	if !strings.Contains(snippet, ".custom .lead{font-size:8vw}") {
+	if !strings.Contains(snippet, ".custom .lead{font-size:8.5vw}") {
 		t.Fatalf("snippet = %q, want oversized vw font capped", snippet)
 	}
-	if !strings.Contains(snippet, ".custom h2{font-size:clamp(40px,10vw,128px)}") {
+	if !strings.Contains(snippet, ".custom h2{font-size:clamp(40px,10vw,132px)}") {
 		t.Fatalf("snippet = %q, want oversized clamp max capped", snippet)
 	}
-	if !strings.Contains(snippet, ".custom .masthead{font:900 128px/0.9 serif}") {
+	if !strings.Contains(snippet, ".custom .masthead{font:900 132px/0.9 serif}") {
 		t.Fatalf("snippet = %q, want oversized font shorthand capped", snippet)
 	}
-	if !strings.Contains(snippet, `.slide-03:not(.cover):not(.end) :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){font-size:min(82px,5.125cqw)!important`) {
-		t.Fatalf("snippet = %q, want internal slide title guard", snippet)
+	if !strings.Contains(snippet, `.slide-03:not(.cover):not(.end) :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){max-height:none;overflow:visible;}`) {
+		t.Fatalf("snippet = %q, want non-destructive internal slide title guard", snippet)
 	}
 	if !strings.Contains(snippet, `.slide-03 :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){line-height:1.45!important;text-align:left!important`) {
 		t.Fatalf("snippet = %q, want readable body alignment guard", snippet)
 	}
-	if !strings.Contains(snippet, `.slide-03:not(.cover):not(.end) :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){font-size:min(27px,1.7cqw)!important`) {
-		t.Fatalf("snippet = %q, want internal slide body guard", snippet)
+	if !strings.Contains(snippet, `.slide-03:not(.cover):not(.end) :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){max-height:none;overflow:visible;}`) {
+		t.Fatalf("snippet = %q, want non-destructive internal slide body guard", snippet)
 	}
 	if !strings.Contains(snippet, "대한민국육군참모총장") {
 		t.Fatalf("snippet = %q, want heading soft breaks removed", snippet)
+	}
+}
+
+func TestCleanPPTHTMLSlideSnippetFallsBackForRiskyLayout(t *testing.T) {
+	raw := `<style>
+.slide-01 .title{position:absolute;top:-80px;left:48px;font-size:180px}
+.slide-01 .copy{position:absolute;top:760px;left:90px}
+</style>
+<section class="slide slide-01">
+  <h1 class="title">권한과 책임</h1>
+  <p class="copy">국방부장관의 명을 받아 육군을 지휘·감독합니다.</p>
+</section>`
+
+	snippet, err := cleanPPTHTMLSlideSnippet(raw, 1)
+	if err != nil {
+		t.Fatalf("cleanPPTHTMLSlideSnippet() error = %v", err)
+	}
+
+	if !strings.Contains(snippet, `data-notex-readable-fallback`) {
+		t.Fatalf("snippet = %q, want readable fallback for risky positioned text", snippet)
+	}
+	if !strings.Contains(snippet, "권한과 책임") || !strings.Contains(snippet, "국방부장관의 명을 받아") {
+		t.Fatalf("snippet = %q, want extracted slide copy preserved", snippet)
+	}
+	if strings.Contains(snippet, "top:-80px") {
+		t.Fatalf("snippet = %q, risky positioning should not be preserved", snippet)
+	}
+}
+
+func TestCleanPPTHTMLSlideSnippetKeepsDesignedPositivePositioning(t *testing.T) {
+	raw := `<style>
+.slide-02 .stage{position:relative;width:1600px;height:900px;background:#f6f1e7}
+.slide-02 .visual{position:absolute;right:96px;top:168px;width:520px;height:560px;border:3px solid #a9040b}
+.slide-02 .copy{display:grid;gap:28px;width:780px;margin:120px 0 0 96px}
+</style>
+<section class="slide slide-02">
+  <div class="stage">
+    <div class="copy">
+      <h1>특공연대 운용 구조</h1>
+      <p>전용 특수부대와 병과별 특공대대의 임무 차이를 한 장에서 구분합니다.</p>
+    </div>
+    <div class="visual" aria-hidden="true"></div>
+  </div>
+</section>`
+
+	snippet, err := cleanPPTHTMLSlideSnippet(raw, 2)
+	if err != nil {
+		t.Fatalf("cleanPPTHTMLSlideSnippet() error = %v", err)
+	}
+
+	if strings.Contains(snippet, `data-notex-readable-fallback`) {
+		t.Fatalf("snippet = %q, positive positioned visual should not force fallback", snippet)
+	}
+	if !strings.Contains(snippet, `.slide-02 .visual{position:absolute;right:96px;top:168px`) {
+		t.Fatalf("snippet = %q, want designed visual positioning preserved", snippet)
+	}
+}
+
+func TestCleanPPTHTMLSlideSnippetKeepsDecorativeRotation(t *testing.T) {
+	raw := `<style>
+.slide-05{width:1600px;height:900px;background:#f6f1e7}
+.slide-05 .copy{display:grid;gap:24px;width:760px;margin:112px 0 0 96px}
+.slide-05 .visual{position:absolute;right:120px;top:150px;width:430px;height:520px;border:3px solid #a9040b;transform:rotate(-2deg)}
+</style>
+<section class="slide slide-05">
+  <div class="copy">
+    <h1>문서 보드 구조</h1>
+    <p>근거 문서를 한 장면으로 배열합니다.</p>
+  </div>
+  <div class="visual" aria-hidden="true"></div>
+</section>`
+
+	snippet, err := cleanPPTHTMLSlideSnippet(raw, 5)
+	if err != nil {
+		t.Fatalf("cleanPPTHTMLSlideSnippet() error = %v", err)
+	}
+	if strings.Contains(snippet, `data-notex-readable-fallback`) {
+		t.Fatalf("snippet = %q, decorative rotation should not force fallback", snippet)
+	}
+	if !strings.Contains(snippet, `transform:rotate(-2deg)`) {
+		t.Fatalf("snippet = %q, want decorative rotation preserved", snippet)
+	}
+}
+
+func TestCleanPPTHTMLSlideSnippetSanitizesGoFormatDiagnostics(t *testing.T) {
+	raw := `<style>.slide-04{background:#f6f1e7;color:#18130f}.slide-04 .page{color:#a9040b}</style>
+<section class="slide slide-04">
+  <header><h1>특공대대 편제</h1><p class="page">%!d(BADINDEX)</p></header>
+  <p>자료 기반 요약입니다.</p>
+</section>`
+
+	snippet, err := cleanPPTHTMLSlideSnippet(raw, 4)
+	if err != nil {
+		t.Fatalf("cleanPPTHTMLSlideSnippet() error = %v", err)
+	}
+
+	if strings.Contains(snippet, "%!") || strings.Contains(snippet, "BADINDEX") {
+		t.Fatalf("snippet = %q, want Go format diagnostic removed", snippet)
+	}
+	if !strings.Contains(snippet, `<p class="page">04</p>`) {
+		t.Fatalf("snippet = %q, want diagnostic page number replaced with slide number", snippet)
+	}
+}
+
+func TestReviewPPTHTMLSlideSnippetFlagsReadableFallback(t *testing.T) {
+	markup := `<style data-notex-readable-fallback>.slide-01{background:#f6f1e7}</style>
+<section class="slide slide-01-readable">
+  <h1>권한과 책임</h1>
+  <article><span>01</span><p>자료를 안전하게 정리했습니다.</p></article>
+  <article><span>02</span><p>주요 근거를 한 줄로 나열합니다.</p></article>
+  <article><span>03</span><p>추가 설명을 행 구조로 배치합니다.</p></article>
+</section>`
+
+	review := reviewPPTHTMLSlideSnippet(markup, 1)
+
+	if !review.NeedsRevision {
+		t.Fatalf("review = %+v, want revision for readable fallback", review)
+	}
+	if review.Score >= 80 {
+		t.Fatalf("review = %+v, want low score for readable fallback", review)
+	}
+	if !strings.Contains(strings.Join(review.Issues, " "), "읽기 안전장치") {
+		t.Fatalf("review = %+v, want readable fallback issue", review)
+	}
+}
+
+func TestReviewPPTHTMLSlideSnippetFlagsTextListTemplateSmell(t *testing.T) {
+	markup := `<style>.slide-03{width:1600px;height:900px;background:#f6f1e7}</style>
+<section class="slide slide-03">
+  <h1>대한민국 육군 특공연대 및 특공대대</h1>
+  <article class="point"><span>01</span><p>신속대응여단 체제에 따른 전용 특수부대</p></article>
+  <article class="point"><span>02</span><p>특수임무와 공중 강습, 전투특수 임무를 구분합니다.</p></article>
+  <article class="point"><span>03</span><p>각 편제별 세부 임무를 다음과 같이 정리합니다.</p></article>
+  <article class="point"><span>04</span><p>특공연대는 핵심 임무를 수행합니다.</p></article>
+  <article class="point"><span>05</span><p>특공대대는 병과별 임무를 담당합니다.</p></article>
+</section>`
+
+	review := reviewPPTHTMLSlideSnippet(markup, 3)
+
+	if !review.NeedsRevision {
+		t.Fatalf("review = %+v, want revision for repeated numbered list", review)
+	}
+	if !strings.Contains(strings.Join(review.Issues, " "), "안전한 텍스트 목록") {
+		t.Fatalf("review = %+v, want text-list smell issue", review)
+	}
+}
+
+func TestReviewPPTHTMLSlideSnippetFlagsUnderdesignedTextOnlySlide(t *testing.T) {
+	markup := `<style>.slide-02{width:1600px;height:900px;background:#f6f1e7}</style>
+<section class="slide slide-02">
+  <h1>대한민국 육군 vs 조선인민군</h1>
+  <p>양측 지상전력의 핵심 차이를 병력, 장비, 운용 구조 관점에서 비교합니다.</p>
+</section>`
+
+	review := reviewPPTHTMLSlideSnippet(markup, 2)
+
+	if !review.NeedsRevision {
+		t.Fatalf("review = %+v, want revision for text-only underdesigned slide", review)
+	}
+	if !strings.Contains(strings.Join(review.Issues, " "), "시각 주인공") {
+		t.Fatalf("review = %+v, want visual protagonist issue", review)
+	}
+}
+
+func TestReviewPPTHTMLSlideSnippetAcceptsDesignedScene(t *testing.T) {
+	markup := `<style>.slide-02{width:1600px;height:900px;position:relative;background:#f6f1e7}.slide-02 .visual{position:absolute;right:96px;top:160px;width:520px;height:560px;border:4px solid #a9040b}.slide-02 .copy{display:grid;gap:24px;width:720px;margin:120px 0 0 96px}</style>
+<section class="slide slide-02">
+  <div class="copy">
+    <h1>특공연대 운용 구조</h1>
+    <p>전용 특수부대와 병과별 특공대대의 임무 차이를 하나의 지휘 구조로 구분합니다.</p>
+  </div>
+  <div class="visual" aria-hidden="true"></div>
+</section>`
+
+	review := reviewPPTHTMLSlideSnippet(markup, 2)
+
+	if review.NeedsRevision {
+		t.Fatalf("review = %+v, want designed scene to pass", review)
+	}
+	if review.Score < 90 {
+		t.Fatalf("review = %+v, want high score", review)
 	}
 }
 
@@ -231,6 +572,12 @@ func TestValidateGeneratedPPTContentAcceptsHTMLDeckAndRejectsScripts(t *testing.
 <body><main class="deck"><section class="slide cover"></section></main></body></html>`
 	if err := validateGeneratedPPTContent(invalid); err == nil {
 		t.Fatalf("validateGeneratedPPTContent(script html) = nil, want error")
+	}
+
+	diagnostic := `<!doctype html>
+<html lang="ko"><body><main class="deck"><section class="slide cover"><p>%!d(BADINDEX)</p></section></main></body></html>`
+	if err := validateGeneratedPPTContent(diagnostic); err == nil {
+		t.Fatalf("validateGeneratedPPTContent(format diagnostic html) = nil, want error")
 	}
 }
 

@@ -3,6 +3,7 @@ package backend
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -142,6 +143,51 @@ func flattenMessageText(message llms.MessageContent) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
+func extractDataURLBase64(value string) (string, bool) {
+	trimmed := strings.TrimSpace(value)
+	if !strings.HasPrefix(strings.ToLower(trimmed), "data:image/") {
+		return "", false
+	}
+	comma := strings.Index(trimmed, ",")
+	if comma < 0 || !strings.Contains(strings.ToLower(trimmed[:comma]), ";base64") {
+		return "", false
+	}
+	encoded := strings.TrimSpace(trimmed[comma+1:])
+	return encoded, encoded != ""
+}
+
+func messageTextAndOllamaImages(message llms.MessageContent) (string, []string) {
+	lines := make([]string, 0, len(message.Parts))
+	images := make([]string, 0)
+	for _, part := range message.Parts {
+		switch value := part.(type) {
+		case llms.TextContent:
+			text := strings.TrimSpace(sanitizeUTF8Text(value.Text))
+			if text != "" {
+				lines = append(lines, text)
+			}
+		case llms.ImageURLContent:
+			if encoded, ok := extractDataURLBase64(value.URL); ok {
+				images = append(images, encoded)
+			} else {
+				lines = append(lines, sanitizeUTF8Text(fmt.Sprintf("[image: %s]", value.URL)))
+			}
+		case llms.BinaryContent:
+			if strings.HasPrefix(strings.ToLower(value.MIMEType), "image/") && len(value.Data) > 0 {
+				images = append(images, base64.StdEncoding.EncodeToString(value.Data))
+			} else {
+				lines = append(lines, fmt.Sprintf("[binary content: %s, %d bytes]", value.MIMEType, len(value.Data)))
+			}
+		default:
+			text := strings.TrimSpace(flattenContentPart(part))
+			if text != "" {
+				lines = append(lines, text)
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n")), images
+}
+
 func buildCodexTranscript(messages []llms.MessageContent) string {
 	var builder strings.Builder
 	builder.WriteString("You are a text-only assistant embedded in another application.\n")
@@ -178,8 +224,9 @@ func mapRoleToOpenAI(role llms.ChatMessageType) string {
 }
 
 type localHTTPChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string   `json:"role"`
+	Content any      `json:"content"`
+	Images  []string `json:"images,omitempty"`
 }
 
 type ollamaChatCompletionRequest struct {
@@ -251,9 +298,11 @@ func (m *OllamaHTTPModel) GenerateContent(ctx context.Context, messages []llms.M
 	opts := buildCallOptions(options...)
 	requestMessages := make([]localHTTPChatMessage, 0, len(messages))
 	for _, message := range messages {
+		content, images := messageTextAndOllamaImages(message)
 		requestMessages = append(requestMessages, localHTTPChatMessage{
 			Role:    mapRoleToOpenAI(message.Role),
-			Content: flattenMessageText(message),
+			Content: content,
+			Images:  images,
 		})
 	}
 

@@ -1,7 +1,15 @@
 .PHONY: build run test clean fmt vet lint help
 
 # Binary name
-BINARY_NAME=armynotebook
+BINARY_NAME ?= notex
+
+ifeq ($(OS),Windows_NT)
+EXE_EXT ?= .exe
+else
+EXE_EXT ?=
+endif
+
+BINARY_PATH := ./$(BINARY_NAME)$(EXE_EXT)
 
 # Go parameters
 GOCMD=go
@@ -13,14 +21,14 @@ GOVET=go vet
 
 # Build the application
 build:
-	@echo "Building $(BINARY_NAME)..."
-	$(GOBUILD) -o $(BINARY_NAME) backend/*.go
-	@echo "Build complete: $(BINARY_NAME)"
+	@echo "Building $(BINARY_PATH)..."
+	$(GOBUILD) -o $(BINARY_PATH) .
+	@echo "Build complete: $(BINARY_PATH)"
 
 # Run the application in server mode
 run:
 	@echo "Starting $(BINARY_NAME) server..."
-	$(GORUN) backend/*.go -server
+	$(GORUN) . -server
 
 # Run tests
 test:
@@ -65,7 +73,7 @@ check: fmt-check vet lint
 # Clean build artifacts
 clean:
 	@echo "Cleaning..."
-	rm -f $(BINARY_NAME)
+	rm -f ./notex ./notex.exe ./armynotebook ./armynotebook.exe
 	rm -f coverage.out coverage.html
 	rm -rf data/
 	@echo "Clean complete"
@@ -92,12 +100,12 @@ run-openai:
 		echo "Error: OPENAI_API_KEY not set"; \
 		exit 1; \
 	fi
-	$(GORUN) backend/*.go -server
+	$(GORUN) . -server
 
 # Run with Ollama
 run-ollama:
 	@echo "Starting with Ollama (default model: qwen3.5:9b)..."
-	$(GORUN) backend/*.go -server
+	$(GORUN) . -server
 
 # Show help
 help:

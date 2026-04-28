@@ -127,6 +127,9 @@ Object.assign(OpenNotebook.prototype, {
     },
 
     closeNoteTab() {
+        if (this.pptSlideEditorState) {
+            this.cleanupPptSlideEditor();
+        }
         const noteViewContainer = document.querySelector('.note-view-container');
         if (noteViewContainer) noteViewContainer.remove();
 
@@ -592,7 +595,10 @@ Object.assign(OpenNotebook.prototype, {
 
         // Rewrite image URLs for public notebooks
         const content = this.rewriteImageUrlsForPublic(note.content);
-        const renderedContent = renderMarkdownSafe(content);
+        const isHwpDocument = note.type === 'hwp_document';
+        const renderedContent = isHwpDocument
+            ? this.renderHwpFormattedDocument(note)
+            : renderMarkdownSafe(content);
 
         // 인포그래픽 오류 안내 HTML
         let infographicErrorHTML = '';
@@ -669,6 +675,7 @@ Object.assign(OpenNotebook.prototype, {
 
         const isReadOnly = Boolean(this.currentPublicToken);
         const isPinned = this.isNotePinned(note);
+        const canEditPptSlides = !isReadOnly && this.canEditPptSlides(note);
         const hwpEditorActionHTML = !isReadOnly && note.type === 'hwp_document' ? `
                             <button class="btn-hwp-note-open" id="btnOpenNoteInHwp" title="이 노트 내용을 한글 문서 편집기로 열기">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -683,8 +690,8 @@ Object.assign(OpenNotebook.prototype, {
         const hwpInlineActionHTML = !isReadOnly && note.type === 'hwp_document' ? `
                         <div class="hwp-note-bridge">
                             <div>
-                                <strong>이 노트 본문을 그대로 한글 문서 편집기로 보냅니다.</strong>
-                                <p>편집기에서 저장하면 현재 노트북 자료로 자동 추가됩니다.</p>
+                                <strong>이 노트 본문을 공무원 한글 문서 서식으로 편집기에 보냅니다.</strong>
+                                <p>제목선, 메타행, 대분류, 글머리표, 표 서식을 적용해 열고 저장하면 현재 노트북 자료로 자동 추가됩니다.</p>
                             </div>
                             <button class="btn-primary btn-sm" id="btnOpenNoteInHwpInline">한글 편집기 열기</button>
                         </div>
@@ -708,7 +715,7 @@ Object.assign(OpenNotebook.prototype, {
                                     <path d="M5 2.5h6l-1.2 3.2 2.2 2.2v1.1H8.8V13.5l-.8.8-.8-.8V9H4V7.9l2.2-2.2L5 2.5z"/>
                                 </svg>
                             </button>
-                            <button class="btn-icon" id="btnEditNote" title="노트 수정">
+                            <button class="btn-icon" id="btnEditNote" title="${canEditPptSlides ? '슬라이드 편집' : '노트 수정'}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
                                     <path d="M3 11.5V13h1.5l7-7-1.5-1.5-7 7z"/>
                                     <path d="M9.5 4.5 11 6"/>
@@ -1049,6 +1056,491 @@ Object.assign(OpenNotebook.prototype, {
         const compactCard = document.querySelector(`.compact-note-card[data-note-id="${note.id}"]`);
         if (compactCard) {
             compactCard.classList.add('selected');
+        }
+    },
+
+    canEditPptSlides(note = this.currentNote) {
+        return Boolean(note?.type === 'ppt' && this.isPptHtmlDeck(note) && !this.isPptRenderPending(note));
+    },
+
+    getPptSlideEditorTitleFromSnippet(snippet = '', fallback = '') {
+        try {
+            const doc = new DOMParser().parseFromString(`<main>${snippet}</main>`, 'text/html');
+            const titleNode = doc.querySelector('h1,h2,h3,.title,.headline,.heading,.display-title');
+            const title = String(titleNode?.textContent || '').replace(/\s+/g, ' ').trim();
+            if (title) return title;
+        } catch (error) {
+            // Fall through to fallback.
+        }
+        return fallback;
+    },
+
+    createBlankPptSlideSnippet(slideNumber = 1) {
+        const slideNo = String(slideNumber).padStart(2, '0');
+        return `
+<style>
+.slide-${slideNo}{width:1600px;height:900px;overflow:hidden;background:#f6f1e7;color:#18130f;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:86px 96px;display:grid;grid-template-rows:auto 1fr auto;gap:48px}
+.slide-${slideNo} h1{margin:0;font-size:82px;line-height:1.02;letter-spacing:0;word-break:keep-all}
+.slide-${slideNo} p{max-width:920px;margin:0;font-size:30px;line-height:1.45;word-break:keep-all}
+.slide-${slideNo} footer{display:flex;justify-content:space-between;border-top:2px solid rgba(169,4,11,.28);padding-top:20px;color:#867c6e;font-size:18px;font-weight:700}
+</style>
+<section class="slide slide-${slideNo}">
+    <header><h1>새 슬라이드</h1></header>
+    <main><p>핵심 메시지를 입력하세요.</p></main>
+    <footer><span>Notex PPT</span><span>${slideNo}</span></footer>
+</section>`.trim();
+    },
+
+    getPptSlideEditorTextNodesFromWrapper(wrapper) {
+        if (!wrapper) return [];
+        const candidates = Array.from(wrapper.querySelectorAll('h1,h2,h3,h4,p,li,strong,em,b,small,span,blockquote,dt,dd,th,td'))
+            .filter(node => {
+                if (node.closest('svg,script,style,[aria-hidden="true"]')) return false;
+                if (node.children.length > 4) return false;
+                const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+                return /[A-Za-z가-힣0-9]/.test(text) && text.length >= 2;
+            });
+        const seen = new Set();
+        return candidates.filter(node => {
+            const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+            const key = `${node.tagName}:${text}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        }).slice(0, 24);
+    },
+
+    getPptSlideEditorTextFields(snippet = '') {
+        try {
+            const doc = new DOMParser().parseFromString(`<main>${this.sanitizePptHtmlSnippet(snippet)}</main>`, 'text/html');
+            return this.getPptSlideEditorTextNodesFromWrapper(doc.body).map((node, index) => ({
+                index,
+                tag: node.tagName.toLowerCase(),
+                value: String(node.textContent || '').replace(/\s+/g, ' ').trim()
+            }));
+        } catch (error) {
+            return [];
+        }
+    },
+
+    renumberPptSlideEditorSnippets(slides = []) {
+        return slides.map((snippet, index) => {
+            const slideNo = String(index + 1).padStart(2, '0');
+            let next = String(snippet || '').trim();
+            next = next.replace(/\bslide-\d{2}\b/g, `slide-${slideNo}`);
+            return next;
+        });
+    },
+
+    openPptSlideEditor(note = this.currentNote) {
+        if (typeof window.NotexPptxEditorOpen === 'function') {
+            window.NotexPptxEditorOpen(this, note);
+            return;
+        }
+        if (!note || !this.currentNotebook || this.currentPublicToken) {
+            this.showError('현재 노트북에서만 슬라이드를 편집할 수 있습니다');
+            return;
+        }
+        if (!this.canEditPptSlides(note)) {
+            this.showWarn(this.isPptRenderPending(note)
+                ? '슬라이드 생성이 끝난 뒤 편집할 수 있습니다'
+                : 'HTML 슬라이드 덱만 슬라이드 편집기로 열 수 있습니다');
+            return;
+        }
+
+        const snippets = this.getPptHtmlSlideSnippets(note);
+        const slides = snippets.length ? snippets : [this.createBlankPptSlideSnippet(1)];
+        if (this.pptSlideEditorState) {
+            this.cleanupPptSlideEditor();
+        }
+        this.pptSlideEditorState = {
+            note: this.normalizeNote(note),
+            slides: this.renumberPptSlideEditorSnippets(slides),
+            activeIndex: 0,
+            dirty: false,
+            saveInFlight: false,
+            previewTimer: null,
+            resizeHandler: null,
+        };
+
+        const existingNoteView = document.querySelector('.note-view-container');
+        if (existingNoteView) {
+            existingNoteView.remove();
+        }
+        if (this.pptDeckObserver) {
+            this.pptDeckObserver.disconnect();
+            this.pptDeckObserver = null;
+        }
+
+        const editorHTML = `
+            <div class="note-view-container slide-editor-container">
+                <div class="note-view-header slide-editor-header">
+                    <div class="note-view-info">
+                        <span class="note-view-type">OpenPencil</span>
+                        <span class="note-view-title-text">슬라이드 편집</span>
+                        <span class="note-view-meta-text">${this.escapeHtml(note.title || '슬라이드')}</span>
+                    </div>
+                    <div class="note-view-actions">
+                        <button type="button" class="btn-secondary btn-sm" id="btnPptSlideEditorBack">돌아가기</button>
+                        <button type="button" class="btn-primary btn-sm" id="btnPptSlideEditorSave">저장</button>
+                    </div>
+                </div>
+                <div class="note-view-content slide-editor-content">
+                    <section class="open-pencil-slide-editor" data-open-pencil-local-editor>
+                        <aside class="op-slide-rail">
+                            <div class="op-panel-head">
+                                <span>Slides</span>
+                                <strong id="opSlideCount">${this.pptSlideEditorState.slides.length}</strong>
+                            </div>
+                            <div class="op-slide-list" id="opSlideList"></div>
+                            <div class="op-slide-actions">
+                                <button type="button" class="btn-secondary btn-sm" id="btnPptSlideAdd">추가</button>
+                                <button type="button" class="btn-secondary btn-sm" id="btnPptSlideDuplicate">복제</button>
+                            </div>
+                        </aside>
+                        <main class="op-canvas-panel">
+                            <div class="op-canvas-toolbar">
+                                <div>
+                                    <span class="op-kicker">Canvas</span>
+                                    <input type="text" id="opDeckTitle" class="op-title-input" maxlength="120" value="${this.escapeHtmlAttribute(note.title || '')}">
+                                </div>
+                                <div class="op-tool-group">
+                                    <button type="button" class="btn-secondary btn-sm" id="btnPptSlideMoveUp">위로</button>
+                                    <button type="button" class="btn-secondary btn-sm" id="btnPptSlideMoveDown">아래로</button>
+                                    <button type="button" class="btn-secondary btn-sm btn-danger-outline" id="btnPptSlideDelete">삭제</button>
+                                </div>
+                            </div>
+                            <div class="op-stage">
+                                <div class="op-stage-frame" id="opSlidePreviewHost"></div>
+                            </div>
+                        </main>
+                        <aside class="op-inspector">
+                            <div class="op-panel-head">
+                                <span>Inspector</span>
+                                <strong id="opActiveSlideLabel">Slide 01</strong>
+                            </div>
+                            <div class="op-inspector-section">
+                                <label class="op-field-label" for="opSlideRawEditor">HTML/CSS</label>
+                                <textarea id="opSlideRawEditor" class="op-code-editor" spellcheck="false"></textarea>
+                            </div>
+                            <div class="op-inspector-section">
+                                <div class="op-field-label">텍스트 레이어</div>
+                                <div class="op-text-fields" id="opSlideTextFields"></div>
+                            </div>
+                        </aside>
+                    </section>
+                </div>
+            </div>
+        `;
+
+        const chatWrapper = document.querySelector('.chat-messages-wrapper');
+        chatWrapper.insertAdjacentHTML('afterend', sanitizeHtml(editorHTML));
+        this.bindPptSlideEditor();
+        this.renderPptSlideEditor();
+        this.switchPanelTab('note');
+    },
+
+    bindPptSlideEditor() {
+        const state = this.pptSlideEditorState;
+        if (!state) return;
+
+        const markDirty = () => {
+            state.dirty = true;
+        };
+        const schedulePreview = () => {
+            if (state.previewTimer) {
+                clearTimeout(state.previewTimer);
+            }
+            state.previewTimer = setTimeout(() => {
+                this.refreshPptSlideEditorFrames();
+            }, 180);
+        };
+
+        state.resizeHandler = () => {
+            this.refreshPptSlideEditorFrames();
+        };
+        window.addEventListener('resize', state.resizeHandler, { passive: true });
+
+        document.getElementById('btnPptSlideEditorBack')?.addEventListener('click', () => {
+            if (state.dirty && !confirm('저장하지 않은 슬라이드 편집을 취소하고 돌아가시겠습니까?')) {
+                return;
+            }
+            this.cleanupPptSlideEditor();
+            this.viewNote(this.currentNote);
+        });
+
+        document.getElementById('btnPptSlideEditorSave')?.addEventListener('click', () => this.savePptSlideEditor());
+        document.getElementById('opDeckTitle')?.addEventListener('input', markDirty);
+
+        document.getElementById('btnPptSlideAdd')?.addEventListener('click', () => {
+            const insertAt = state.activeIndex + 1;
+            state.slides.splice(insertAt, 0, this.createBlankPptSlideSnippet(insertAt + 1));
+            state.slides = this.renumberPptSlideEditorSnippets(state.slides);
+            state.activeIndex = insertAt;
+            markDirty();
+            this.renderPptSlideEditor();
+        });
+
+        document.getElementById('btnPptSlideDuplicate')?.addEventListener('click', () => {
+            const copy = state.slides[state.activeIndex] || this.createBlankPptSlideSnippet(state.activeIndex + 1);
+            state.slides.splice(state.activeIndex + 1, 0, copy);
+            state.slides = this.renumberPptSlideEditorSnippets(state.slides);
+            state.activeIndex += 1;
+            markDirty();
+            this.renderPptSlideEditor();
+        });
+
+        document.getElementById('btnPptSlideDelete')?.addEventListener('click', () => {
+            if (state.slides.length <= 1) {
+                this.showWarn('슬라이드는 최소 1장 필요합니다');
+                return;
+            }
+            state.slides.splice(state.activeIndex, 1);
+            state.slides = this.renumberPptSlideEditorSnippets(state.slides);
+            state.activeIndex = Math.min(state.activeIndex, state.slides.length - 1);
+            markDirty();
+            this.renderPptSlideEditor();
+        });
+
+        document.getElementById('btnPptSlideMoveUp')?.addEventListener('click', () => {
+            if (state.activeIndex <= 0) return;
+            const current = state.slides.splice(state.activeIndex, 1)[0];
+            state.activeIndex -= 1;
+            state.slides.splice(state.activeIndex, 0, current);
+            state.slides = this.renumberPptSlideEditorSnippets(state.slides);
+            markDirty();
+            this.renderPptSlideEditor();
+        });
+
+        document.getElementById('btnPptSlideMoveDown')?.addEventListener('click', () => {
+            if (state.activeIndex >= state.slides.length - 1) return;
+            const current = state.slides.splice(state.activeIndex, 1)[0];
+            state.activeIndex += 1;
+            state.slides.splice(state.activeIndex, 0, current);
+            state.slides = this.renumberPptSlideEditorSnippets(state.slides);
+            markDirty();
+            this.renderPptSlideEditor();
+        });
+
+        const rawEditor = document.getElementById('opSlideRawEditor');
+        rawEditor?.addEventListener('input', (event) => {
+            state.slides[state.activeIndex] = event.target.value;
+            markDirty();
+            schedulePreview();
+        });
+        rawEditor?.addEventListener('blur', () => this.renderPptSlideEditorInspector());
+    },
+
+    cleanupPptSlideEditor() {
+        const state = this.pptSlideEditorState;
+        if (state?.previewTimer) {
+            clearTimeout(state.previewTimer);
+        }
+        if (state?.resizeHandler) {
+            window.removeEventListener('resize', state.resizeHandler);
+        }
+        this.pptSlideEditorState = null;
+    },
+
+    renderPptSlideEditor() {
+        this.renderPptSlideEditorSlideList();
+        this.renderPptSlideEditorInspector();
+        this.refreshPptSlideEditorFrames();
+    },
+
+    renderPptSlideEditorSlideList() {
+        const state = this.pptSlideEditorState;
+        const list = document.getElementById('opSlideList');
+        const count = document.getElementById('opSlideCount');
+        if (!state || !list) return;
+
+        if (count) {
+            count.textContent = String(state.slides.length);
+        }
+
+        list.innerHTML = state.slides.map((snippet, index) => {
+            const title = this.getPptSlideEditorTitleFromSnippet(snippet, `Slide ${String(index + 1).padStart(2, '0')}`);
+            return `
+                <button type="button" class="op-slide-thumb ${index === state.activeIndex ? 'active' : ''}" data-op-slide-index="${index}">
+                    <span class="op-slide-thumb-no">${String(index + 1).padStart(2, '0')}</span>
+                    <span class="op-slide-thumb-frame" data-op-slide-thumb-frame="${index}"></span>
+                    <strong>${this.escapeHtml(title)}</strong>
+                </button>
+            `;
+        }).join('');
+
+        list.querySelectorAll('[data-op-slide-index]').forEach(button => {
+            button.addEventListener('click', () => {
+                const nextIndex = Number(button.dataset.opSlideIndex);
+                if (!Number.isFinite(nextIndex)) return;
+                state.activeIndex = nextIndex;
+                this.renderPptSlideEditor();
+            });
+        });
+    },
+
+    renderPptSlideEditorInspector() {
+        const state = this.pptSlideEditorState;
+        if (!state) return;
+
+        const index = state.activeIndex;
+        const snippet = state.slides[index] || '';
+        const label = document.getElementById('opActiveSlideLabel');
+        const rawEditor = document.getElementById('opSlideRawEditor');
+        const fieldsHost = document.getElementById('opSlideTextFields');
+
+        if (label) {
+            label.textContent = `Slide ${String(index + 1).padStart(2, '0')}`;
+        }
+        if (rawEditor && rawEditor.value !== snippet) {
+            rawEditor.value = snippet;
+        }
+        if (!fieldsHost) return;
+
+        const fields = this.getPptSlideEditorTextFields(snippet);
+        fieldsHost.innerHTML = fields.length ? fields.map(field => `
+            <label class="op-text-field">
+                <span>${this.escapeHtml(field.tag.toUpperCase())}</span>
+                <textarea data-op-text-field="${field.index}" rows="${field.value.length > 80 ? 3 : 2}">${this.escapeHtml(field.value)}</textarea>
+            </label>
+        `).join('') : `
+            <div class="op-empty-text-fields">편집 가능한 텍스트 레이어가 없습니다</div>
+        `;
+
+        fieldsHost.querySelectorAll('[data-op-text-field]').forEach(input => {
+            input.addEventListener('input', (event) => {
+                const fieldIndex = Number(event.target.dataset.opTextField);
+                this.updatePptSlideEditorTextField(fieldIndex, event.target.value);
+            });
+        });
+    },
+
+    updatePptSlideEditorTextField(fieldIndex, value) {
+        const state = this.pptSlideEditorState;
+        if (!state || !Number.isFinite(fieldIndex)) return;
+
+        try {
+            const doc = new DOMParser().parseFromString(`<main>${state.slides[state.activeIndex] || ''}</main>`, 'text/html');
+            const wrapper = doc.body;
+            const nodes = this.getPptSlideEditorTextNodesFromWrapper(wrapper);
+            const target = nodes[fieldIndex];
+            if (!target) return;
+            target.textContent = value;
+            state.slides[state.activeIndex] = wrapper.querySelector('main')?.innerHTML?.trim() || wrapper.innerHTML.trim();
+            state.dirty = true;
+
+            const rawEditor = document.getElementById('opSlideRawEditor');
+            if (rawEditor) {
+                rawEditor.value = state.slides[state.activeIndex];
+            }
+            this.refreshPptSlideEditorFrames();
+        } catch (error) {
+            console.warn('failed to update slide text field:', error);
+        }
+    },
+
+    mountPptSlideEditorFrame(host, snippet = '', title = '', slideNumber = 1) {
+        if (!host) return;
+        host.innerHTML = '';
+        const frame = document.createElement('iframe');
+        frame.className = 'op-slide-frame';
+        frame.setAttribute('sandbox', '');
+        frame.setAttribute('title', title || 'slide preview');
+        frame.setAttribute('width', '1600');
+        frame.setAttribute('height', '900');
+        frame.srcdoc = this.buildPptHtmlSlideDocument(snippet, slideNumber);
+        host.appendChild(frame);
+        const syncScale = () => this.syncPptSlideEditorFrameScale(host, frame);
+        frame.addEventListener('load', syncScale, { once: true });
+        requestAnimationFrame(syncScale);
+    },
+
+    syncPptSlideEditorFrameScale(host, frame = host?.querySelector?.('.op-slide-frame')) {
+        if (!host || !frame) return;
+        const width = Math.max(1, host.clientWidth || host.getBoundingClientRect().width || 1600);
+        const scale = width / 1600;
+        frame.style.transform = `scale(${scale})`;
+    },
+
+    refreshPptSlideEditorFrames() {
+        const state = this.pptSlideEditorState;
+        if (!state) return;
+
+        const previewHost = document.getElementById('opSlidePreviewHost');
+        this.mountPptSlideEditorFrame(previewHost, state.slides[state.activeIndex], `Slide ${state.activeIndex + 1}`, state.activeIndex + 1);
+
+        document.querySelectorAll('[data-op-slide-thumb-frame]').forEach(host => {
+            const index = Number(host.dataset.opSlideThumbFrame);
+            if (!Number.isFinite(index)) return;
+            this.mountPptSlideEditorFrame(host, state.slides[index], `Slide ${index + 1} thumbnail`, index + 1);
+        });
+    },
+
+    async savePptSlideEditor() {
+        const state = this.pptSlideEditorState;
+        if (!state || !this.currentNotebook) return;
+        if (state.saveInFlight) return;
+
+        const title = document.getElementById('opDeckTitle')?.value.trim() || state.note.title || '슬라이드';
+        const slides = this.renumberPptSlideEditorSnippets(state.slides).filter(item => String(item || '').trim());
+        if (!slides.length) {
+            this.showError('저장할 슬라이드가 없습니다');
+            return;
+        }
+
+        const saveBtn = document.getElementById('btnPptSlideEditorSave');
+        const originalText = saveBtn?.textContent;
+        state.saveInFlight = true;
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.textContent = '저장 중...';
+        }
+
+        try {
+            const content = this.buildPptHtmlDocumentFromSnippets(slides, slides.length);
+            const metadata = {
+                ...(state.note.metadata || {}),
+                ppt_render_mode: 'html',
+                html_deck: true,
+                slide_count: slides.length,
+                generated_slide_count: slides.length,
+                processed_slide_count: slides.length,
+                failed_slide_count: 0,
+                slide_generation_progress: 100,
+                slide_generation_status: 'completed',
+                slide_generation_message: `${slides.length}개 HTML 슬라이드 덱을 편집했습니다`,
+                slide_generation_renderer: 'html-first',
+                slide_generation_artifact: 'self-contained-html',
+                slide_generation_edit_mode: 'open-pencil-local',
+                slide_generation_editor: 'open-pencil-local',
+                slide_generation_edited_at: new Date().toISOString(),
+                slides: Array.from({ length: slides.length }, () => ''),
+            };
+            delete metadata.image_error;
+            delete metadata.html_slides;
+
+            const updated = await this.api(`/notebooks/${this.currentNotebook.id}/notes/${state.note.id}`, {
+                method: 'PUT',
+                body: JSON.stringify({
+                    title,
+                    content,
+                    metadata
+                })
+            });
+
+            const normalized = this.upsertNoteState(updated);
+            this.cleanupPptSlideEditor();
+            await this.viewNote(normalized);
+            this.setStatus('슬라이드 편집 내용을 저장했습니다');
+            this.showToast('슬라이드가 업데이트되었습니다', 'success');
+        } catch (error) {
+            this.showError(`슬라이드 저장 실패: ${error.message}`);
+        } finally {
+            state.saveInFlight = false;
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.textContent = originalText || '저장';
+            }
         }
     },
 
@@ -1883,6 +2375,10 @@ Object.assign(OpenNotebook.prototype, {
 
     startEditingCurrentNote() {
         if (!this.currentNote) return;
+        if (this.canEditPptSlides(this.currentNote)) {
+            this.openPptSlideEditor(this.currentNote);
+            return;
+        }
 
         const editForm = document.getElementById('noteEditForm');
         const renderShell = document.getElementById('noteRenderShell');

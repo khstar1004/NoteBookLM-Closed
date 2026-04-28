@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -37,14 +38,17 @@ func init() {
 		golog.Errorf("failed to create logs directory: %v", err)
 	}
 
-	// Setup log rotation
+	// Setup log rotation. Windows without developer-mode/admin privileges cannot
+	// create the convenience symlink used by file-rotatelogs.
 	logFiles := "./logs/audit.log.%Y%m%d"
-	writer, err := rotatelogs.New(
-		logFiles,
-		rotatelogs.WithLinkName("./logs/audit.log"),
-		rotatelogs.WithMaxAge(time.Duration(7)*24*time.Hour),
-		rotatelogs.WithRotationTime(24*time.Hour),
-	)
+	options := []rotatelogs.Option{
+		rotatelogs.WithMaxAge(time.Duration(7) * 24 * time.Hour),
+		rotatelogs.WithRotationTime(24 * time.Hour),
+	}
+	if runtime.GOOS != "windows" {
+		options = append(options, rotatelogs.WithLinkName("./logs/audit.log"))
+	}
+	writer, err := rotatelogs.New(logFiles, options...)
 	if err != nil {
 		golog.Errorf("failed to create rotatelogs writer: %v", err)
 		auditLogger.SetOutput(os.Stdout)

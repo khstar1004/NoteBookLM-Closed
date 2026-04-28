@@ -85,8 +85,9 @@ func TestOllamaHTTPModelDisablesThinkingAndSetsNumPredict(t *testing.T) {
 		Model    string `json:"model"`
 		Think    *bool  `json:"think"`
 		Messages []struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
+			Role    string   `json:"role"`
+			Content string   `json:"content"`
+			Images  []string `json:"images"`
 		} `json:"messages"`
 		Options struct {
 			NumPredict int `json:"num_predict"`
@@ -137,6 +138,54 @@ func TestOllamaHTTPModelDisablesThinkingAndSetsNumPredict(t *testing.T) {
 	}
 	if len(captured.Messages) != 1 || captured.Messages[0].Role != "user" {
 		t.Fatalf("request messages = %#v, want one user message", captured.Messages)
+	}
+}
+
+func TestOllamaHTTPModelSendsImageParts(t *testing.T) {
+	var captured struct {
+		Messages []struct {
+			Role    string   `json:"role"`
+			Content string   `json:"content"`
+			Images  []string `json:"images"`
+		} `json:"messages"`
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+			t.Fatalf("Decode() error = %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"OK"},"done":true}`))
+	}))
+	defer server.Close()
+
+	model, err := NewOllamaHTTPModel(Config{
+		OllamaBaseURL: server.URL,
+		OllamaModel:   "qwen3.5:9b",
+	})
+	if err != nil {
+		t.Fatalf("NewOllamaHTTPModel() error = %v", err)
+	}
+
+	_, err = model.GenerateContent(context.Background(), []llms.MessageContent{{
+		Role: llms.ChatMessageTypeHuman,
+		Parts: []llms.ContentPart{
+			llms.TextContent{Text: "이 슬라이드를 평가해"},
+			llms.BinaryContent{MIMEType: "image/png", Data: []byte{1, 2, 3, 4}},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("GenerateContent() error = %v", err)
+	}
+
+	if len(captured.Messages) != 1 {
+		t.Fatalf("messages = %#v, want one message", captured.Messages)
+	}
+	if captured.Messages[0].Content != "이 슬라이드를 평가해" {
+		t.Fatalf("content = %q", captured.Messages[0].Content)
+	}
+	if len(captured.Messages[0].Images) != 1 || captured.Messages[0].Images[0] != "AQIDBA==" {
+		t.Fatalf("images = %#v, want base64 image payload", captured.Messages[0].Images)
 	}
 }
 

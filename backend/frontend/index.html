@@ -7,9 +7,10 @@
     <link rel="icon" type="image/svg+xml" href="/static/army-center-logo.svg?v=1">
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard/dist/web/static/pretendard.css">
-    <link rel="stylesheet" href="/static/style.css?v=41">
+    <link rel="stylesheet" href="/static/style.css?v=46">
     <link rel="stylesheet" href="/static/editorial-redesign.css?v=6">
     <link rel="stylesheet" href="/static/professional-ui.css?v=10">
+    <link rel="stylesheet" href="/static/pptx-editor.css?v=8">
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -553,7 +554,7 @@
                 <span class="footer-stats" id="footerStats">0 자료 · 0 노트</span>
             </div>
             <div class="footer-credit">
-                Powered by ArmyNotebook
+                Powered by ArmyAicenter
             </div>
         </footer>
     </div>
@@ -702,7 +703,7 @@
                 <section class="transform-setup-section" id="transformSetupTemplateSection" hidden>
                     <div class="transform-setup-section-header">
                         <span class="transform-setup-label" id="transformSetupTemplateLabel">템플릿</span>
-                        <span class="transform-setup-helper-kicker">자료 성격별 시각 규칙</span>
+                        <span class="transform-setup-helper-kicker" id="transformSetupTemplateHelper">자료 성격별 시각 규칙</span>
                     </div>
                     <div class="transform-template-shell">
                         <div class="transform-template-list-panel">
@@ -1180,12 +1181,14 @@
         </div>
     </template>
 
-    <script src="/static/app-core.js?v=2"></script>
+    <script src="/static/app-core.js?v=3"></script>
     <script src="/static/resource-previewers.js?v=1"></script>
     <script src="/static/rhwp-editor.js?v=1"></script>
     <script src="/static/resource-tabs.js?v=1"></script>
-    <script src="/static/app.js?v=48"></script>
+    <script src="/static/app.js?v=56"></script>
     <script src="/static/app-auth-share.js?v=1"></script>
-    <script src="/static/app-notes.js?v=8"></script>
+    <script src="/static/app-notes.js?v=11"></script>
+    <script src="/static/vendor/fabric.min.js?v=5.3.0"></script>
+    <script src="/static/pptx-editor.js?v=15"></script>
 </body>
 </html>

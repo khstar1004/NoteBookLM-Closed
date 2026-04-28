@@ -136,6 +136,21 @@ func writtenArtifactQualityPrompt() string {
 	return mustPromptFile("common_written_artifact.md")
 }
 
+func hwpPublicOfficialTemplatePrompt() string {
+	return mustPromptFile("hwp_public_official_template.md")
+}
+
+func hwpMilitaryTemplatePrompt() string {
+	return mustPromptFile("hwp_military_template.md")
+}
+
+func hwpTemplateContractPrompt() string {
+	return strings.Join([]string{
+		hwpPublicOfficialTemplatePrompt(),
+		hwpMilitaryTemplatePrompt(),
+	}, "\n\n")
+}
+
 func learningArtifactQualityPrompt() string {
 	return mustPromptFile("common_learning_artifact.md")
 }
@@ -178,8 +193,9 @@ func outlinePrompt() string {
 
 func hwpDocumentPrompt() string {
 	return renderPromptFile("hwp_document.md", map[string]string{
-		"source_grounding": sourceGroundingPrompt(),
-		"written_quality":  writtenArtifactQualityPrompt(),
+		"source_grounding":      sourceGroundingPrompt(),
+		"written_quality":       writtenArtifactQualityPrompt(),
+		"hwp_template_contract": hwpTemplateContractPrompt(),
 	})
 }
 
@@ -301,12 +317,63 @@ func pptHTMLQualityGatePrompt() string {
 	return mustPromptFile("ppt_html_quality_gate.md")
 }
 
+func pptDeckDesignReferencePrompt() string {
+	return strings.TrimSpace(`
+## 슬라이드 덱 디자인 레퍼런스 적용 규칙
+- HTML이 원본 산출물입니다. PDF/PPTX는 나중의 파생물이라고 가정하고, 최종 HTML/CSS 자체가 완성된 슬라이드 작품이어야 합니다.
+- 텍스트를 안전한 고정 목록 구조에 끼워 넣지 마세요. 각 장은 이 장의 내용에 맞는 독립적인 장면, 그리드, 시각 주인공을 직접 설계해야 합니다.
+- 먼저 덱 시스템을 유지하세요: 최대 2개 배경 계열, 2개 이하 글꼴 역할, 반복되는 masthead/footer 또는 레일, 일관된 번호/출처 규칙을 사용합니다.
+- 하지만 모든 장이 같은 모양이면 실패입니다. 표지, 구조도, 대형 숫자, 타임라인, 증빙 보드, 비교 매트릭스, 큰 인용/선언, 결론 장면을 의도적으로 순환시키세요.
+- 한 장에는 1개 핵심 메시지와 2~4개 보조점만 둡니다. 5개 이상을 같은 크기 카드로 나열하지 말고, 핵심만 크게 만들고 나머지는 작은 배경 힌트로 낮추세요.
+- 시각 주인공을 반드시 하나 정하세요: 거대한 타이포그래피, 문서 스택, 지도/좌표 그리드, 데이터 축, before/after 비교, 시스템 노드맵, 대형 인용문, 표/차트 플레이스홀더 중 하나입니다.
+- 스케일을 지키세요. 제목은 60~120px 체감, 히어로 문자는 140px 이상 가능, 본문은 24px 미만처럼 보이면 실패입니다.
+- 공간 호흡을 남기세요. 정보가 많아도 꽉 채운 표가 아니라 주인공, 보조 근거, 출처 레일의 위계를 나눠야 합니다.
+- 화면에 포맷 문자열이나 내부 오류 문구를 절대 쓰지 마세요. %d, %s, %!d(BADINDEX), %!s(MISSING), BADINDEX 같은 문자열은 페이지 번호나 라벨로 쓰면 실패입니다.
+- 레퍼런스 이름, 제작 메모, 설계 설명은 화면에 노출하지 말고 디자인 판단으로만 반영하세요.
+`)
+}
+
+func pptPresentationComponentLibraryPrompt() string {
+	return mustPromptFile("ppt_component_library.md")
+}
+
+func pptPresentationElementLibraryPrompt() string {
+	return mustPromptFile("ppt_element_library.md")
+}
+
 type pptHTMLSlidePlan struct {
 	Role       string
 	Layout     string
 	VisualLead string
 	Density    string
 	Rhythm     string
+}
+
+type pptHTMLDeckPlan struct {
+	Title        string              `json:"deck_title"`
+	Audience     string              `json:"audience"`
+	Thesis       string              `json:"deck_thesis"`
+	StoryArc     string              `json:"story_arc"`
+	DesignSystem string              `json:"design_system"`
+	SourceDigest []string            `json:"source_digest"`
+	KeyFacts     []string            `json:"key_facts"`
+	Slides       []pptHTMLSlideBrief `json:"slides"`
+}
+
+type pptHTMLSlideBrief struct {
+	Number          int      `json:"number"`
+	Role            string   `json:"role"`
+	Title           string   `json:"title"`
+	CoreMessage     string   `json:"core_message"`
+	SpeakerTakeaway string   `json:"speaker_takeaway"`
+	Evidence        []string `json:"evidence"`
+	SourceAnchors   []string `json:"source_anchors"`
+	ContentBudget   string   `json:"content_budget"`
+	VisualLead      string   `json:"visual_lead"`
+	VisualHierarchy string   `json:"visual_hierarchy"`
+	LayoutHint      string   `json:"layout_hint"`
+	Transition      string   `json:"transition"`
+	Avoid           string   `json:"avoid"`
 }
 
 func pptHTMLSlidePlanFor(slideNumber, totalSlides int) pptHTMLSlidePlan {
@@ -381,8 +448,242 @@ func pptHTMLSlidePlanFor(slideNumber, totalSlides int) pptHTMLSlidePlan {
 	}
 }
 
-func buildPPTHTMLSlidePrompt(req TransformationRequest, style pptTemplateStyle, sourceContext, previousContext string, slideNumber, totalSlides int) string {
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func fallbackPPTHTMLSlideBrief(slideNumber, totalSlides int) pptHTMLSlideBrief {
 	plan := pptHTMLSlidePlanFor(slideNumber, totalSlides)
+	title := fmt.Sprintf("슬라이드 %02d 핵심 장면", slideNumber)
+	if slideNumber <= 1 {
+		title = "덱의 핵심 주제 선언"
+	} else if totalSlides > 1 && slideNumber == totalSlides {
+		title = "최종 판단과 다음 행동"
+	}
+	return pptHTMLSlideBrief{
+		Number:          slideNumber,
+		Role:            plan.Role,
+		Title:           title,
+		CoreMessage:     "자료 전체에서 이 순서에 맞는 하나의 핵심 메시지만 뽑아 발표 장면으로 만듭니다.",
+		SpeakerTakeaway: "발표자가 이 장에서 청중에게 남길 한 문장 판단을 분명히 합니다.",
+		Evidence:        []string{"원문 자료의 사실, 수치, 날짜, 고유명사를 우선 사용합니다."},
+		SourceAnchors:   []string{"원문 자료에서 확인되는 문구와 숫자만 사용합니다."},
+		ContentBudget:   "제목 18~28자, 리드 1문장, 보조 근거 2~3개, 화면 본문 총 220자 이내",
+		VisualLead:      plan.VisualLead,
+		VisualHierarchy: "큰 주인공 1개, 보조 근거 2~3개, 출처/맥락은 작은 레일로 낮춥니다.",
+		LayoutHint:      plan.Layout,
+		Transition:      plan.Rhythm,
+		Avoid:           "같은 크기 번호 행 목록, 프롬프트 라벨, 내부 제작 메모, 자료에 없는 임의 주장",
+	}
+}
+
+func (plan pptHTMLDeckPlan) briefFor(slideNumber, totalSlides int) pptHTMLSlideBrief {
+	hasNumberedBriefs := false
+	for _, brief := range plan.Slides {
+		if brief.Number == slideNumber {
+			return mergePPTHTMLSlideBrief(brief, fallbackPPTHTMLSlideBrief(slideNumber, totalSlides), slideNumber)
+		}
+		if brief.Number > 0 {
+			hasNumberedBriefs = true
+		}
+	}
+	if hasNumberedBriefs {
+		return fallbackPPTHTMLSlideBrief(slideNumber, totalSlides)
+	}
+	index := slideNumber - 1
+	if index >= 0 && index < len(plan.Slides) {
+		return mergePPTHTMLSlideBrief(plan.Slides[index], fallbackPPTHTMLSlideBrief(slideNumber, totalSlides), slideNumber)
+	}
+	return fallbackPPTHTMLSlideBrief(slideNumber, totalSlides)
+}
+
+func mergePPTHTMLSlideBrief(primary, fallback pptHTMLSlideBrief, slideNumber int) pptHTMLSlideBrief {
+	if primary.Number <= 0 {
+		primary.Number = slideNumber
+	}
+	primary.Role = firstNonEmptyString(primary.Role, fallback.Role)
+	primary.Title = firstNonEmptyString(primary.Title, fallback.Title)
+	primary.CoreMessage = firstNonEmptyString(primary.CoreMessage, fallback.CoreMessage)
+	primary.SpeakerTakeaway = firstNonEmptyString(primary.SpeakerTakeaway, fallback.SpeakerTakeaway)
+	if len(primary.Evidence) == 0 {
+		primary.Evidence = append([]string(nil), fallback.Evidence...)
+	}
+	if len(primary.SourceAnchors) == 0 {
+		primary.SourceAnchors = append([]string(nil), fallback.SourceAnchors...)
+	}
+	primary.ContentBudget = firstNonEmptyString(primary.ContentBudget, fallback.ContentBudget)
+	primary.VisualLead = firstNonEmptyString(primary.VisualLead, fallback.VisualLead)
+	primary.VisualHierarchy = firstNonEmptyString(primary.VisualHierarchy, fallback.VisualHierarchy)
+	primary.LayoutHint = firstNonEmptyString(primary.LayoutHint, fallback.LayoutHint)
+	primary.Transition = firstNonEmptyString(primary.Transition, fallback.Transition)
+	primary.Avoid = firstNonEmptyString(primary.Avoid, fallback.Avoid)
+	return primary
+}
+
+func pptHTMLDeckPlanBlock(plan pptHTMLDeckPlan, totalSlides int) string {
+	var builder strings.Builder
+	builder.WriteString("- 덱 제목: ")
+	builder.WriteString(firstNonEmptyString(plan.Title, "자료 기반 HTML 슬라이드 덱"))
+	builder.WriteString("\n- 청중/상황: ")
+	builder.WriteString(firstNonEmptyString(plan.Audience, "자료를 빠르게 판단해야 하는 내부 브리핑 청중"))
+	builder.WriteString("\n- 핵심 논지: ")
+	builder.WriteString(firstNonEmptyString(plan.Thesis, "자료 전체의 핵심 주장과 근거를 슬라이드별로 분담합니다."))
+	builder.WriteString("\n- 서사 흐름: ")
+	builder.WriteString(firstNonEmptyString(plan.StoryArc, "문제 제기에서 구조, 근거, 판단, 결론으로 이어지는 흐름"))
+	builder.WriteString("\n- 디자인 시스템: ")
+	builder.WriteString(firstNonEmptyString(plan.DesignSystem, "선택 템플릿의 DNA를 유지하되 슬라이드마다 시각 주인공을 다르게 둡니다."))
+	if digest := bulletBlock(plan.SourceDigest); digest != "" {
+		builder.WriteString("\n- 자료 요지:\n")
+		builder.WriteString(digest)
+	}
+	if facts := bulletBlock(plan.KeyFacts); facts != "" {
+		builder.WriteString("- 핵심 사실/수치:\n")
+		builder.WriteString(facts)
+	}
+	builder.WriteString("\n- 전체 슬라이드 설계:\n")
+	if len(plan.Slides) == 0 {
+		for i := 1; i <= totalSlides; i++ {
+			brief := fallbackPPTHTMLSlideBrief(i, totalSlides)
+			builder.WriteString(fmt.Sprintf("  %02d. %s / %s / %s\n", i, brief.Role, brief.Title, brief.VisualLead))
+		}
+		return builder.String()
+	}
+	limit := len(plan.Slides)
+	if totalSlides > 0 && limit > totalSlides {
+		limit = totalSlides
+	}
+	for i := 0; i < limit; i++ {
+		brief := mergePPTHTMLSlideBrief(plan.Slides[i], fallbackPPTHTMLSlideBrief(i+1, totalSlides), i+1)
+		builder.WriteString(fmt.Sprintf("  %02d. %s / %s / %s\n", brief.Number, brief.Role, brief.Title, brief.VisualLead))
+	}
+	return builder.String()
+}
+
+func pptHTMLSlideBriefBlock(brief pptHTMLSlideBrief) string {
+	var builder strings.Builder
+	builder.WriteString(fmt.Sprintf("- 번호: %02d\n", brief.Number))
+	builder.WriteString("- 역할: ")
+	builder.WriteString(brief.Role)
+	builder.WriteString("\n- 화면 제목 후보: ")
+	builder.WriteString(brief.Title)
+	builder.WriteString("\n- 핵심 메시지: ")
+	builder.WriteString(brief.CoreMessage)
+	builder.WriteString("\n- 발표자 takeaway: ")
+	builder.WriteString(brief.SpeakerTakeaway)
+	builder.WriteString("\n- 근거/소재:\n")
+	if evidence := bulletBlock(brief.Evidence); evidence != "" {
+		builder.WriteString(evidence)
+	} else {
+		builder.WriteString("- 원문 자료에서 확인되는 사실만 사용합니다.\n")
+	}
+	builder.WriteString("- 원문 앵커:\n")
+	if anchors := bulletBlock(brief.SourceAnchors); anchors != "" {
+		builder.WriteString(anchors)
+	} else {
+		builder.WriteString("- 자료에서 직접 확인되는 문구와 숫자만 화면에 씁니다.\n")
+	}
+	builder.WriteString("- 화면 분량 예산: ")
+	builder.WriteString(brief.ContentBudget)
+	builder.WriteString("\n")
+	builder.WriteString("- 시각 주인공: ")
+	builder.WriteString(brief.VisualLead)
+	builder.WriteString("\n- 시각 위계: ")
+	builder.WriteString(brief.VisualHierarchy)
+	builder.WriteString("\n- 구도 힌트: ")
+	builder.WriteString(brief.LayoutHint)
+	builder.WriteString("\n- 앞뒤 흐름: ")
+	builder.WriteString(brief.Transition)
+	builder.WriteString("\n- 피해야 할 것: ")
+	builder.WriteString(brief.Avoid)
+	builder.WriteString("\n")
+	return builder.String()
+}
+
+func buildPPTHTMLDeckPlanPrompt(req TransformationRequest, style pptTemplateStyle, sourceContext string, totalSlides int) string {
+	if totalSlides <= 0 {
+		totalSlides = 6
+	}
+
+	var prompt strings.Builder
+	prompt.WriteString("당신은 발표자료 덱을 먼저 설계하는 콘텐츠 디렉터이자 아트디렉터입니다.\n")
+	prompt.WriteString("아래 자료 전체를 읽고 HTML 슬라이드 생성 전에 사용할 덱 플랜 JSON을 만드세요. 실제 슬라이드 HTML은 아직 만들지 않습니다.\n\n")
+	prompt.WriteString("출력 규칙:\n")
+	prompt.WriteString("- JSON 객체 하나만 출력하세요. markdown 코드블록, 설명, 주석은 금지입니다.\n")
+	prompt.WriteString("- 모든 텍스트는 한국어 발표자료 문장으로 작성하세요.\n")
+	prompt.WriteString(fmt.Sprintf("- slides 배열은 반드시 정확히 %d개여야 하며 number는 1부터 %d까지 빠짐없이 사용하세요.\n", totalSlides, totalSlides))
+	prompt.WriteString("- 각 슬라이드는 자료 전체에서 맡을 책임 범위가 달라야 합니다. 같은 구조의 번호 목록을 반복하는 플랜은 실패입니다.\n")
+	prompt.WriteString("- 자료에 없는 단정, 허위 수치, 가짜 출처, 내부 제작 메모는 금지입니다.\n")
+	prompt.WriteString("- visual_lead와 layout_hint는 실제 HTML/CSS 장면을 만들 수 있을 만큼 구체적으로 쓰세요.\n\n")
+
+	prompt.WriteString("JSON 스키마:\n")
+	prompt.WriteString(`{"deck_title":"...","audience":"...","deck_thesis":"...","story_arc":"...","design_system":"...","source_digest":["..."],"key_facts":["..."],"slides":[{"number":1,"role":"cover","title":"...","core_message":"...","speaker_takeaway":"...","evidence":["..."],"source_anchors":["..."],"content_budget":"...","visual_lead":"...","visual_hierarchy":"...","layout_hint":"...","transition":"...","avoid":"..."}]}`)
+	prompt.WriteString("\n\n")
+
+	prompt.WriteString("기획 절차:\n")
+	prompt.WriteString("1. 자료 감사: source_digest에는 자료의 큰 주제 3~5개를, key_facts에는 화면에 쓸 수 있는 날짜/수치/고유명사/비교 기준 4~8개를 뽑으세요.\n")
+	prompt.WriteString("2. 관점 결정: deck_thesis는 단순 요약 제목이 아니라 이 덱이 청중에게 설득하려는 판단이어야 합니다.\n")
+	prompt.WriteString("3. 편집 배분: 각 슬라이드는 전체 자료의 일부만 맡습니다. 같은 사실을 여러 장에 반복하지 말고, 장마다 질문과 답이 달라야 합니다.\n")
+	prompt.WriteString("4. 화면 예산: content_budget에 제목 길이, 리드 문장 수, 보조 근거 수, 총 화면 텍스트 상한을 구체적으로 적으세요.\n")
+	prompt.WriteString("5. 검증: source_anchors는 원문에서 직접 확인되는 짧은 문구/숫자만 넣고, 불확실하면 쓰지 마세요.\n\n")
+
+	prompt.WriteString("덱 플랜 작성 기준:\n")
+	prompt.WriteString("- 1장은 표지처럼 덱 전체의 판단을 선언하고, 마지막 장은 generic thank-you가 아니라 결론/다음 행동으로 끝내세요.\n")
+	prompt.WriteString("- 중간 장은 구조도, 대형 수치/키워드, 타임라인, 증빙 보드, 비교 매트릭스, 선언 장면을 의도적으로 섞으세요.\n")
+	prompt.WriteString("- 각 장의 title은 18~32자 안팎의 발표용 제목으로 줄이세요. 긴 문장형 제목을 그대로 쓰면 HTML에서 잘립니다.\n")
+	prompt.WriteString("- 각 장의 core_message는 1문장으로 제한하고, evidence는 2~3개만 넣으세요. 4개가 필요하면 한 개는 작은 출처 레일로 낮추세요.\n")
+	prompt.WriteString("- 제목과 core_message는 서로 중복하지 말고, title은 화면에서 보이는 말, core_message는 기획 의도, speaker_takeaway는 발표자가 말할 결론으로 구분하세요.\n")
+	prompt.WriteString("- layout_hint에는 '왼쪽 제목+오른쪽 카드' 같은 안전틀 대신 지도/문서/축/매트릭스/대형 타이포 등 장면 구조를 명시하세요.\n\n")
+
+	prompt.WriteString("내용 선별 금지/필수:\n")
+	prompt.WriteString("- 금지: 자료 문단을 그대로 길게 옮기기, 5개 이상 bullet, 모든 수치를 한 장에 몰아넣기, 비교 근거 없이 vs 구조 만들기.\n")
+	prompt.WriteString("- 금지: %d, %s, %!d(BADINDEX), BADINDEX 같은 포맷 문자열이나 템플릿 내부 표기.\n")
+	prompt.WriteString("- 필수: 슬라이드마다 '무엇을 보여줄지'보다 '청중이 무엇을 판단해야 하는지'를 먼저 정하세요.\n")
+	prompt.WriteString("- 필수: 화면 텍스트는 짧은 발표문으로 쓰고, 설명은 speaker_takeaway와 source_anchors로 넘기세요.\n\n")
+
+	prompt.WriteString("선택 템플릿:\n")
+	prompt.WriteString("- 이름: ")
+	prompt.WriteString(style.Name)
+	prompt.WriteString("\n- 미학: ")
+	prompt.WriteString(style.Aesthetic)
+	prompt.WriteString("\n- 배경: ")
+	prompt.WriteString(style.Background)
+	prompt.WriteString("\n")
+	prompt.WriteString(pptTemplateContractBlock(req.Style))
+	prompt.WriteString("\n")
+	prompt.WriteString(pptDeckDesignReferencePrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptPresentationComponentLibraryPrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptPresentationElementLibraryPrompt())
+	prompt.WriteString("\n\n")
+
+	if guide := strings.TrimSpace(req.Prompt); guide != "" {
+		prompt.WriteString("사용자 추가 지시:\n")
+		prompt.WriteString(guide)
+		prompt.WriteString("\n\n")
+	}
+
+	prompt.WriteString("자료:\n")
+	prompt.WriteString(sourceContext)
+
+	return prompt.String()
+}
+
+func buildPPTHTMLSlidePrompt(req TransformationRequest, style pptTemplateStyle, sourceContext, previousContext string, slideNumber, totalSlides int, deckPlan pptHTMLDeckPlan) string {
+	brief := deckPlan.briefFor(slideNumber, totalSlides)
+	fallbackPlan := pptHTMLSlidePlanFor(slideNumber, totalSlides)
+	plan := pptHTMLSlidePlan{
+		Role:       firstNonEmptyString(brief.Role, fallbackPlan.Role),
+		Layout:     firstNonEmptyString(brief.LayoutHint, fallbackPlan.Layout),
+		VisualLead: firstNonEmptyString(brief.VisualLead, fallbackPlan.VisualLead),
+		Density:    fallbackPlan.Density,
+		Rhythm:     firstNonEmptyString(brief.Transition, fallbackPlan.Rhythm),
+	}
 	paletteBlock := ""
 	for _, item := range style.Palette {
 		paletteBlock += "- " + item + "\n"
@@ -423,6 +724,12 @@ func buildPPTHTMLSlidePrompt(req TransformationRequest, style pptTemplateStyle, 
 	prompt.WriteString("- 텍스트는 반드시 최종 슬라이드 문장처럼 보이게 쓰세요. '대제목:', '포인트 1:', '레이아웃:' 같은 프롬프트 파편은 금지입니다.\n\n")
 	prompt.WriteString(pptHTMLQualityGatePrompt())
 	prompt.WriteString("\n\n")
+	prompt.WriteString(pptDeckDesignReferencePrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptPresentationComponentLibraryPrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptPresentationElementLibraryPrompt())
+	prompt.WriteString("\n\n")
 
 	prompt.WriteString("슬라이드 제작 순서와 장면 역할:\n")
 	prompt.WriteString(fmt.Sprintf("- 순서: %d/%d\n", slideNumber, totalSlides))
@@ -438,9 +745,24 @@ func buildPPTHTMLSlidePrompt(req TransformationRequest, style pptTemplateStyle, 
 	prompt.WriteString(plan.Rhythm)
 	prompt.WriteString("\n\n")
 
+	prompt.WriteString("전체 덱 플랜(자료 전체를 정리한 설계도):\n")
+	prompt.WriteString(pptHTMLDeckPlanBlock(deckPlan, totalSlides))
+	prompt.WriteString("\n이 슬라이드 brief(반드시 이 책임 범위만 구현):\n")
+	prompt.WriteString(pptHTMLSlideBriefBlock(brief))
+	prompt.WriteString("- 중요: 자료 전체를 다시 균등 요약하지 말고, 위 brief의 핵심 메시지와 근거만 시각화하세요.\n")
+	prompt.WriteString("- 중요: 이전/다음 슬라이드가 맡은 주제를 침범하지 말고 이 장의 역할을 완성하세요.\n\n")
+
+	prompt.WriteString("화면 카피 작성 규칙:\n")
+	prompt.WriteString("- title은 brief.title을 그대로 복사해도 길면 18~28자 안쪽으로 다시 압축하세요. 긴 명사구는 2줄 이하가 되도록 핵심 단어만 남깁니다.\n")
+	prompt.WriteString("- h1에는 title 또는 그보다 더 짧은 문구만 넣고, core_message는 lead 한 문장으로 분리하세요.\n")
+	prompt.WriteString("- evidence는 2~3개만 화면에 큰 글자로 쓰세요. source_anchors는 작은 출처/근거 레일에만 씁니다.\n")
+	prompt.WriteString("- 한 장의 보이는 한국어 텍스트 총량은 220자 이내를 목표로 하세요. 넘치면 근거를 합치거나 다음 장으로 넘기세요.\n")
+	prompt.WriteString("- 포맷 문자열, 내부 변수명, BADINDEX, 영어 레퍼런스 라벨은 화면에 절대 쓰지 마세요.\n\n")
+
 	prompt.WriteString("고급 HTML 슬라이드 제작 규칙:\n")
 	prompt.WriteString("- HTML이 원본 산출물입니다. PDF/PPTX는 나중의 파생물이라고 가정하고, 브라우저에서 보이는 완성도를 최우선으로 하세요.\n")
 	prompt.WriteString("- 한 장은 독립 HTML 파일처럼 생각하세요. 다른 장의 CSS나 공통 컴포넌트에 기대지 말고, 이 장만 열어도 완성작이어야 합니다.\n")
+	prompt.WriteString("- 이 슬라이드는 안전 텍스트틀이 아니라 디자인 산출물입니다. 제목과 bullet을 정해진 행 목록에 꽂는 방식은 실패입니다.\n")
 	prompt.WriteString("- 먼저 디자인 시스템을 상상하세요: 배경은 최대 2종, 제목/본문 폰트 역할은 2종 이하, 색상은 주색/보조색/강조색/중립색으로 제한합니다.\n")
 	prompt.WriteString("- 덱에는 intentional variety가 필요합니다. 같은 크기 카드 반복, 같은 박스 구조 반복, 같은 제목 위치 반복은 피하세요.\n")
 	prompt.WriteString("- 각 장의 시각 주인공 유형을 바꾸세요: 표지는 큰 타이포, 구조 장은 지도/관계도, 근거 장은 문서 보드, 수치 장은 대형 숫자, 시간 장은 축, 결론 장은 큰 문장.\n")
@@ -478,7 +800,9 @@ func buildPPTHTMLSlidePrompt(req TransformationRequest, style pptTemplateStyle, 
 	prompt.WriteString(elementBlock)
 	prompt.WriteString("- 피해야 할 것:\n")
 	prompt.WriteString(avoidBlock)
-	prompt.WriteString("\n")
+	prompt.WriteString("\n선택 템플릿 생성 계약:\n")
+	prompt.WriteString(pptTemplateContractBlock(req.Style))
+	prompt.WriteString("이 계약은 색상 참고보다 우선합니다. 각 슬라이드의 HTML 구조, CSS 그리드, 텍스트 위계, 시각 주인공이 이 계약을 드러내야 합니다.\n\n")
 
 	if guide := strings.TrimSpace(req.Prompt); guide != "" {
 		prompt.WriteString("사용자 추가 지시:\n")
@@ -514,6 +838,183 @@ func buildPPTHTMLSlidePrompt(req TransformationRequest, style pptTemplateStyle, 
 	return prompt.String()
 }
 
+func buildPPTHTMLRevisionPrompt(req TransformationRequest, style pptTemplateStyle, sourceContext, previousContext string, slideNumber, totalSlides int, currentSnippet string, review pptHTMLDesignReview, deckPlan pptHTMLDeckPlan) string {
+	brief := deckPlan.briefFor(slideNumber, totalSlides)
+	fallbackPlan := pptHTMLSlidePlanFor(slideNumber, totalSlides)
+	plan := pptHTMLSlidePlan{
+		Role:       firstNonEmptyString(brief.Role, fallbackPlan.Role),
+		Layout:     firstNonEmptyString(brief.LayoutHint, fallbackPlan.Layout),
+		VisualLead: firstNonEmptyString(brief.VisualLead, fallbackPlan.VisualLead),
+		Density:    fallbackPlan.Density,
+		Rhythm:     firstNonEmptyString(brief.Transition, fallbackPlan.Rhythm),
+	}
+	paletteBlock := ""
+	for _, item := range style.Palette {
+		paletteBlock += "- " + item + "\n"
+	}
+	elementBlock := ""
+	for _, item := range style.Elements {
+		elementBlock += "- " + item + "\n"
+	}
+	avoidBlock := ""
+	for _, item := range style.Avoid {
+		avoidBlock += "- " + item + "\n"
+	}
+
+	var prompt strings.Builder
+	prompt.WriteString("당신은 HTML 슬라이드 초안을 비판적으로 다시 설계하는 시니어 발표자료 아트디렉터입니다.\n")
+	prompt.WriteString("아래 초안은 자동 디자인 리뷰에서 실패했습니다. 텍스트를 정해진 구조에 다시 끼우지 말고, 같은 사실을 더 완성도 높은 HTML 슬라이드 장면으로 재작성하세요.\n\n")
+
+	prompt.WriteString("출력 규칙:\n")
+	prompt.WriteString("- 코드블록, 설명, markdown 없이 <style>...</style>와 <section class=\"slide slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString(" ...\">...</section>만 출력하세요.\n")
+	prompt.WriteString("- script, 외부 CDN, 외부 이미지, 외부 폰트는 금지입니다. 오프라인 내부망에서 그대로 열려야 합니다.\n")
+	prompt.WriteString("- .slide-")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString("는 width:1600px; height:900px; position:relative; overflow:hidden으로 설계하세요.\n")
+	prompt.WriteString("- 모든 화면 텍스트는 한국어 발표 문장이어야 합니다. 대제목:, 포인트 1:, 레이아웃:, placeholder 같은 제작 파편을 화면에 쓰지 마세요.\n")
+	prompt.WriteString("- %d, %s, %!d(BADINDEX), %!s(MISSING), BADINDEX 같은 포맷 문자열은 절대 출력하지 말고, 페이지 표기는 ")
+	prompt.WriteString(fmt.Sprintf("%02d", slideNumber))
+	prompt.WriteString("처럼 실제 숫자로 쓰세요.\n\n")
+
+	prompt.WriteString(pptHTMLQualityGatePrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptDeckDesignReferencePrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptPresentationComponentLibraryPrompt())
+	prompt.WriteString("\n\n")
+	prompt.WriteString(pptPresentationElementLibraryPrompt())
+	prompt.WriteString("\n\n")
+
+	prompt.WriteString("사후 디자인 리뷰 결과:\n")
+	prompt.WriteString(fmt.Sprintf("- 점수: %d/100\n", review.Score))
+	prompt.WriteString(review.issueBlock())
+	prompt.WriteString("\n재작성 목표:\n")
+	prompt.WriteString("- 초안의 사실과 핵심 문장은 보존하되 HTML 구조와 CSS 구도는 새로 짜세요.\n")
+	prompt.WriteString("- 텍스트를 안전한 고정 목록 구조에 끼워 넣지 마세요. 한 장의 시각 주인공을 먼저 정하고, 나머지 정보는 보조 레일이나 근거 조각으로 낮추세요.\n")
+	prompt.WriteString("- 같은 크기 카드/행/번호 목록이 반복된 초안이면 반드시 다른 장면 구조로 바꾸세요: 지도/관계도, 문서 보드, 대형 숫자, 타임라인, 매트릭스, 큰 인용/선언 중 하나를 선택하세요.\n")
+	prompt.WriteString("- 정렬, 여백, 텍스트 크기 대비가 보이도록 큰 요소와 작은 요소의 역할 차이를 분명히 만드세요.\n\n")
+
+	prompt.WriteString("슬라이드 역할:\n")
+	prompt.WriteString(fmt.Sprintf("- 순서: %d/%d\n", slideNumber, totalSlides))
+	prompt.WriteString("- 역할: ")
+	prompt.WriteString(plan.Role)
+	prompt.WriteString("\n- 권장 구도: ")
+	prompt.WriteString(plan.Layout)
+	prompt.WriteString("\n- 시각 주인공: ")
+	prompt.WriteString(plan.VisualLead)
+	prompt.WriteString("\n- 정보 밀도: ")
+	prompt.WriteString(plan.Density)
+	prompt.WriteString("\n- 덱 리듬: ")
+	prompt.WriteString(plan.Rhythm)
+	prompt.WriteString("\n\n")
+
+	prompt.WriteString("전체 덱 플랜:\n")
+	prompt.WriteString(pptHTMLDeckPlanBlock(deckPlan, totalSlides))
+	prompt.WriteString("\n이 슬라이드 brief:\n")
+	prompt.WriteString(pptHTMLSlideBriefBlock(brief))
+	prompt.WriteString("재작성할 때도 이 brief의 메시지/근거/시각 주인공을 우선하세요.\n\n")
+	prompt.WriteString("재작성 카피 규칙:\n")
+	prompt.WriteString("- 긴 제목은 18~28자 안쪽으로 다시 편집하고, h1은 최대 2줄에 들어가게 하세요.\n")
+	prompt.WriteString("- 화면에 보이는 근거는 2~3개만 남기고 나머지는 작은 출처 레일 또는 삭제로 처리하세요.\n")
+	prompt.WriteString("- BADINDEX, %!d, %!s, %d, %s 같은 포맷 문자열은 발견 즉시 실제 숫자 또는 빈 문자열로 바꾸세요.\n")
+	prompt.WriteString("- 초안의 CSS 구조를 보존하려 하지 말고, 텍스트가 잘렸다면 그 장면 구조 자체를 다시 설계하세요.\n\n")
+
+	prompt.WriteString("선택 템플릿 생성 계약:\n")
+	prompt.WriteString("- 이름: ")
+	prompt.WriteString(style.Name)
+	prompt.WriteString("\n- 벤치마크: ")
+	prompt.WriteString(style.Benchmark)
+	prompt.WriteString("\n- 미학: ")
+	prompt.WriteString(style.Aesthetic)
+	prompt.WriteString("\n- 배경: ")
+	prompt.WriteString(style.Background)
+	prompt.WriteString("\n- 제목 폰트 방향: ")
+	prompt.WriteString(style.HeadingFont)
+	prompt.WriteString("\n- 본문 폰트 방향: ")
+	prompt.WriteString(style.BodyFont)
+	prompt.WriteString("\n- 팔레트:\n")
+	prompt.WriteString(paletteBlock)
+	prompt.WriteString("- 시각 요소:\n")
+	prompt.WriteString(elementBlock)
+	prompt.WriteString("- 피해야 할 것:\n")
+	prompt.WriteString(avoidBlock)
+	prompt.WriteString(pptTemplateContractBlock(req.Style))
+	prompt.WriteString("\n\n")
+
+	if guide := strings.TrimSpace(req.Prompt); guide != "" {
+		prompt.WriteString("사용자 추가 지시:\n")
+		prompt.WriteString(guide)
+		prompt.WriteString("\n\n")
+	}
+
+	if previousContext != "" {
+		prompt.WriteString("이전 슬라이드 HTML 일부입니다. DNA는 이어가되 구도는 반복하지 마세요:\n")
+		prompt.WriteString(previousContext)
+		prompt.WriteString("\n\n")
+	}
+
+	prompt.WriteString("실패한 초안 HTML입니다. 문장과 사실만 참고하고 구조는 다시 설계하세요:\n")
+	prompt.WriteString(truncateForPrompt(currentSnippet, 6000))
+	prompt.WriteString("\n\n자료:\n")
+	prompt.WriteString(sourceContext)
+
+	return prompt.String()
+}
+
+func buildPPTHTMLVisualCritiquePrompt(req TransformationRequest, style pptTemplateStyle, currentSnippet string, review pptHTMLDesignReview, slideNumber, totalSlides int, deckPlan pptHTMLDeckPlan) string {
+	brief := deckPlan.briefFor(slideNumber, totalSlides)
+	fallbackPlan := pptHTMLSlidePlanFor(slideNumber, totalSlides)
+	plan := pptHTMLSlidePlan{
+		Role:       firstNonEmptyString(brief.Role, fallbackPlan.Role),
+		Layout:     firstNonEmptyString(brief.LayoutHint, fallbackPlan.Layout),
+		VisualLead: firstNonEmptyString(brief.VisualLead, fallbackPlan.VisualLead),
+		Density:    fallbackPlan.Density,
+		Rhythm:     firstNonEmptyString(brief.Transition, fallbackPlan.Rhythm),
+	}
+	var prompt strings.Builder
+	prompt.WriteString("당신은 화면 캡처를 보고 HTML 발표 슬라이드의 디자인 결함을 진단하는 VLM 리뷰어입니다.\n")
+	prompt.WriteString("첨부된 이미지는 사용자가 실제 브라우저에서 본 한 장의 슬라이드 캡처입니다. 코드가 아니라 화면을 기준으로 판단하세요.\n\n")
+	prompt.WriteString("리뷰 목표:\n")
+	prompt.WriteString("- 텍스트 잘림, 겹침, 캔버스 밖 이탈, 너무 작은 글자, 비정상 포맷 문자열, 빈 영역, 목록형 안전틀, 템플릿 DNA 불일치를 찾아내세요.\n")
+	prompt.WriteString("- 최종 출력은 한국어 JSON 하나만 반환하세요. markdown 코드블록은 금지입니다.\n")
+	prompt.WriteString("- JSON 스키마: {\"severity\":\"low|medium|high\",\"issues\":[\"...\"],\"fix_direction\":\"...\"}\n")
+	prompt.WriteString("- 추측하지 말고 화면에서 보이는 문제와 HTML 구조상 의심되는 원인만 짧게 쓰세요.\n\n")
+	prompt.WriteString("슬라이드 정보:\n")
+	prompt.WriteString(fmt.Sprintf("- 순서: %d/%d\n", slideNumber, totalSlides))
+	prompt.WriteString("- 역할: ")
+	prompt.WriteString(plan.Role)
+	prompt.WriteString("\n- 기대 구도: ")
+	prompt.WriteString(plan.Layout)
+	prompt.WriteString("\n- 기대 시각 주인공: ")
+	prompt.WriteString(plan.VisualLead)
+	prompt.WriteString("\n\n")
+	prompt.WriteString("이 슬라이드 brief:\n")
+	prompt.WriteString(pptHTMLSlideBriefBlock(brief))
+	prompt.WriteString("\n")
+	prompt.WriteString("선택 템플릿:\n")
+	prompt.WriteString("- 이름: ")
+	prompt.WriteString(style.Name)
+	prompt.WriteString("\n- 미학: ")
+	prompt.WriteString(style.Aesthetic)
+	prompt.WriteString("\n")
+	prompt.WriteString(pptTemplateContractBlock(req.Style))
+	prompt.WriteString("\n")
+	prompt.WriteString(pptPresentationComponentLibraryPrompt())
+	prompt.WriteString("\n")
+	prompt.WriteString(pptPresentationElementLibraryPrompt())
+	prompt.WriteString("\n")
+	if len(review.Issues) > 0 {
+		prompt.WriteString("HTML 정적 리뷰에서 이미 감지한 문제:\n")
+		prompt.WriteString(review.issueBlock())
+		prompt.WriteString("\n")
+	}
+	prompt.WriteString("현재 슬라이드 HTML 일부:\n")
+	prompt.WriteString(truncateForPrompt(currentSnippet, 3500))
+	return prompt.String()
+}
+
 func infographSceneGrammarPrompt() string {
 	return mustPromptFile("infograph_scene_grammar.md")
 }
@@ -528,6 +1029,145 @@ type pptTemplateStyle struct {
 	Palette     []string
 	Elements    []string
 	Avoid       []string
+}
+
+type pptTemplateContract struct {
+	DNA          string
+	LayoutSystem string
+	SlideRhythm  []string
+	Required     []string
+	Avoid        []string
+}
+
+func bulletBlock(items []string) string {
+	var builder strings.Builder
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		builder.WriteString("- ")
+		builder.WriteString(item)
+		builder.WriteString("\n")
+	}
+	return builder.String()
+}
+
+func getPPTTemplateContract(styleID string) pptTemplateContract {
+	switch strings.TrimSpace(styleID) {
+	case "basic-dark":
+		return pptTemplateContract{
+			DNA:          "어두운 연구 보드형 덱. 네이비 배경, 고대비 텍스트, 블루/앰버 신호로 야간 상황판처럼 읽힌다.",
+			LayoutSystem: "딥 네이비 캔버스 위에 상태 레일, 소스 칩, 얕은 문서 레이어를 배치한다.",
+			SlideRhythm:  []string{"cover=어두운 대형 헤드라인", "status=상태 신호판", "evidence=소스 칩 보드", "close=액션 카드"},
+			Required:     []string{"고대비 헤드라인", "블루/앰버 상태 포인트", "소스 칩", "어두운 문서 레이어"},
+			Avoid:        []string{"멀티컬러 팔레트", "과한 글로우", "복잡한 앱 UI 패널"},
+		}
+	case "forensic-board":
+		return pptTemplateContract{
+			DNA:          "감사, 계약, 청구 자료를 증빙 보드처럼 펼치는 문서형 덱. 근거 흐름이 시각 구조의 주인공이다.",
+			LayoutSystem: "문서 썸네일, 페이지 탭, 연결선, 표 조각, 위험 칩을 벽면 보드처럼 정렬한다.",
+			SlideRhythm:  []string{"cover=문서 스택", "evidence=증빙 카드", "flow=연결선", "compare=좌우 문서 비교"},
+			Required:     []string{"문서 썸네일", "증빙 칩", "표 조각", "연결선"},
+			Avoid:        []string{"인물 사진", "스톡 이미지", "장식용 3D 아이콘"},
+		}
+	case "pentagram-grid":
+		return pptTemplateContract{
+			DNA:          "문장과 그리드가 주인공인 타이포그래피 덱. 흑백과 한 가지 포인트 색으로 메시지를 밀어붙인다.",
+			LayoutSystem: "넓은 여백, 큰 제목, 엄격한 칼럼, 짧은 라벨과 선만 사용한다.",
+			SlideRhythm:  []string{"cover=거대한 문장", "fact=대형 숫자", "compare=검은 선형 축", "close=한 문장 선언"},
+			Required:     []string{"거대한 제목", "엄격한 그리드", "단일 포인트 색", "짧은 라벨"},
+			Avoid:        []string{"사진 콜라주", "장식 일러스트", "촘촘한 카드 그리드"},
+		}
+	case "fathom-data":
+		return pptTemplateContract{
+			DNA:          "과학 저널처럼 차분한 데이터 내러티브. 차트, 축, 각주, 출처가 장식이 아니라 판단 도구다.",
+			LayoutSystem: "축이 분명한 차트 영역, 데이터 표 조각, 주석선, 출처 레일로 구성한다.",
+			SlideRhythm:  []string{"cover=분석 질문", "fact=대형 수치", "matrix=표와 차트", "close=해석 요약"},
+			Required:     []string{"축 라벨", "주석선", "출처 각주", "데이터 표 조각"},
+			Avoid:        []string{"근거 없는 숫자", "감성적 배경 이미지", "네온 그래프"},
+		}
+	case "muller-swiss":
+		return pptTemplateContract{
+			DNA:          "스위스 모더니즘 기반의 정렬형 덱. 반복, 비례, 선형 축, 큰 숫자로 질서를 만든다.",
+			LayoutSystem: "12열 그리드, 강한 기준선, 큰 숫자와 직선 분할을 유지한다.",
+			SlideRhythm:  []string{"cover=포스터형 제목", "fact=큰 숫자", "timeline=단일 축", "matrix=정렬 표"},
+			Required:     []string{"12열 그리드", "큰 숫자", "직선 기준선", "제한된 색상"},
+			Avoid:        []string{"비정렬 플로팅 요소", "둥근 말풍선", "부드러운 파스텔 그라데이션"},
+		}
+	case "takram-system":
+		return pptTemplateContract{
+			DNA:          "제품 리서치와 시스템 구조를 차분한 모듈과 연결선으로 설명하는 전략형 덱.",
+			LayoutSystem: "모듈 카드, 시스템 맵, 흐름선, 낮은 대비 패널로 원인-구조-결과를 연결한다.",
+			SlideRhythm:  []string{"cover=시스템 질문", "flow=모듈 맵", "evidence=리서치 보드", "compare=프로세스 분기"},
+			Required:     []string{"모듈", "흐름선", "시스템 맵", "계층형 라벨"},
+			Avoid:        []string{"마케팅 히어로", "정체 없는 추상 장식", "과한 미래감"},
+		}
+	case "quiet-minimal":
+		return pptTemplateContract{
+			DNA:          "넓은 여백과 낮은 대비로 한 장에 하나의 결론만 남기는 조용한 프리미엄 덱.",
+			LayoutSystem: "큰 빈 여백, 작은 캡션, 얇은 선, 1개 핵심 문장과 1~2개 근거만 둔다.",
+			SlideRhythm:  []string{"cover=한 문장", "fact=작은 근거", "section=비움", "close=결론 문장"},
+			Required:     []string{"넓은 여백", "작은 캡션", "얇은 선", "낮은 정보 밀도"},
+			Avoid:        []string{"빽빽한 대시보드", "강한 네온", "무거운 그림자"},
+		}
+	case "slidev-editorial":
+		return pptTemplateContract{
+			DNA:          "Slidev식 cover, section, two-cols 리듬을 가진 편집형 스토리 덱.",
+			LayoutSystem: "큰 세리프 제목, 넓은 여백, 두 개 안팎의 주 패널, 섹션 전환 리듬을 유지한다.",
+			SlideRhythm:  []string{"cover=포스터형 표지", "section=장면 전환", "two-cols=본문", "close=엔딩 포스터"},
+			Required:     []string{"큰 세리프 제목", "섹션 리듬", "두 열 본문", "문서/차트 중심 패널"},
+			Avoid:        []string{"작은 카드 다량 반복", "유리질 반투명 패널", "과한 블러"},
+		}
+	case "marp-gaia":
+		return pptTemplateContract{
+			DNA:          "Marp Gaia 계열의 발표용 플랫 덱. 큰 제목과 색면으로 멀리서도 바로 읽히게 한다.",
+			LayoutSystem: "상단 또는 측면 섹션 바, 플랫 색면, 직선 구분선, 단순 정보판을 사용한다.",
+			SlideRhythm:  []string{"cover=큰 제목", "section=색면 전환", "fact=요점 카드", "close=요약 블록"},
+			Required:     []string{"플랫 색면", "큰 제목", "명확한 구분선", "섹션 바"},
+			Avoid:        []string{"복잡한 질감", "장식적 곡선", "두꺼운 그림자"},
+		}
+	case "reveal-swiss":
+		return pptTemplateContract{
+			DNA:          "Reveal.js 감각의 하이컨트라스트 스위스 덱. 선명한 축과 단일 포인트 색으로 발표 흐름을 만든다.",
+			LayoutSystem: "검은 면과 밝은 면의 대비, 단단한 그리드, 직선 패널, 비교 축을 중심으로 한다.",
+			SlideRhythm:  []string{"cover=고대비 표지", "compare=비교 축", "fact=대형 키워드", "close=검은 엔딩"},
+			Required:     []string{"고대비 면 분할", "단일 포인트 색", "직선 패널", "비교 축"},
+			Avoid:        []string{"멀티컬러 팔레트", "둥근 말풍선", "가벼운 스타트업 UI"},
+		}
+	case "master-slate":
+		return pptTemplateContract{
+			DNA:          "반복 가능한 슬라이드 마스터 기반의 기업형 보고 덱. 상단 레일, 하단 참고 영역, 안정된 플레이스홀더가 핵심이다.",
+			LayoutSystem: "고정 상단 레일, 좌우 마스터 그리드, 표/차트 플레이스홀더, 하단 참고 영역을 유지한다.",
+			SlideRhythm:  []string{"cover=보고서 표지", "status=현황 표", "matrix=이슈/조치 표", "close=다음 단계"},
+			Required:     []string{"반복 상단 레일", "하단 참고 영역", "정렬된 표 패널", "상태 칩"},
+			Avoid:        []string{"즉흥적 장식", "슬라이드마다 다른 규칙", "과한 포스터형 변주"},
+		}
+	default:
+		return pptTemplateContract{
+			DNA:          "출판 지면처럼 보이는 붉은 편집형 덱. 큰 숫자, 얇은 레일, 비대칭 칼럼으로 권위 있는 문서감을 만든다.",
+			LayoutSystem: "12열 편집 그리드, 좌측 대형 타이포그래피, 우측 근거 레일, 하단 출처 캡션을 기본 축으로 삼는다.",
+			SlideRhythm:  []string{"cover=대형 제목과 붉은 레일", "evidence=문서형 근거 카드", "flow=얇은 연결선과 번호", "close=큰 결론 문장"},
+			Required:     []string{"큰 슬라이드 번호", "붉은 세로/가로 레일", "문서형 근거 박스", "출처 캡션"},
+			Avoid:        []string{"회색 앱 대시보드", "유리질/네온 효과", "의미 없는 빈 박스"},
+		}
+	}
+}
+
+func pptTemplateContractBlock(styleID string) string {
+	contract := getPPTTemplateContract(styleID)
+	var builder strings.Builder
+	builder.WriteString("디자인 DNA: ")
+	builder.WriteString(contract.DNA)
+	builder.WriteString("\n레이아웃 시스템: ")
+	builder.WriteString(contract.LayoutSystem)
+	builder.WriteString("\n슬라이드 리듬:\n")
+	builder.WriteString(bulletBlock(contract.SlideRhythm))
+	builder.WriteString("필수 HTML 구조:\n")
+	builder.WriteString(bulletBlock(contract.Required))
+	builder.WriteString("금지할 패턴:\n")
+	builder.WriteString(bulletBlock(contract.Avoid))
+	return builder.String()
 }
 
 func notebookLMPptTemplateStyle() pptTemplateStyle {
@@ -883,6 +1523,9 @@ func pptPrompt(styleID string) string {
 		"design_context_contract": designContextContractPrompt(),
 		"design_reference_bundle": designPromptReferenceBundle(),
 		"ppt_quality_gate":        pptHTMLQualityGatePrompt(),
+		"slide_deck_reference":    pptDeckDesignReferencePrompt(),
+		"ppt_component_library":   pptPresentationComponentLibraryPrompt(),
+		"ppt_element_library":     pptPresentationElementLibraryPrompt(),
 		"style_name":              style.Name,
 		"style_benchmark":         style.Benchmark,
 		"style_aesthetic":         style.Aesthetic,
@@ -892,6 +1535,7 @@ func pptPrompt(styleID string) string {
 		"style_palette":           paletteBlock,
 		"style_elements":          elementBlock,
 		"style_avoid":             avoidBlock,
+		"template_contract":       pptTemplateContractBlock(styleID),
 	})
 }
 

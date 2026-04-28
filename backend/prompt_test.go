@@ -20,6 +20,9 @@ func TestGetTransformationPromptWithStylePPTUsesSelectedTemplate(t *testing.T) {
 	if !strings.Contains(prompt, "주요 강조 틸: #0F766E") {
 		t.Fatalf("prompt = %q, want marp-gaia palette", prompt)
 	}
+	if !strings.Contains(prompt, "템플릿 생성 계약") || !strings.Contains(prompt, "플랫 색면") {
+		t.Fatalf("prompt = %q, want marp-gaia template contract", prompt)
+	}
 }
 
 func TestGetTransformationPromptWithStylePPTUsesRedEditorialTemplate(t *testing.T) {
@@ -33,6 +36,24 @@ func TestGetTransformationPromptWithStylePPTUsesRedEditorialTemplate(t *testing.
 	}
 	if !strings.Contains(prompt, "깊은 붉은 포인트: #A9040B") {
 		t.Fatalf("prompt = %q, want red editorial palette", prompt)
+	}
+	if !strings.Contains(prompt, "큰 슬라이드 번호") || !strings.Contains(prompt, "붉은 세로/가로 레일") {
+		t.Fatalf("prompt = %q, want red editorial template contract", prompt)
+	}
+}
+
+func TestPPTTemplateContractsStayDistinct(t *testing.T) {
+	red := pptTemplateContractBlock("basic-light")
+	master := pptTemplateContractBlock("master-slate")
+
+	if !strings.Contains(red, "출판 지면") || !strings.Contains(red, "붉은 세로/가로 레일") {
+		t.Fatalf("red contract = %q, want editorial identity", red)
+	}
+	if !strings.Contains(master, "슬라이드 마스터") || !strings.Contains(master, "반복 상단 레일") {
+		t.Fatalf("master contract = %q, want corporate master identity", master)
+	}
+	if red == master {
+		t.Fatalf("template contracts should differ")
 	}
 }
 
@@ -107,6 +128,21 @@ func TestGetTransformationPromptWithStylePPTIncludesLengthGuideAndSkeleton(t *te
 	if !strings.Contains(prompt, "HTML 슬라이드 품질 게이트") || !strings.Contains(prompt, "한국어 제목과 핵심 문구에 수동 <br>을 넣지 마세요") {
 		t.Fatalf("prompt = %q, want strict slide quality gate", prompt)
 	}
+	if !strings.Contains(prompt, "발표자료 전용 컴포넌트 라이브러리") || !strings.Contains(prompt, "DeckFrame") || !strings.Contains(prompt, "HeroType") {
+		t.Fatalf("prompt = %q, want slide component library guidance", prompt)
+	}
+	if !strings.Contains(prompt, "ArrowConnector") || !strings.Contains(prompt, "AutoFitTextBox") || !strings.Contains(prompt, "ThemeSwitchSurface") {
+		t.Fatalf("prompt = %q, want Slidev-inspired presentation components", prompt)
+	}
+	if !strings.Contains(prompt, "Slidev에서 가져온 레이아웃 어휘") || !strings.Contains(prompt, "two-cols-header") {
+		t.Fatalf("prompt = %q, want presentation layout vocabulary", prompt)
+	}
+	if !strings.Contains(prompt, "품질 적용 절차") || !strings.Contains(prompt, "한 장 한 판단") || !strings.Contains(prompt, "실패 패턴") {
+		t.Fatalf("prompt = %q, want component quality rules", prompt)
+	}
+	if !strings.Contains(prompt, "공무원/군 PPT 삽입 요소 라이브러리") || !strings.Contains(prompt, "IssueActionTable") || !strings.Contains(prompt, "CommandChain") {
+		t.Fatalf("prompt = %q, want public-sector and military insert element library", prompt)
+	}
 	if !strings.Contains(prompt, "y=72~260px을 제목/리드 전용 영역") || !strings.Contains(prompt, "[Portrait], [Image]") {
 		t.Fatalf("prompt = %q, want title-safe zone and placeholder prohibition", prompt)
 	}
@@ -115,6 +151,61 @@ func TestGetTransformationPromptWithStylePPTIncludesLengthGuideAndSkeleton(t *te
 	}
 	if !strings.Contains(prompt, "초대형 영문 타이틀") || !strings.Contains(prompt, "absolute/fixed") {
 		t.Fatalf("prompt = %q, want visible text placement restrictions", prompt)
+	}
+}
+
+func TestPPTComponentLibraryPromptIsManagedAsPromptFile(t *testing.T) {
+	prompt := pptPresentationComponentLibraryPrompt()
+	file := mustPromptFile("ppt_component_library.md")
+
+	if prompt != file {
+		t.Fatalf("ppt component library should be managed in prompt file")
+	}
+
+	checks := []string{
+		"컴포넌트 목록",
+		"선택 절차",
+		"품질 적용 절차",
+		"실패 패턴",
+		"DeckFrame",
+		"CommandMap",
+		"MetricAxis",
+		"AutoFitTextBox",
+		"번호 01~05가 붙은 같은 크기 텍스트 행",
+		"오프라인 군 내부망",
+	}
+	for _, want := range checks {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want %q", prompt, want)
+		}
+	}
+}
+
+func TestPPTElementLibraryPromptIsManagedAsPromptFile(t *testing.T) {
+	prompt := pptPresentationElementLibraryPrompt()
+	file := mustPromptFile("ppt_element_library.md")
+
+	if prompt != file {
+		t.Fatalf("ppt element library should be managed in prompt file")
+	}
+
+	checks := []string{
+		"공무원/군 PPT 삽입 요소 라이브러리",
+		"BriefingMasthead",
+		"DecisionBadge",
+		"ApprovalStrip",
+		"IssueActionTable",
+		"ScheduleBlock",
+		"CommandChain",
+		"RiskMatrix",
+		"OperationMapFrame",
+		"ConclusionPanel",
+		"역할별 권장 조합",
+	}
+	for _, want := range checks {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want %q", prompt, want)
+		}
 	}
 }
 
@@ -274,6 +365,33 @@ func TestTextMediaPromptsIncludeReferenceDrivenQualityContracts(t *testing.T) {
 	}
 }
 
+func TestHWPDocumentPromptTreatsGuideAsGenerationContract(t *testing.T) {
+	prompt := getTransformationPromptWithStyle("hwp_document", "")
+
+	checks := []string{
+		"사용자 가이드 반영 원칙",
+		"공무원 한글 문서 기본 템플릿 계약",
+		"군 문서 전용 HWP 템플릿 계약",
+		"결재/검토 정보를 탭 구분 표",
+		"세부계획은 반드시 표",
+		"문서 제목입니다",
+		"□/○/※/가.",
+		"최종 문서의 작성 계약",
+		"문서 유형, 예상 독자, 분량, 반드시 포함할 구성요소",
+		"표 1개",
+		"결론과 조치사항을 마지막에 정리",
+		"탭 구분 표",
+		"결론 및 조치사항",
+		"회의록을 요구받으면 일시, 장소, 참석자, 안건",
+		"최종 자체 점검",
+	}
+	for _, want := range checks {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want %q", prompt, want)
+		}
+	}
+}
+
 func TestTextMediaPromptsStillFormatWithFStringTemplate(t *testing.T) {
 	for _, transformType := range []string{"summary", "faq", "study_guide", "podcast", "timeline", "glossary", "quiz", "hwp_document", "data_table", "data_chart"} {
 		t.Run(transformType, func(t *testing.T) {
@@ -302,6 +420,20 @@ func TestTextMediaPromptsStillFormatWithFStringTemplate(t *testing.T) {
 }
 
 func TestBuildPPTHTMLSlidePromptUsesReferenceDrivenSlideGrammar(t *testing.T) {
+	deckPlan := pptHTMLDeckPlan{
+		Title:        "육군참모총장 지휘체계 브리핑",
+		Audience:     "정책 의사결정자",
+		Thesis:       "참모총장 역할 변화는 제도와 지휘 구조의 전환으로 읽어야 합니다.",
+		StoryArc:     "표지, 구조, 전환점, 근거, 비교, 결론",
+		DesignSystem: "Swiss grid with military briefing restraint",
+		SourceDigest: []string{"참모총장 지휘체계와 법적 근거를 설명하는 자료"},
+		KeyFacts:     []string{"1991년 군 지휘체계 전환"},
+		Slides: []pptHTMLSlideBrief{
+			{Number: 1, Role: "cover", Title: "지휘체계의 전환", CoreMessage: "덱의 핵심 판단을 선언합니다.", VisualLead: "oversized command typography", LayoutHint: "poster cover"},
+			{Number: 2, Role: "system map", Title: "명령과 보고의 구조", CoreMessage: "지휘 관계를 구조도로 보여줍니다.", VisualLead: "node map", LayoutHint: "architecture map"},
+			{Number: 3, Role: "fact", Title: "1991년 전환점", CoreMessage: "1991년 전환은 제도 변화의 핵심 장면입니다.", SpeakerTakeaway: "이 장은 제도 변화의 기준점을 청중에게 각인시킵니다.", Evidence: []string{"군 지휘체계 전환", "군조직법 및 군인사법"}, SourceAnchors: []string{"1991년", "군조직법"}, ContentBudget: "제목 20자, 근거 2개, 총 140자 이내", VisualLead: "one oversized number, the year 1991", VisualHierarchy: "1991을 화면의 주인공으로 두고 법 조항은 작은 레일로 낮춤", LayoutHint: "large fact poster", Transition: "구조 설명 뒤 핵심 전환점을 확대", Avoid: "연혁 목록 반복"},
+		},
+	}
 	prompt := buildPPTHTMLSlidePrompt(
 		TransformationRequest{
 			Prompt: "육군참모총장 연혁을 고급 브리핑 덱으로 구성",
@@ -312,6 +444,7 @@ func TestBuildPPTHTMLSlidePromptUsesReferenceDrivenSlideGrammar(t *testing.T) {
 		"",
 		3,
 		6,
+		deckPlan,
 	)
 
 	checks := []string{
@@ -328,6 +461,19 @@ func TestBuildPPTHTMLSlidePromptUsesReferenceDrivenSlideGrammar(t *testing.T) {
 		"text-align:justify",
 		"역할: fact",
 		"one oversized number",
+		"선택 템플릿 생성 계약",
+		"12열 그리드",
+		"슬라이드 덱 디자인 레퍼런스 적용 규칙",
+		"텍스트를 안전한 고정 목록 구조에 끼워 넣지 마세요",
+		"%!d(BADINDEX)",
+		"전체 덱 플랜",
+		"이 슬라이드 brief",
+		"1991년 전환은 제도 변화의 핵심 장면입니다.",
+		"정책 의사결정자",
+		"화면 카피 작성 규칙",
+		"220자 이내",
+		"제목 20자, 근거 2개",
+		"one oversized number, the year 1991",
 	}
 	for _, want := range checks {
 		if !strings.Contains(prompt, want) {
@@ -342,5 +488,119 @@ func TestBuildPPTHTMLSlidePromptUsesReferenceDrivenSlideGrammar(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(prompt), "huashu") {
 		t.Fatalf("prompt = %q, should not expose huashu name to generated slide model", prompt)
+	}
+}
+
+func TestBuildPPTHTMLDeckPlanPromptRequestsStrictJSONPlan(t *testing.T) {
+	prompt := buildPPTHTMLDeckPlanPrompt(
+		TransformationRequest{
+			Prompt: "부대 구조를 정책 브리핑처럼 정리",
+			Style:  "muller-swiss",
+		},
+		getPPTTemplateStyle("muller-swiss"),
+		"자료 본문",
+		6,
+	)
+
+	checks := []string{
+		"덱 플랜 JSON",
+		"JSON 객체 하나만 출력하세요",
+		"정확히 6개",
+		`"deck_title"`,
+		`"source_digest"`,
+		`"speaker_takeaway"`,
+		`"content_budget"`,
+		`"visual_lead"`,
+		"기획 절차",
+		"자료 감사",
+		"화면 예산",
+		"자료 전체에서 맡을 책임 범위",
+		"구조도, 대형 수치/키워드, 타임라인, 증빙 보드",
+		"18~32자",
+		"비교 근거 없이 vs 구조 만들기",
+		"선택 템플릿",
+		"12열 그리드",
+		"슬라이드 덱 디자인 레퍼런스 적용 규칙",
+	}
+	for _, want := range checks {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want %q", prompt, want)
+		}
+	}
+}
+
+func TestBuildPPTHTMLRevisionPromptIncludesDesignReviewLoop(t *testing.T) {
+	review := pptHTMLDesignReview{
+		Score: 42,
+		Issues: []string{
+			"번호가 붙은 행/카드가 반복되어 안전한 텍스트 목록 구조처럼 보입니다.",
+			"프롬프트 파편이 최종 화면 텍스트로 노출되었습니다.",
+		},
+	}
+	prompt := buildPPTHTMLRevisionPrompt(
+		TransformationRequest{Prompt: "군사 정책 자료처럼", Style: "basic-light"},
+		getPPTTemplateStyle("basic-light"),
+		"자료 본문",
+		"<section>이전 슬라이드</section>",
+		4,
+		6,
+		`<section class="slide slide-04"><p>대제목: 예시</p></section>`,
+		review,
+		pptHTMLDeckPlan{
+			Slides: []pptHTMLSlideBrief{
+				{Number: 4, Role: "evidence board", Title: "근거 보드", CoreMessage: "증거 구조를 한 장면으로 재구성합니다.", VisualLead: "document stack", LayoutHint: "two-column dossier"},
+			},
+		},
+	)
+
+	checks := []string{
+		"사후 디자인 리뷰 결과",
+		"점수: 42/100",
+		"텍스트를 안전한 고정 목록 구조에 끼워 넣지 마세요",
+		"번호가 붙은 행/카드",
+		"프롬프트 파편",
+		"Red Editorial",
+		"선택 템플릿 생성 계약",
+		"%!d(BADINDEX)",
+		"04처럼 실제 숫자",
+	}
+	for _, want := range checks {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want %q", prompt, want)
+		}
+	}
+}
+
+func TestBuildPPTHTMLVisualCritiquePromptRequestsScreenshotReview(t *testing.T) {
+	review := pptHTMLDesignReview{
+		Score:  70,
+		Issues: []string{"번호가 붙은 행/카드가 반복되어 안전한 텍스트 목록 구조처럼 보입니다."},
+	}
+	prompt := buildPPTHTMLVisualCritiquePrompt(
+		TransformationRequest{Style: "muller-swiss"},
+		getPPTTemplateStyle("muller-swiss"),
+		`<section class="slide slide-02"><h1>테스트</h1></section>`,
+		review,
+		2,
+		6,
+		pptHTMLDeckPlan{
+			Slides: []pptHTMLSlideBrief{
+				{Number: 2, Role: "system map", Title: "구조 진단", CoreMessage: "관계 구조가 화면에서 읽혀야 합니다.", VisualLead: "node map", LayoutHint: "architecture map"},
+			},
+		},
+	)
+
+	checks := []string{
+		"화면 캡처",
+		"JSON 스키마",
+		"텍스트 잘림",
+		"목록형 안전틀",
+		"선택 템플릿",
+		"HTML 정적 리뷰",
+	}
+	for _, want := range checks {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt = %q, want %q", prompt, want)
+		}
 	}
 }

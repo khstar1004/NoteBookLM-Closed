@@ -51,10 +51,11 @@ type Server struct {
 }
 
 const (
-	maxPPTSlideImageCount = 10
-	pptSlideRenderTimeout = 30 * time.Minute
-	pptRenderModeMaster   = "master"
-	pptRenderModeHTML     = "html"
+	maxPPTSlideImageCount              = 10
+	maxPPTSlideScreenshotDataURLLength = 6 * 1024 * 1024
+	pptSlideRenderTimeout              = 30 * time.Minute
+	pptRenderModeMaster                = "master"
+	pptRenderModeHTML                  = "html"
 )
 
 // NewServer creates a new server
@@ -225,6 +226,7 @@ func (s *Server) setupRoutes() {
 			notebooks.GET("/:id/notes/:noteId/export", s.handleExportNote)
 			notebooks.POST("/:id/notes", s.handleCreateNote)
 			notebooks.PUT("/:id/notes/:noteId", s.handleUpdateNote)
+			notebooks.POST("/:id/notes/:noteId/ppt-html/slides/regenerate", s.handleRegeneratePPTHTMLSlide)
 			notebooks.DELETE("/:id/notes/:noteId", s.handleDeleteNote)
 
 			// Transformations
@@ -277,6 +279,7 @@ func (s *Server) setupRoutes() {
 				notebooks.GET("/:id/notes/:noteId/export", s.handleExportNote)
 				notebooks.POST("/:id/notes", s.handleCreateNote)
 				notebooks.PUT("/:id/notes/:noteId", s.handleUpdateNote)
+				notebooks.POST("/:id/notes/:noteId/ppt-html/slides/regenerate", s.handleRegeneratePPTHTMLSlide)
 				notebooks.DELETE("/:id/notes/:noteId", s.handleDeleteNote)
 
 				// Transformations
@@ -1171,7 +1174,11 @@ func (s *Server) handleUpdateNote(c *gin.Context) {
 		return
 	}
 
-	metadata := normalizeNoteMetadataForStorage(req.Metadata)
+	metadata, metadataErr := normalizeUpdatedNoteMetadata(existing, req.Content, req.Metadata)
+	if metadataErr != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: metadataErr.Error()})
+		return
+	}
 	if assetUserID, ok := existing.Metadata[internalNoteAssetUserKey].(string); ok && strings.TrimSpace(assetUserID) != "" {
 		metadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
 	}
@@ -1198,6 +1205,267 @@ func (s *Server) handleUpdateNote(c *gin.Context) {
 
 	normalizeNoteForClient(note)
 	c.JSON(http.StatusOK, note)
+}
+
+type regeneratePPTHTMLSlideRequest struct {
+	SlideIndex        int    `json:"slide_index"`
+	SlideHTML         string `json:"slide_html"`
+	ScreenshotDataURL string `json:"screenshot_data_url"`
+	Prompt            string `json:"prompt"`
+}
+
+func metadataStringSliceValue(value interface{}) []string {
+	switch typed := value.(type) {
+	case []string:
+		return append([]string(nil), typed...)
+	case []interface{}:
+		values := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if text, ok := item.(string); ok {
+				values = append(values, text)
+			}
+		}
+		return values
+	case string:
+		if strings.TrimSpace(typed) == "" {
+			return nil
+		}
+		var decoded []string
+		if err := json.Unmarshal([]byte(typed), &decoded); err == nil {
+			return decoded
+		}
+		return []string{typed}
+	default:
+		return nil
+	}
+}
+
+func extractPPTHTMLSlideSnippetsFromContent(content string) []string {
+	sections := pptHTMLSlideSectionPattern.FindAllString(content, -1)
+	if len(sections) == 0 {
+		return nil
+	}
+	globalStyles := strings.Join(pptHTMLStyleTagPattern.FindAllString(content, -1), "\n")
+	snippets := make([]string, 0, len(sections))
+	for _, section := range sections {
+		section = strings.TrimSpace(section)
+		if section == "" {
+			continue
+		}
+		if globalStyles != "" {
+			snippets = append(snippets, strings.TrimSpace(globalStyles+"\n"+section))
+		} else {
+			snippets = append(snippets, section)
+		}
+	}
+	return snippets
+}
+
+func pptHTMLSlideSnippetsFromNote(note *Note) []string {
+	if note == nil {
+		return nil
+	}
+	if snippets := metadataStringSliceValue(note.Metadata["html_slides"]); len(snippets) > 0 {
+		return snippets
+	}
+	return extractPPTHTMLSlideSnippetsFromContent(note.Content)
+}
+
+func (s *Server) pptNoteSources(ctx context.Context, notebookID string, note *Note) ([]Source, error) {
+	sources, err := s.store.ListSources(ctx, notebookID)
+	if err != nil {
+		return nil, err
+	}
+	if note == nil || len(note.SourceIDs) == 0 {
+		return sources, nil
+	}
+	wanted := make(map[string]struct{}, len(note.SourceIDs))
+	for _, id := range note.SourceIDs {
+		wanted[id] = struct{}{}
+	}
+	filtered := make([]Source, 0, len(note.SourceIDs))
+	for _, source := range sources {
+		if _, ok := wanted[source.ID]; ok {
+			filtered = append(filtered, source)
+		}
+	}
+	if len(filtered) == 0 {
+		return sources, nil
+	}
+	return filtered, nil
+}
+
+func (s *Server) handleRegeneratePPTHTMLSlide(c *gin.Context) {
+	ctx := c.Request.Context()
+	notebookID := c.Param("id")
+	noteID := c.Param("noteId")
+	userID := c.GetString("user_id")
+
+	if err := s.checkNotebookAccess(ctx, notebookID, userID); err != nil {
+		c.JSON(http.StatusForbidden, ErrorResponse{Error: err.Error()})
+		return
+	}
+	if s.agent == nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "PPT 생성 에이전트가 설정되지 않았습니다"})
+		return
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxPPTSlideScreenshotDataURLLength+512*1024)
+	var req regeneratePPTHTMLSlideRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: err.Error()})
+		return
+	}
+	if len(req.ScreenshotDataURL) > maxPPTSlideScreenshotDataURLLength {
+		c.JSON(http.StatusRequestEntityTooLarge, ErrorResponse{Error: "슬라이드 캡처 이미지가 너무 큽니다"})
+		return
+	}
+
+	note, err := s.getNoteInNotebook(ctx, notebookID, noteID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Note not found"})
+		return
+	}
+	if note.Type != "ppt" {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "PPT 노트만 슬라이드 재생성을 지원합니다"})
+		return
+	}
+
+	snippets := pptHTMLSlideSnippetsFromNote(note)
+	if len(snippets) == 0 {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "재생성할 HTML 슬라이드를 찾지 못했습니다"})
+		return
+	}
+	if req.SlideIndex < 0 || req.SlideIndex >= len(snippets) {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "슬라이드 번호가 범위를 벗어났습니다"})
+		return
+	}
+
+	slideNumber := req.SlideIndex + 1
+	totalSlides := metadataIntValue(note.Metadata["slide_count"])
+	if totalSlides < len(snippets) {
+		totalSlides = len(snippets)
+	}
+	currentSnippet := strings.TrimSpace(snippets[req.SlideIndex])
+	if strings.TrimSpace(req.SlideHTML) != "" {
+		currentSnippet = strings.TrimSpace(req.SlideHTML)
+	}
+
+	length := metadataStringValue(note.Metadata["length"])
+	if length == "" {
+		length = "medium"
+	}
+	regenReq := TransformationRequest{
+		Type:   "ppt",
+		Length: length,
+		Format: metadataStringValue(note.Metadata["format"]),
+		Style:  metadataStringValue(note.Metadata["style"]),
+		Prompt: strings.TrimSpace(req.Prompt),
+	}
+	style := getPPTTemplateStyle(regenReq.Style)
+	deckPlan := pptHTMLDeckPlanFromMetadata(note.Metadata["html_deck_plan"], totalSlides)
+
+	htmlReview := reviewPPTHTMLSlideSnippet(currentSnippet, slideNumber)
+	critique := ""
+	if strings.TrimSpace(req.ScreenshotDataURL) != "" {
+		critiquePrompt := buildPPTHTMLVisualCritiquePrompt(regenReq, style, currentSnippet, htmlReview, slideNumber, totalSlides, deckPlan)
+		if response, err := s.agent.generateTextWithImage(ctx, critiquePrompt, req.ScreenshotDataURL); err != nil {
+			golog.Warnf("ppt html slide %d visual critique failed: %v", slideNumber, err)
+			critique = "화면 캡처 분석 실패: " + err.Error()
+		} else {
+			critique = truncateForPrompt(response, 1600)
+		}
+	}
+
+	revisionReview := htmlReview
+	if critique != "" {
+		revisionReview.Issues = append(revisionReview.Issues, "화면 캡처 분석: "+critique)
+		revisionReview.NeedsRevision = true
+		if revisionReview.Score > 75 {
+			revisionReview.Score = 75
+		}
+	}
+	if len(revisionReview.Issues) == 0 {
+		revisionReview.Issues = append(revisionReview.Issues, "사용자가 실제 렌더링 화면에서 이 슬라이드가 깨졌다고 판단해 재생성을 요청했습니다.")
+		revisionReview.NeedsRevision = true
+		revisionReview.Score = 70
+	}
+
+	sources, err := s.pptNoteSources(ctx, notebookID, note)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "자료를 불러오지 못했습니다"})
+		return
+	}
+	sourceContext := truncateForPrompt(s.agent.buildSourceContext(sources), 12000)
+	contextSnippets := make([]string, 0, len(snippets)-1)
+	for index, snippet := range snippets {
+		if index == req.SlideIndex {
+			continue
+		}
+		contextSnippets = append(contextSnippets, snippet)
+	}
+	previousContext := truncateForPrompt(strings.Join(contextSnippets, "\n"), 2600)
+
+	prompt := buildPPTHTMLRevisionPrompt(regenReq, style, sourceContext, previousContext, slideNumber, totalSlides, currentSnippet, revisionReview, deckPlan)
+	response, err := s.agent.generateTextWithModel(ctx, prompt, "gemini-3-flash-preview")
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("슬라이드 재생성 실패: %v", err)})
+		return
+	}
+	revised, err := cleanPPTHTMLSlideSnippet(response, slideNumber)
+	if err != nil {
+		c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Error: fmt.Sprintf("재생성된 슬라이드를 정리하지 못했습니다: %v", err)})
+		return
+	}
+
+	snippets[req.SlideIndex] = revised
+	content := buildProgressivePPTHTMLDocument(snippets, totalSlides, "완료")
+	metadata := cloneMetadata(note.Metadata)
+	for key, value := range buildPPTHTMLDeckMetadata(content) {
+		metadata[key] = value
+	}
+	metadata["html_slides"] = append([]string(nil), snippets...)
+	metadata["html_deck_plan"] = deckPlan
+	metadata["length"] = regenReq.Length
+	if regenReq.Format != "" {
+		metadata["format"] = regenReq.Format
+	}
+	if regenReq.Style != "" {
+		metadata["style"] = regenReq.Style
+	}
+	metadata["slide_generation_message"] = fmt.Sprintf("슬라이드 %02d를 화면 캡처 피드백으로 재생성했습니다", slideNumber)
+	metadata["slide_generation_editor"] = "vlm-capture-regenerate"
+	metadata["slide_generation_edited_at"] = time.Now().Format(time.RFC3339)
+	metadata["slide_regeneration_last_slide"] = slideNumber
+	if critique != "" {
+		metadata["slide_regeneration_last_critique"] = critique
+	}
+	if assetUserID, ok := note.Metadata[internalNoteAssetUserKey].(string); ok && strings.TrimSpace(assetUserID) != "" {
+		metadata[internalNoteAssetUserKey] = strings.TrimSpace(assetUserID)
+	}
+
+	updated, err := s.store.UpdateNote(ctx, note.ID, note.Title, content, metadata)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "재생성된 슬라이드를 저장하지 못했습니다"})
+		return
+	}
+
+	activityLog := &ActivityLog{
+		UserID:       userID,
+		Action:       "regenerate_ppt_html_slide",
+		ResourceType: "note",
+		ResourceID:   updated.ID,
+		ResourceName: updated.Title,
+		Details:      fmt.Sprintf(`{"notebook_id": "%s", "slide": %d}`, notebookID, slideNumber),
+		IPAddress:    c.ClientIP(),
+		UserAgent:    c.GetHeader("User-Agent"),
+	}
+	if err := s.store.LogActivity(ctx, activityLog); err != nil {
+		golog.Errorf("failed to log ppt html slide regeneration activity: %v", err)
+	}
+
+	normalizeNoteForClient(updated)
+	c.JSON(http.StatusOK, updated)
 }
 
 func (s *Server) handleDeleteNote(c *gin.Context) {
@@ -1720,6 +1988,125 @@ func buildPPTHTMLProgressMetadata(total, generated, failed int, status, message,
 	return metadata
 }
 
+func extractPPTHTMLDeckPlanJSON(raw string) (string, error) {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return "", fmt.Errorf("empty deck plan response")
+	}
+	start := strings.Index(cleaned, "{")
+	end := strings.LastIndex(cleaned, "}")
+	if start < 0 || end < start {
+		return "", fmt.Errorf("deck plan response did not contain a JSON object")
+	}
+	return strings.TrimSpace(cleaned[start : end+1]), nil
+}
+
+func parsePPTHTMLDeckPlan(raw string, totalSlides int) (pptHTMLDeckPlan, error) {
+	jsonText, err := extractPPTHTMLDeckPlanJSON(raw)
+	if err != nil {
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides), err
+	}
+	var plan pptHTMLDeckPlan
+	if err := json.Unmarshal([]byte(jsonText), &plan); err != nil {
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides), err
+	}
+	return normalizePPTHTMLDeckPlan(plan, totalSlides), nil
+}
+
+func normalizePPTHTMLDeckPlan(plan pptHTMLDeckPlan, totalSlides int) pptHTMLDeckPlan {
+	if totalSlides <= 0 {
+		totalSlides = 1
+	}
+	plan.Title = firstNonEmptyString(plan.Title, "자료 기반 HTML 슬라이드 덱")
+	plan.Audience = firstNonEmptyString(plan.Audience, "자료를 빠르게 판단해야 하는 내부 브리핑 청중")
+	plan.Thesis = firstNonEmptyString(plan.Thesis, "자료 전체의 핵심 메시지를 근거 중심 슬라이드로 재구성합니다.")
+	plan.StoryArc = firstNonEmptyString(plan.StoryArc, "표지에서 구조, 근거, 판단, 결론으로 이어지는 브리핑 흐름")
+	plan.DesignSystem = firstNonEmptyString(plan.DesignSystem, "선택 템플릿의 DNA를 유지하고 각 장은 다른 시각 주인공을 갖습니다.")
+	plan.SourceDigest = normalizePPTHTMLDeckPlanList(plan.SourceDigest, 5)
+	plan.KeyFacts = normalizePPTHTMLDeckPlanList(plan.KeyFacts, 8)
+
+	byNumber := make(map[int]pptHTMLSlideBrief, len(plan.Slides))
+	hasNumberedBriefs := false
+	for _, brief := range plan.Slides {
+		if brief.Number > 0 {
+			byNumber[brief.Number] = brief
+			hasNumberedBriefs = true
+		}
+	}
+
+	normalizedSlides := make([]pptHTMLSlideBrief, 0, totalSlides)
+	for i := 1; i <= totalSlides; i++ {
+		brief, ok := byNumber[i]
+		if !ok && !hasNumberedBriefs && i-1 < len(plan.Slides) {
+			brief = plan.Slides[i-1]
+		}
+		brief = mergePPTHTMLSlideBrief(brief, fallbackPPTHTMLSlideBrief(i, totalSlides), i)
+		brief.Number = i
+		brief.Evidence = normalizePPTHTMLDeckPlanList(brief.Evidence, 4)
+		if len(brief.Evidence) == 0 {
+			brief.Evidence = fallbackPPTHTMLSlideBrief(i, totalSlides).Evidence
+		}
+		brief.SourceAnchors = normalizePPTHTMLDeckPlanList(brief.SourceAnchors, 4)
+		if len(brief.SourceAnchors) == 0 {
+			brief.SourceAnchors = fallbackPPTHTMLSlideBrief(i, totalSlides).SourceAnchors
+		}
+		normalizedSlides = append(normalizedSlides, brief)
+	}
+	plan.Slides = normalizedSlides
+	return plan
+}
+
+func normalizePPTHTMLDeckPlanList(items []string, limit int) []string {
+	normalized := make([]string, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		item = strings.TrimSpace(item)
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		normalized = append(normalized, item)
+		if limit > 0 && len(normalized) >= limit {
+			break
+		}
+	}
+	return normalized
+}
+
+func pptHTMLDeckPlanFromMetadata(value interface{}, totalSlides int) pptHTMLDeckPlan {
+	if value == nil {
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides)
+	}
+	if typed, ok := value.(string); ok {
+		if plan, err := parsePPTHTMLDeckPlan(typed, totalSlides); err == nil {
+			return plan
+		}
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides)
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides)
+	}
+	var plan pptHTMLDeckPlan
+	if err := json.Unmarshal(data, &plan); err != nil {
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides)
+	}
+	return normalizePPTHTMLDeckPlan(plan, totalSlides)
+}
+
+func (s *Server) generatePPTHTMLDeckPlan(ctx context.Context, req TransformationRequest, style pptTemplateStyle, sourceContext string, totalSlides int) (pptHTMLDeckPlan, error) {
+	prompt := buildPPTHTMLDeckPlanPrompt(req, style, sourceContext, totalSlides)
+	response, err := s.agent.generateTextWithModel(ctx, prompt, "gemini-3-flash-preview")
+	if err != nil {
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides), err
+	}
+	plan, err := parsePPTHTMLDeckPlan(response, totalSlides)
+	if err != nil {
+		return normalizePPTHTMLDeckPlan(pptHTMLDeckPlan{}, totalSlides), err
+	}
+	return plan, nil
+}
+
 func buildProgressivePPTHTMLDocument(slideSnippets []string, total int, status string) string {
 	var builder strings.Builder
 	builder.WriteString(`<!doctype html>
@@ -1744,8 +2131,8 @@ html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);fo
 <body>
 <main class="deck">
 `)
-	for _, snippet := range slideSnippets {
-		builder.WriteString(snippet)
+	for index, snippet := range slideSnippets {
+		builder.WriteString(sanitizePPTHTMLGoFormatArtifacts(snippet, index+1))
 		builder.WriteString("\n")
 	}
 	if len(slideSnippets) < total {
@@ -1884,7 +2271,7 @@ func pptHTMLQualityGuardStyle(slideNumber int) string {
 	builder.WriteString(scope)
 	builder.WriteString(`:not(.cover):not(.end) `)
 	builder.WriteString(titleSelector)
-	builder.WriteString(`{font-size:min(82px,5.125cqw)!important;max-height:176px;overflow:hidden;}
+	builder.WriteString(`{max-height:none;overflow:visible;}
 `)
 	builder.WriteString(scope)
 	builder.WriteString(`.cover `)
@@ -1893,13 +2280,13 @@ func pptHTMLQualityGuardStyle(slideNumber int) string {
 	builder.WriteString(scope)
 	builder.WriteString(`.end `)
 	builder.WriteString(titleSelector)
-	builder.WriteString(`{font-size:min(124px,7.75cqw)!important;max-width:min(1360px,calc(100cqw - 144px));max-height:270px;line-height:1!important;overflow:hidden;}
+	builder.WriteString(`{max-width:min(1360px,calc(100cqw - 144px));max-height:none;line-height:1!important;overflow:visible;}
 `)
 	builder.WriteString(scope)
 	builder.WriteString(` :is(h3,.section-title,.card-title){line-height:1.15!important;}
 `)
 	builder.WriteString(scope)
-	builder.WriteString(`:not(.cover):not(.end) :is(h3,.section-title,.card-title){font-size:min(36px,2.25cqw)!important;max-height:92px;overflow:hidden;}
+	builder.WriteString(`:not(.cover):not(.end) :is(h3,.section-title,.card-title){max-height:none;overflow:visible;}
 `)
 	builder.WriteString(scope)
 	builder.WriteString(` `)
@@ -1909,12 +2296,12 @@ func pptHTMLQualityGuardStyle(slideNumber int) string {
 	builder.WriteString(scope)
 	builder.WriteString(`:not(.cover):not(.end) `)
 	builder.WriteString(bodySelector)
-	builder.WriteString(`{font-size:min(27px,1.7cqw)!important;}
+	builder.WriteString(`{max-height:none;overflow:visible;}
 `)
 	builder.WriteString(scope)
 	builder.WriteString(` `)
 	builder.WriteString(labelSelector)
-	builder.WriteString(`{font-size:min(18px,1.125cqw)!important;line-height:1.35!important;word-spacing:normal!important;}
+	builder.WriteString(`{line-height:1.35!important;word-spacing:normal!important;}
 `)
 	builder.WriteString(scope)
 	builder.WriteString(` :is([class*="card"],[class*="panel"],[class*="box"],[class*="note"],[class*="dossier"],[class*="timeline"],[class*="matrix"]){overflow:visible;}
@@ -1928,8 +2315,274 @@ func pptHTMLQualityGuardStyle(slideNumber int) string {
 	return builder.String()
 }
 
+func isRiskyPPTHTMLSnippet(markup string) bool {
+	return pptHTMLRiskyNegativePositionPattern.MatchString(markup) ||
+		pptHTMLRiskyTransformPattern.MatchString(markup)
+}
+
+func sanitizePPTHTMLGoFormatArtifacts(markup string, slideNumber int) string {
+	sanitized := pptHTMLGoFmtDiagnosticPattern.ReplaceAllStringFunc(markup, func(match string) string {
+		switch {
+		case strings.HasPrefix(match, "%!d"), strings.HasPrefix(match, "%!v"):
+			return fmt.Sprintf("%02d", slideNumber)
+		default:
+			return ""
+		}
+	})
+	return strings.ReplaceAll(sanitized, "BADINDEX", "")
+}
+
+var (
+	pptHTMLPromptFragmentPattern = regexp.MustCompile(`(?i)(대제목\s*:|부제목\s*:|포인트\s*\d+\s*:|레이아웃\s*:|서사\s*목표|핵심\s*내용|시각\s*요소|프롬프트|placeholder|lorem ipsum)`)
+	pptHTMLTextBlockPattern      = regexp.MustCompile(`(?is)<(?:h[1-6]|p|li|blockquote|figcaption|dt|dd|th|td|article)\b`)
+	pptHTMLListLikePattern       = regexp.MustCompile(`(?is)<(?:li|article)\b|class=["'][^"']*(?:bullet|point|list|row|item)[^"']*["']`)
+	pptHTMLNumberBadgePattern    = regexp.MustCompile(`(?is)<(?:span|b|strong|div|p)\b[^>]*>\s*(?:0?[1-9]|[1-9][0-9])\s*</(?:span|b|strong|div|p)>`)
+	pptHTMLVisualLeadPattern     = regexp.MustCompile(`(?is)(?:<svg\b|<figure\b|class=["'][^"']*(?:visual|hero|diagram|map|axis|chart|graph|timeline|matrix|dossier|evidence|document|seal|node|flow|stack|quote|poster|figure|rail|masthead|ledger|table|route|compare|before|after|number|stat|metric)[^"']*["'])`)
+)
+
+type pptHTMLDesignReview struct {
+	Score         int
+	NeedsRevision bool
+	Issues        []string
+}
+
+func (r pptHTMLDesignReview) issueBlock() string {
+	if len(r.Issues) == 0 {
+		return "- 명시적인 문제 없음\n"
+	}
+	var builder strings.Builder
+	for _, issue := range r.Issues {
+		builder.WriteString("- ")
+		builder.WriteString(issue)
+		builder.WriteString("\n")
+	}
+	return builder.String()
+}
+
+func countPPTHTMLPattern(pattern *regexp.Regexp, value string) int {
+	return len(pattern.FindAllStringIndex(value, -1))
+}
+
+func reviewPPTHTMLSlideSnippet(markup string, slideNumber int) pptHTMLDesignReview {
+	score := 100
+	var issues []string
+	addIssue := func(penalty int, issue string) {
+		score -= penalty
+		issues = append(issues, issue)
+	}
+
+	visibleText := stripPPTHTMLText(markup)
+	lowerMarkup := strings.ToLower(markup)
+
+	if strings.Contains(markup, "data-notex-readable-fallback") {
+		addIssue(55, "읽기 안전장치 슬라이드로 대체되어 템플릿 고유 디자인과 시각 주인공이 사라졌습니다.")
+	}
+	if pptHTMLGoFmtDiagnosticPattern.MatchString(markup) || strings.Contains(markup, "BADINDEX") {
+		addIssue(45, "Go 포맷 진단 문자열이나 BADINDEX가 화면에 남아 있습니다.")
+	}
+	if pptHTMLPromptFragmentPattern.MatchString(visibleText) {
+		addIssue(35, "대제목, 포인트, 레이아웃 같은 프롬프트 파편이 최종 화면 텍스트로 노출되었습니다.")
+	}
+	if strings.Contains(lowerMarkup, "<script") {
+		addIssue(50, "오프라인 슬라이드에 허용되지 않는 script 태그가 포함되어 있습니다.")
+	}
+	titleValues := firstPPTHTMLTextMatches(markup, `(?is)<h[1-2]\b[^>]*>([\s\S]*?)</h[1-2]>`, 2)
+	if len(titleValues) > 0 && len([]rune(titleValues[0])) > 42 {
+		addIssue(18, "첫 제목이 너무 길어 16:9 화면에서 잘리거나 본문을 침범할 가능성이 큽니다.")
+	}
+	if len([]rune(visibleText)) > 620 {
+		addIssue(14, "한 장의 화면 텍스트 총량이 많아 발표용 슬라이드보다 문서 페이지처럼 보입니다.")
+	}
+
+	textBlocks := countPPTHTMLPattern(pptHTMLTextBlockPattern, markup)
+	listLikeBlocks := countPPTHTMLPattern(pptHTMLListLikePattern, markup)
+	numberBadges := countPPTHTMLPattern(pptHTMLNumberBadgePattern, markup)
+	hasVisualLead := pptHTMLVisualLeadPattern.MatchString(markup)
+
+	if !hasVisualLead && len([]rune(visibleText)) > 40 {
+		addIssue(18, "시각 주인공이나 발표자료 전용 장면 컴포넌트 없이 텍스트만 배치되어 완성도가 낮습니다.")
+	}
+	if !hasVisualLead && textBlocks >= 6 {
+		addIssue(22, "시각 주인공 없이 텍스트 블록만 여러 개 쌓여 있어 슬라이드 덱 디자인 레퍼런스의 장면성이 부족합니다.")
+	}
+	if listLikeBlocks >= 5 && numberBadges >= 3 {
+		addIssue(24, "번호가 붙은 행/카드가 반복되어 안전한 텍스트 목록 구조처럼 보입니다.")
+	}
+	if textBlocks >= 10 && !strings.Contains(lowerMarkup, "<svg") && !strings.Contains(lowerMarkup, "<figure") {
+		addIssue(16, "한 장에 텍스트 블록이 너무 많아 핵심 메시지와 보조 근거의 위계가 약합니다.")
+	}
+	if len([]rune(visibleText)) < 24 {
+		addIssue(20, "슬라이드에 실제 발표용 문장이 거의 없어 빈 구조물처럼 보일 수 있습니다.")
+	}
+
+	if score < 0 {
+		score = 0
+	}
+
+	return pptHTMLDesignReview{
+		Score:         score,
+		NeedsRevision: score < 80 || len(issues) > 0 && score < 88,
+		Issues:        issues,
+	}
+}
+
+func stripPPTHTMLText(value string) string {
+	value = pptHTMLStyleTagPattern.ReplaceAllString(value, " ")
+	value = pptHTMLScriptTagPattern.ReplaceAllString(value, " ")
+	value = regexp.MustCompile(`(?is)<svg\b[\s\S]*?</svg>`).ReplaceAllString(value, " ")
+	value = regexp.MustCompile(`(?is)<[^>]+>`).ReplaceAllString(value, " ")
+	value = html.UnescapeString(value)
+	value = strings.Join(strings.Fields(value), " ")
+	return strings.TrimSpace(value)
+}
+
+func firstPPTHTMLTextMatches(markup, pattern string, limit int) []string {
+	re := regexp.MustCompile(pattern)
+	seen := map[string]bool{}
+	var values []string
+	for _, match := range re.FindAllStringSubmatch(markup, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		text := stripPPTHTMLText(match[1])
+		if len([]rune(text)) < 2 || seen[text] {
+			continue
+		}
+		seen[text] = true
+		values = append(values, text)
+		if limit > 0 && len(values) >= limit {
+			break
+		}
+	}
+	return values
+}
+
+func truncatePPTHTMLRunes(value string, limit int) string {
+	runes := []rune(strings.TrimSpace(value))
+	if limit <= 0 || len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit]) + "..."
+}
+
+func fallbackReadablePPTHTMLSlideSnippet(slideNumber int, raw string) string {
+	titleValues := firstPPTHTMLTextMatches(raw, `(?is)<h[1-3]\b[^>]*>([\s\S]*?)</h[1-3]>`, 1)
+	pointValues := firstPPTHTMLTextMatches(raw, `(?is)<(?:p|li|blockquote|dt|dd|th|td|strong)\b[^>]*>([\s\S]*?)</(?:p|li|blockquote|dt|dd|th|td|strong)>`, 5)
+	allText := stripPPTHTMLText(raw)
+
+	title := fmt.Sprintf("슬라이드 %02d", slideNumber)
+	if len(titleValues) > 0 {
+		title = titleValues[0]
+	} else if allText != "" {
+		title = truncatePPTHTMLRunes(allText, 46)
+	}
+
+	var points []string
+	seen := map[string]bool{title: true}
+	for _, point := range pointValues {
+		point = truncatePPTHTMLRunes(point, 120)
+		if point == "" || seen[point] || strings.Contains(title, point) {
+			continue
+		}
+		seen[point] = true
+		points = append(points, point)
+	}
+	if len(points) == 0 && allText != "" && allText != title {
+		points = append(points, truncatePPTHTMLRunes(allText, 140))
+	}
+	if len(points) == 0 {
+		points = append(points, "자료에서 확인된 핵심 판단을 브리핑 장면으로 재구성했습니다.")
+	}
+
+	className := fmt.Sprintf("slide-%02d-readable", slideNumber)
+	variant := "is-dossier"
+	switch slideNumber % 4 {
+	case 0:
+		variant = "is-ledger"
+	case 1:
+		variant = "is-poster"
+	case 2:
+		variant = "is-map"
+	}
+
+	lead := "자료에서 확인되는 핵심 판단을 한 장면으로 요약합니다."
+	evidence := points
+	if len(points) > 0 {
+		lead = points[0]
+		if len(points) > 1 {
+			evidence = points[1:]
+		}
+	}
+	if len(evidence) == 0 && allText != "" && allText != title && allText != lead {
+		evidence = append(evidence, truncatePPTHTMLRunes(allText, 120))
+	}
+	if len(evidence) == 0 {
+		evidence = append(evidence, "원문 자료의 근거를 중심으로 판단 구조를 재배치했습니다.")
+	}
+
+	labels := []string{"자료", "구조", "판단"}
+	var evidenceBuilder strings.Builder
+	for i, point := range evidence {
+		if i >= 3 {
+			break
+		}
+		label := labels[i%len(labels)]
+		evidenceBuilder.WriteString(`<article class="evidence-card" data-role="evidence-card"><span>`)
+		evidenceBuilder.WriteString(label)
+		evidenceBuilder.WriteString(`</span><p>`)
+		evidenceBuilder.WriteString(html.EscapeString(point))
+		evidenceBuilder.WriteString(`</p></article>`)
+	}
+
+	return fmt.Sprintf(`<style data-notex-readable-fallback>
+.%[1]s{width:1600px;height:900px;overflow:hidden;position:relative;background:#f6f1e7;color:#18130f;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:64px 72px 52px;display:grid;grid-template-rows:54px 1fr 34px;gap:30px}
+.%[1]s::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(169,4,11,.07) 1px,transparent 1px),linear-gradient(0deg,rgba(24,19,15,.05) 1px,transparent 1px);background-size:44px 44px;pointer-events:none}
+.%[1]s .accent-rail{position:absolute;left:72px;right:72px;top:52px;height:5px;background:#a9040b}
+.%[1]s .deck-frame{position:relative;z-index:1;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid rgba(24,19,15,.16);padding-bottom:14px;color:#766d60;font-size:18px;font-weight:800;letter-spacing:.02em}
+.%[1]s .page{font-size:28px;color:#a9040b;font-weight:900}
+.%[1]s .composition{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,900px) 1fr;gap:58px;align-items:stretch}
+.%[1]s.is-map .composition,.%[1]s.is-ledger .composition{grid-template-columns:510px minmax(0,1fr)}
+.%[1]s.is-map .copy,.%[1]s.is-ledger .copy{order:2}
+.%[1]s.is-map .visual,.%[1]s.is-ledger .visual{order:1}
+.%[1]s .copy{display:grid;align-content:center;gap:30px;min-width:0}
+.%[1]s h1{margin:0;max-width:900px;font-size:88px;line-height:.98;font-weight:900;letter-spacing:0;word-break:keep-all;overflow-wrap:break-word}
+.%[1]s.is-poster h1{font-size:108px;max-width:1000px}
+.%[1]s .lead{margin:0;max-width:860px;color:#3e352b;font-size:31px;line-height:1.45;font-weight:700;word-break:keep-all;overflow-wrap:break-word}
+.%[1]s .evidence-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:4px}
+.%[1]s .evidence-card{min-height:132px;border-top:4px solid #a9040b;background:rgba(238,229,212,.72);padding:20px 20px 22px;display:grid;align-content:start;gap:12px}
+.%[1]s .evidence-card span{color:#a9040b;font-size:17px;font-weight:900}
+.%[1]s .evidence-card p{margin:0;color:#18130f;font-size:24px;line-height:1.38;font-weight:700;word-break:keep-all;overflow-wrap:break-word}
+.%[1]s .visual{position:relative;min-height:610px;border:1px solid rgba(169,4,11,.24);background:linear-gradient(145deg,rgba(255,255,255,.34),rgba(238,229,212,.72));overflow:hidden}
+.%[1]s .visual::before{content:"";position:absolute;inset:64px;border:3px solid rgba(169,4,11,.5)}
+.%[1]s .visual::after{content:"";position:absolute;left:88px;right:88px;top:50%%;height:3px;background:#a9040b;box-shadow:0 -120px 0 rgba(169,4,11,.18),0 120px 0 rgba(169,4,11,.18)}
+.%[1]s .visual-mark{position:absolute;left:92px;top:96px;color:#a9040b;font-size:126px;font-weight:900;line-height:.86}
+.%[1]s .visual-caption{position:absolute;left:92px;right:92px;bottom:86px;color:#5e5448;font-size:24px;line-height:1.45;font-weight:800;word-break:keep-all}
+.%[1]s.is-ledger .visual{background:#18130f;color:#f6f1e7}
+.%[1]s.is-ledger .visual::before{border-color:rgba(246,241,231,.35)}
+.%[1]s.is-ledger .visual::after{background:#f6f1e7;box-shadow:0 -120px 0 rgba(246,241,231,.18),0 120px 0 rgba(246,241,231,.18)}
+.%[1]s footer{position:relative;z-index:1;display:flex;justify-content:space-between;border-top:1px solid rgba(24,19,15,.18);padding-top:12px;color:#867c6e;font-size:17px;font-weight:700}
+</style>
+<section class="slide %[1]s %[2]s">
+  <div class="accent-rail" aria-hidden="true"></div>
+  <header class="deck-frame" data-role="deck-frame"><span>전략 브리핑</span><span class="page">%[6]02d</span></header>
+  <main class="composition" data-role="slide-composition">
+    <section class="copy" data-role="hero-type">
+      <h1>%[3]s</h1>
+      <p class="lead">%[4]s</p>
+      <div class="evidence-strip" data-role="evidence-rail">%[5]s</div>
+    </section>
+    <aside class="visual" data-role="command-map" aria-hidden="true">
+      <div class="visual-mark">%[6]02d</div>
+      <div class="visual-caption">자료의 판단 축을 한 화면에서 읽히도록 재구성한 브리핑 장면</div>
+    </aside>
+  </main>
+  <footer data-role="source-rail"><span>자료 기반 브리핑</span><span>HTML 슬라이드</span></footer>
+</section>`, className, variant, html.EscapeString(title), html.EscapeString(lead), evidenceBuilder.String(), slideNumber)
+}
+
 func cleanPPTHTMLSlideSnippet(raw string, slideNumber int) (string, error) {
 	cleaned := strings.TrimSpace(raw)
+	cleaned = sanitizePPTHTMLGoFormatArtifacts(cleaned, slideNumber)
 	cleaned = strings.TrimPrefix(cleaned, "```html")
 	cleaned = strings.TrimPrefix(cleaned, "```HTML")
 	cleaned = strings.TrimPrefix(cleaned, "```")
@@ -1945,6 +2598,9 @@ func cleanPPTHTMLSlideSnippet(raw string, slideNumber int) (string, error) {
 	}
 	if strings.Contains(strings.ToLower(section), "<script") {
 		return "", fmt.Errorf("generated slide %d contained a script tag", slideNumber)
+	}
+	if isRiskyPPTHTMLSnippet(cleaned) {
+		return fallbackReadablePPTHTMLSlideSnippet(slideNumber, cleaned), nil
 	}
 	section = normalizePPTHTMLSlideSection(section, slideNumber)
 
@@ -1994,6 +2650,12 @@ func (s *Server) startPPTHTMLProgressiveGeneration(noteID string, req Transforma
 
 func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID string, req TransformationRequest, sources []Source) error {
 	total := pptSlideCountForLength(req.Length)
+	style := getPPTTemplateStyle(req.Style)
+	sourceContext := truncateForPrompt(s.agent.buildSourceContext(sources), 12000)
+	deckPlan, planErr := s.generatePPTHTMLDeckPlan(ctx, req, style, sourceContext, total)
+	if planErr != nil {
+		golog.Warnf("failed to generate ppt html deck plan for note %s: %v", noteID, planErr)
+	}
 	snippets := make([]string, 0, total)
 	failedCount := 0
 
@@ -2002,7 +2664,7 @@ func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID s
 			return err
 		}
 
-		snippet, err := s.generatePPTHTMLSlideSnippet(ctx, req, sources, i, total, snippets)
+		snippet, err := s.generatePPTHTMLSlideSnippet(ctx, req, style, sourceContext, deckPlan, i, total, snippets)
 		if err != nil {
 			golog.Errorf("failed to generate html slide %d/%d: %v", i, total, err)
 			failedCount++
@@ -2019,6 +2681,7 @@ func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID s
 			metadata[key] = value
 		}
 		metadata["html_slides"] = append([]string(nil), snippets...)
+		metadata["html_deck_plan"] = deckPlan
 		content := buildProgressivePPTHTMLDocument(snippets, total, fmt.Sprintf("%d/%d 슬라이드 생성 중", len(snippets), total))
 		if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
 			return fmt.Errorf("failed to persist html slide progress: %w", err)
@@ -2042,6 +2705,7 @@ func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID s
 		metadata[key] = value
 	}
 	metadata["html_slides"] = append([]string(nil), snippets...)
+	metadata["html_deck_plan"] = deckPlan
 	content := buildProgressivePPTHTMLDocument(snippets, total, "완료")
 	if _, err := s.store.UpdateNote(ctx, latestNote.ID, latestNote.Title, content, metadata); err != nil {
 		return fmt.Errorf("failed to persist final html deck: %w", err)
@@ -2049,20 +2713,53 @@ func (s *Server) generatePPTHTMLProgressiveForNote(ctx context.Context, noteID s
 	return nil
 }
 
-func (s *Server) generatePPTHTMLSlideSnippet(ctx context.Context, req TransformationRequest, sources []Source, slideNumber, totalSlides int, previousSnippets []string) (string, error) {
-	style := getPPTTemplateStyle(req.Style)
-	sourceContext := truncateForPrompt(s.agent.buildSourceContext(sources), 12000)
+func (s *Server) generatePPTHTMLSlideSnippet(ctx context.Context, req TransformationRequest, style pptTemplateStyle, sourceContext string, deckPlan pptHTMLDeckPlan, slideNumber, totalSlides int, previousSnippets []string) (string, error) {
 	previousContext := ""
 	if len(previousSnippets) > 0 {
 		previousContext = truncateForPrompt(strings.Join(previousSnippets, "\n"), 2600)
 	}
 
-	prompt := buildPPTHTMLSlidePrompt(req, style, sourceContext, previousContext, slideNumber, totalSlides)
+	prompt := buildPPTHTMLSlidePrompt(req, style, sourceContext, previousContext, slideNumber, totalSlides, deckPlan)
 	response, err := s.agent.generateTextWithModel(ctx, prompt, "gemini-3-flash-preview")
 	if err != nil {
 		return "", err
 	}
-	return cleanPPTHTMLSlideSnippet(response, slideNumber)
+	cleaned, err := cleanPPTHTMLSlideSnippet(response, slideNumber)
+	if err != nil {
+		return "", err
+	}
+
+	review := reviewPPTHTMLSlideSnippet(cleaned, slideNumber)
+	if !review.NeedsRevision {
+		return cleaned, nil
+	}
+
+	golog.Warnf("ppt html slide %d/%d triggered design revision: score=%d issues=%s", slideNumber, totalSlides, review.Score, strings.Join(review.Issues, "; "))
+	revisionBasis := cleaned
+	if strings.Contains(cleaned, "data-notex-readable-fallback") {
+		revisionBasis = response
+	}
+	revisionPrompt := buildPPTHTMLRevisionPrompt(req, style, sourceContext, previousContext, slideNumber, totalSlides, revisionBasis, review, deckPlan)
+	revisionResponse, revisionErr := s.agent.generateTextWithModel(ctx, revisionPrompt, "gemini-3-flash-preview")
+	if revisionErr != nil {
+		golog.Warnf("failed to revise ppt html slide %d/%d: %v", slideNumber, totalSlides, revisionErr)
+		return cleaned, nil
+	}
+	revised, cleanErr := cleanPPTHTMLSlideSnippet(revisionResponse, slideNumber)
+	if cleanErr != nil {
+		golog.Warnf("failed to clean revised ppt html slide %d/%d: %v", slideNumber, totalSlides, cleanErr)
+		return cleaned, nil
+	}
+	revisedReview := reviewPPTHTMLSlideSnippet(revised, slideNumber)
+	if !revisedReview.NeedsRevision || revisedReview.Score >= review.Score+10 {
+		if revisedReview.NeedsRevision {
+			golog.Warnf("revised ppt html slide %d/%d still has design issues: score=%d issues=%s", slideNumber, totalSlides, revisedReview.Score, strings.Join(revisedReview.Issues, "; "))
+		}
+		return revised, nil
+	}
+
+	golog.Warnf("kept original ppt html slide %d/%d after revision did not improve enough: original=%d revised=%d", slideNumber, totalSlides, review.Score, revisedReview.Score)
+	return cleaned, nil
 }
 
 func (s *Server) startPPTSlideGeneration(noteID string, slides []Slide, assetUserID string) bool {
@@ -2210,6 +2907,52 @@ func buildPPTHTMLDeckMetadata(content string) map[string]interface{} {
 		metadata["image_error"] = "HTML 덱에서 .slide 섹션을 찾지 못했습니다"
 	}
 	return metadata
+}
+
+func normalizeUpdatedNoteMetadata(existing *Note, content string, metadata map[string]interface{}) (map[string]interface{}, error) {
+	normalized := normalizeNoteMetadataForStorage(metadata)
+	if existing == nil || existing.Type != "ppt" {
+		return normalized, nil
+	}
+
+	trimmed := strings.TrimSpace(content)
+	lower := strings.ToLower(trimmed)
+	isHTMLCandidate := pptHTMLDocumentPattern.MatchString(trimmed) || strings.Contains(lower, "<html")
+	if !isHTMLCandidate {
+		return normalized, nil
+	}
+	if strings.Contains(lower, "<script") {
+		return nil, fmt.Errorf("슬라이드 HTML에는 script 태그를 저장할 수 없습니다")
+	}
+	if !isGeneratedPPTHTMLContent(trimmed) {
+		return nil, fmt.Errorf("슬라이드 HTML에서 .slide 섹션을 찾지 못했습니다")
+	}
+
+	editMode := metadataStringValue(normalized["slide_generation_edit_mode"])
+	editor := metadataStringValue(normalized["slide_generation_editor"])
+	editedAt := metadataStringValue(normalized["slide_generation_edited_at"])
+	message := metadataStringValue(normalized["slide_generation_message"])
+
+	for key, value := range buildPPTHTMLDeckMetadata(trimmed) {
+		normalized[key] = value
+	}
+	if editMode != "" {
+		normalized["slide_generation_edit_mode"] = editMode
+	}
+	if editor != "" {
+		normalized["slide_generation_editor"] = editor
+	}
+	if editedAt != "" {
+		normalized["slide_generation_edited_at"] = editedAt
+	}
+	if message != "" {
+		normalized["slide_generation_message"] = message
+	}
+	delete(normalized, "image_error")
+	delete(normalized, "image_generation_disabled")
+	delete(normalized, "html_slides")
+
+	return normalized, nil
 }
 
 func markPPTDeckMetadataPendingImageGeneration(metadata map[string]interface{}, count int) {

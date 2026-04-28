@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os/exec"
@@ -19,8 +20,8 @@ import (
 const (
 	defaultSourceContextBudget = 100000
 	pptHTMLHeadingBreakMarker  = "\uE000"
-	pptHTMLMaxFontSizePx       = 128.0
-	pptHTMLMaxFontSizeVw       = 8.0
+	pptHTMLMaxFontSizePx       = 132.0
+	pptHTMLMaxFontSizeVw       = 8.5
 )
 
 var pptPlaceholderTokenPattern = regexp.MustCompile(`\[[^\]\n]{1,40}\]`)
@@ -43,6 +44,10 @@ var pptHTMLFontSizePxPattern = regexp.MustCompile(`(?i)(font-size\s*:\s*)([0-9]+
 var pptHTMLFontSizeVwPattern = regexp.MustCompile(`(?i)(font-size\s*:\s*)([0-9]+(?:\.[0-9]+)?)(vw\b)`)
 var pptHTMLFontSizeClampMaxPxPattern = regexp.MustCompile(`(?i)(font-size\s*:\s*clamp\([^;]*?,[^;]*?,\s*)([0-9]+(?:\.[0-9]+)?)(px\s*\))`)
 var pptHTMLFontShorthandPxPattern = regexp.MustCompile(`(?i)(font\s*:\s*[^;{}]*?)([0-9]+(?:\.[0-9]+)?)(px(?:\s*/|\b))`)
+var pptHTMLGoFmtDiagnosticPattern = regexp.MustCompile(`%!\w\([^)]+\)`)
+var pptHTMLRiskyNegativePositionPattern = regexp.MustCompile(`(?i)(?:top|left|right|bottom|margin-top|margin-left)\s*:\s*-\d`)
+var pptHTMLRiskyTransformPattern = regexp.MustCompile(`(?i)transform\s*:\s*[^;{}]*translate[XY]?\([^)]*-\d`)
+var pptHTMLRiskyAbsoluteTextRulePattern = regexp.MustCompile(`(?is)(?:h[1-3]|title|headline|heading|main-title|hero-title|cover-title|display-title|lead|copy|body|content|caption|card|panel)[^{]{0,120}\{[^}]*position\s*:\s*(?:absolute|fixed)`)
 
 type transformationValidationError struct {
 	message string
@@ -125,6 +130,53 @@ func (a *Agent) generateTextWithModel(ctx context.Context, prompt, model string)
 	}
 
 	return a.generateText(ctx, prompt)
+}
+
+func decodeImageDataURL(dataURL string) (string, []byte, error) {
+	trimmed := strings.TrimSpace(dataURL)
+	comma := strings.Index(trimmed, ",")
+	if comma < 0 {
+		return "", nil, fmt.Errorf("image data URL is missing base64 payload")
+	}
+	header := strings.ToLower(strings.TrimSpace(trimmed[:comma]))
+	if !strings.HasPrefix(header, "data:image/") || !strings.Contains(header, ";base64") {
+		return "", nil, fmt.Errorf("image data URL must be base64 encoded image data")
+	}
+	mimeType := strings.TrimPrefix(strings.Split(header, ";")[0], "data:")
+	payload := strings.TrimSpace(trimmed[comma+1:])
+	data, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		return "", nil, fmt.Errorf("invalid image data URL payload: %w", err)
+	}
+	if len(data) == 0 {
+		return "", nil, fmt.Errorf("image data URL payload is empty")
+	}
+	return mimeType, data, nil
+}
+
+func (a *Agent) generateTextWithImage(ctx context.Context, prompt, imageDataURL string) (string, error) {
+	if a == nil || a.llm == nil {
+		return "", fmt.Errorf("LLM is not configured")
+	}
+	mimeType, data, err := decodeImageDataURL(imageDataURL)
+	if err != nil {
+		return "", err
+	}
+
+	response, err := a.llm.GenerateContent(ctx, []llms.MessageContent{{
+		Role: llms.ChatMessageTypeHuman,
+		Parts: []llms.ContentPart{
+			llms.TextContent{Text: prompt},
+			llms.BinaryContent{MIMEType: mimeType, Data: data},
+		},
+	}}, llms.WithMaxTokens(1600))
+	if err != nil {
+		return "", err
+	}
+	if response == nil || len(response.Choices) == 0 {
+		return "", fmt.Errorf("VLM returned no response")
+	}
+	return strings.TrimSpace(response.Choices[0].Content), nil
 }
 
 func truncateRunes(text string, limit int) (string, bool) {
@@ -269,6 +321,9 @@ func validateGeneratedPPTContent(content string) error {
 			),
 		}
 	}
+	if pptHTMLGoFmtDiagnosticPattern.MatchString(trimmed) || strings.Contains(trimmed, "BADINDEX") {
+		return &transformationValidationError{message: "PPT 생성 결과에 포맷 오류 문자열이 남아 있어 저장하지 않았습니다"}
+	}
 	if isGeneratedPPTHTMLContent(trimmed) {
 		return nil
 	}
@@ -277,6 +332,276 @@ func validateGeneratedPPTContent(content string) error {
 	}
 
 	return nil
+}
+
+type hwpDocumentReview struct {
+	Score         int
+	NeedsRevision bool
+	Issues        []string
+}
+
+func (r hwpDocumentReview) issueBlock() string {
+	if len(r.Issues) == 0 {
+		return "- 명시적인 문제 없음\n"
+	}
+	var builder strings.Builder
+	for _, issue := range r.Issues {
+		builder.WriteString("- ")
+		builder.WriteString(issue)
+		builder.WriteString("\n")
+	}
+	return builder.String()
+}
+
+var hwpInternalInstructionLeakPattern = regexp.MustCompile("(?i)(사용자\\s*가이드\\s*:|결과\\s*형식\\s*지침\\s*:|작성\\s*기준\\s*:|작성\\s*전\\s*내부\\s*점검|최종\\s*자체\\s*점검|```|<html\\b|</?[a-z][^>]*>)")
+var hwpTextTableSpacingPattern = regexp.MustCompile(`\S+\s{2,}\S+\s{2,}\S+`)
+var hwpOfficialSectionPattern = regexp.MustCompile(`(?m)^\s*(?:[0-9]{1,2}|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[IVX]+)\.\s*\S+`)
+var hwpOfficialBulletPattern = regexp.MustCompile(`(?m)^\s*(?:□|○|※|[-ㆍ·*])\s*\S+|^\s*[가-힣]\.\s*\S+`)
+var hwpDecorativeSeparatorPattern = regexp.MustCompile(`(?m)^\s*(?:[-━─=＿_]{6,})\s*$`)
+var hwpMarkdownHeadingPattern = regexp.MustCompile(`(?m)^\s{0,3}#{1,6}\s+`)
+var hwpMarkdownEmphasisPattern = regexp.MustCompile(`\*\*[^*\n]+\*\*|__[^_\n]+__`)
+
+func textContainsAny(value string, needles ...string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, needle := range needles {
+		if strings.Contains(value, strings.ToLower(needle)) {
+			return true
+		}
+	}
+	return false
+}
+
+func hwpDocumentHasTextTable(content string) bool {
+	lines := strings.Split(content, "\n")
+	tableLikeLines := 0
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.Count(line, "|") >= 2 || strings.Count(line, "\t") >= 2 {
+			tableLikeLines++
+			continue
+		}
+		if hwpTextTableSpacingPattern.MatchString(line) {
+			tableLikeLines++
+		}
+	}
+	return tableLikeLines >= 2
+}
+
+func hwpDocumentHasOfficialTitleBlock(content string) bool {
+	lines := strings.Split(content, "\n")
+	checked := 0
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if hwpDecorativeSeparatorPattern.MatchString(line) {
+			return true
+		}
+		if checked == 0 {
+			runeCount := utf8.RuneCountInString(line)
+			if runeCount >= 6 && runeCount <= 90 && !hwpOfficialSectionPattern.MatchString(line) && !hwpOfficialBulletPattern.MatchString(line) {
+				return true
+			}
+		}
+		checked++
+		if checked >= 8 {
+			break
+		}
+	}
+	return false
+}
+
+func hwpDocumentHasOfficialSectionStructure(content string) bool {
+	matches := hwpOfficialSectionPattern.FindAllString(content, -1)
+	return len(matches) >= 3
+}
+
+func hwpDocumentHasOfficialBullets(content string) bool {
+	matches := hwpOfficialBulletPattern.FindAllString(content, -1)
+	return len(matches) >= 3
+}
+
+func hwpDocumentWantsMilitaryTemplate(guide, content string) bool {
+	loweredGuide := strings.ToLower(strings.TrimSpace(guide))
+	if strings.Contains(loweredGuide, "selected_profile: military") {
+		return true
+	}
+	if strings.Contains(loweredGuide, "selected_profile: public-official") {
+		return false
+	}
+	combined := strings.TrimSpace(guide + "\n" + content)
+	return textContainsAny(combined,
+		"군 문서", "군문서", "군 업무", "작전", "훈련", "부대", "장병", "병력", "동원", "지휘관",
+		"해병대", "육군", "해군", "공군", "사단", "여단", "대대", "중대", "소대", "결재", "기안",
+	)
+}
+
+func hwpDocumentHasMilitaryAdminBlock(content string) bool {
+	terms := []string{"기안", "검토", "결재", "문서번호", "보존기간", "공개구분", "작성부대", "보고대상"}
+	count := 0
+	for _, term := range terms {
+		if strings.Contains(content, term) {
+			count++
+		}
+	}
+	return count >= 2
+}
+
+func hwpDocumentHasMilitarySections(content string) bool {
+	terms := []string{"개요", "목적", "일시", "장소", "세부계획", "준비물", "행정사항", "안전", "상황", "판단", "동원", "모집인원", "지원자격", "제출서류", "조치사항"}
+	count := 0
+	for _, term := range terms {
+		if strings.Contains(content, term) {
+			count++
+		}
+	}
+	return count >= 4
+}
+
+func hwpDocumentNeedsMilitaryPlanTable(guide string) bool {
+	return textContainsAny(guide, "계획", "일정", "시간표", "세부계획", "작전", "훈련", "행사", "여행", "모집", "전형", "추진일정")
+}
+
+func hwpDocumentTailContains(content string, terms ...string) bool {
+	runes := []rune(strings.TrimSpace(content))
+	if len(runes) == 0 {
+		return false
+	}
+	start := len(runes) * 2 / 3
+	return textContainsAny(string(runes[start:]), terms...)
+}
+
+func reviewGeneratedHWPDocument(content, guide, length string) hwpDocumentReview {
+	score := 100
+	var issues []string
+	addIssue := func(penalty int, issue string) {
+		score -= penalty
+		issues = append(issues, issue)
+	}
+
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		addIssue(100, "한글 문서 생성 결과가 비어 있습니다.")
+	} else if len([]rune(trimmed)) < 280 {
+		addIssue(20, "생성 결과가 너무 짧아 업무 문서의 목적, 근거, 결론을 담기 어렵습니다.")
+	}
+	if hwpInternalInstructionLeakPattern.MatchString(trimmed) {
+		addIssue(35, "사용자 가이드, 작성 기준, 코드블록, HTML 같은 내부 지시문이 최종 문서에 노출되었습니다.")
+	}
+	if trimmed != "" {
+		if !hwpDocumentHasOfficialTitleBlock(trimmed) {
+			addIssue(10, "공무원 한글 문서 기본 템플릿의 표제/상단 장식이 부족합니다.")
+		}
+		if !hwpDocumentHasOfficialSectionStructure(trimmed) {
+			addIssue(18, "공무원 한글 문서 기본 템플릿의 번호식 장/절 구조가 부족합니다.")
+		}
+		if !hwpDocumentHasOfficialBullets(trimmed) {
+			addIssue(12, "공무원 문서에서 쓰는 □/○/※/가. 항목 체계가 부족합니다.")
+		}
+		if hwpMarkdownHeadingPattern.MatchString(trimmed) || hwpMarkdownEmphasisPattern.MatchString(trimmed) {
+			addIssue(12, "마크다운 제목/강조 문법이 남아 있어 한글 문서 양식처럼 보이지 않습니다.")
+		}
+	}
+
+	guideText := strings.TrimSpace(guide)
+	if trimmed != "" && hwpDocumentWantsMilitaryTemplate(guideText, trimmed) {
+		if !hwpDocumentHasMilitaryAdminBlock(trimmed) {
+			addIssue(14, "군 문서 양식에 필요한 기안/검토/결재 또는 문서정보 영역이 부족합니다.")
+		}
+		if !hwpDocumentHasMilitarySections(trimmed) {
+			addIssue(16, "군 문서 양식의 개요, 일시, 장소, 세부계획, 준비물, 행정사항 같은 핵심 구성이 부족합니다.")
+		}
+		if hwpDocumentNeedsMilitaryPlanTable(guideText) && !hwpDocumentHasTextTable(trimmed) {
+			addIssue(18, "군 계획/일정 문서인데 세부계획 또는 추진일정 표가 없습니다.")
+		}
+	}
+	if guideText != "" {
+		if textContainsAny(guideText, "표", "table") && !hwpDocumentHasTextTable(trimmed) {
+			addIssue(24, "사용자 가이드에서 표를 요구했지만 최종 문서에 표 형태가 없습니다.")
+		}
+		if textContainsAny(guideText, "결론") {
+			if !textContainsAny(trimmed, "결론", "종합 판단") {
+				addIssue(22, "사용자 가이드에서 결론을 요구했지만 최종 문서에 결론 구역이 없습니다.")
+			} else if textContainsAny(guideText, "마지막", "말미") && !hwpDocumentTailContains(trimmed, "결론", "종합 판단") {
+				addIssue(12, "사용자 가이드에서 결론을 마지막에 정리하라고 했지만 결론 구역이 문서 말미에 보이지 않습니다.")
+			}
+		}
+		if textContainsAny(guideText, "조치사항", "조치 사항", "조치") {
+			if !textContainsAny(trimmed, "조치사항", "조치 사항", "조치 계획", "후속 조치") {
+				addIssue(22, "사용자 가이드에서 조치사항을 요구했지만 최종 문서에 조치 구역이 없습니다.")
+			} else if textContainsAny(guideText, "마지막", "말미") && !hwpDocumentTailContains(trimmed, "조치사항", "조치 사항", "조치 계획", "후속 조치") {
+				addIssue(12, "사용자 가이드에서 조치사항을 마지막에 정리하라고 했지만 조치 구역이 문서 말미에 보이지 않습니다.")
+			}
+		}
+		if textContainsAny(guideText, "회의록") && !(textContainsAny(trimmed, "일시") && textContainsAny(trimmed, "안건") && textContainsAny(trimmed, "결정 사항", "결정사항", "조치 과제")) {
+			addIssue(20, "회의록 가이드를 받았지만 일시, 안건, 결정 사항, 조치 과제 구성이 부족합니다.")
+		}
+		if textContainsAny(guideText, "보고용", "보고서", "지휘관 보고", "상급자 보고") && !(textContainsAny(trimmed, "목적") && textContainsAny(trimmed, "결론", "종합 판단", "조치사항", "조치 사항")) {
+			addIssue(16, "보고 문서 가이드를 받았지만 목적과 결론/조치 구성이 부족합니다.")
+		}
+		if textContainsAny(guideText, "2쪽", "두 쪽", "2페이지", "두 페이지") && len([]rune(trimmed)) < 1100 {
+			addIssue(14, "사용자 가이드에서 2쪽 분량을 요구했지만 본문 분량이 너무 짧습니다.")
+		}
+	}
+
+	switch strings.ToLower(strings.TrimSpace(length)) {
+	case "long":
+		if len([]rune(trimmed)) < 900 {
+			addIssue(10, "long 분량 요청에 비해 본문이 짧습니다.")
+		}
+	case "short":
+		if len([]rune(trimmed)) > 4500 {
+			addIssue(8, "short 분량 요청에 비해 본문이 지나치게 깁니다.")
+		}
+	}
+
+	if score < 0 {
+		score = 0
+	}
+	return hwpDocumentReview{
+		Score:         score,
+		NeedsRevision: score < 86,
+		Issues:        issues,
+	}
+}
+
+func (a *Agent) repairGeneratedHWPDocumentContent(ctx context.Context, req *TransformationRequest, sources []Source, currentContent string, review hwpDocumentReview) (string, error) {
+	var prompt strings.Builder
+	prompt.WriteString("당신은 공공기관/군 업무용 한글 문서 초안을 최종 검수 후 재작성하는 문서 편집장입니다.\n")
+	prompt.WriteString("아래 초안은 사용자 가이드 반영 점검에서 실패했습니다. 자료 사실관계는 유지하되, 사용자 가이드를 실제 문서 구조에 반영해 최종 본문만 다시 작성하세요.\n\n")
+	prompt.WriteString("점검 결과:\n")
+	prompt.WriteString(fmt.Sprintf("- 점수: %d/100\n", review.Score))
+	prompt.WriteString(review.issueBlock())
+	prompt.WriteString("\n재작성 규칙:\n")
+	prompt.WriteString("- 코드블록, HTML, JSON, 작성 설명, '사용자 가이드:' 같은 내부 라벨은 출력하지 마세요.\n")
+	prompt.WriteString("- 공무원 한글 문서 기본 템플릿으로 다시 작성하세요. 제목/상단 구분선, 작성일/부서/작성자 메타, 번호식 장/절, □/○/※/가. 항목 체계를 실제 본문에 넣으세요.\n")
+	prompt.WriteString("- 기본 구조는 1. 개요, 2. 배경 및 검토, 3. 주요 내용, 4. 종합 판단 및 조치사항입니다. 회의록/브리핑이면 문서 유형에 맞게 제목만 조정하세요.\n")
+	prompt.WriteString("- 군 문서 요청이면 군 문서 전용 템플릿으로 다시 작성하세요. 중앙 표제/구분선, 기안·검토·결재 표, 문서정보 표, □ 개요 및 목적, □ 일시, □ 장소, □ 세부계획 표, □ 준비물, □ 행정사항, □ 안전 및 유의사항을 포함하세요.\n")
+	prompt.WriteString("- 표를 요구받았으면 탭 구분 표를 포함하세요. 결론/조치사항을 요구받았으면 문서 마지막 구역에 정리하세요.\n")
+	prompt.WriteString("- 자료에 없는 수치, 기관명, 담당자, 일정은 만들지 말고 '확인 필요'로 표시하세요.\n")
+	prompt.WriteString("- 최종 한글 문서 본문만 출력하세요.\n\n")
+	prompt.WriteString("사용자 요청과 가이드:\n")
+	prompt.WriteString(strings.TrimSpace(req.Prompt))
+	prompt.WriteString("\n\n요청 분량:\n")
+	prompt.WriteString(strings.TrimSpace(req.Length))
+	prompt.WriteString("\n\n자료:\n")
+	prompt.WriteString(truncateForPrompt(a.buildSourceContext(sources), 30000))
+	prompt.WriteString("\n\n실패한 초안:\n")
+	prompt.WriteString(truncateForPrompt(currentContent, 12000))
+
+	revised, err := a.generateText(ctx, prompt.String())
+	if err != nil {
+		return "", err
+	}
+	revised = strings.TrimSpace(revised)
+	if revised == "" {
+		return "", fmt.Errorf("hwp document repair returned empty content")
+	}
+	return revised, nil
 }
 
 func isGeneratedPPTHTMLContent(content string) bool {
@@ -426,6 +751,22 @@ func (a *Agent) GenerateTransformation(ctx context.Context, req *TransformationR
 				return nil, err
 			}
 			response = repaired
+		}
+	}
+	if req.Type == "hwp_document" {
+		review := reviewGeneratedHWPDocument(response, req.Prompt, req.Length)
+		if review.NeedsRevision {
+			repaired, repairErr := a.repairGeneratedHWPDocumentContent(ctx, req, sources, response, review)
+			if repairErr != nil {
+				golog.Warnf("failed to repair HWP document guide compliance: score=%d issues=%s repair=%v", review.Score, strings.Join(review.Issues, "; "), repairErr)
+			} else {
+				repairedReview := reviewGeneratedHWPDocument(repaired, req.Prompt, req.Length)
+				if !repairedReview.NeedsRevision || repairedReview.Score >= review.Score {
+					response = repaired
+				} else {
+					golog.Warnf("kept original HWP document after repair did not improve: original=%d revised=%d issues=%s", review.Score, repairedReview.Score, strings.Join(repairedReview.Issues, "; "))
+				}
+			}
 		}
 	}
 

@@ -706,37 +706,55 @@
             },
             hwp_document: {
                 title: '한글 문서 생성',
-                subtitle: '무슨 한글 문서를 만들지 지시하면 로컬 Ollama가 초안을 만들고 편집기로 엽니다.',
+                subtitle: '군 문서와 공무원 한글 문서 기본 템플릿에 맞춰 초안을 만들고 편집기로 엽니다.',
                 presetLabel: '문서 유형',
-                defaultPreset: 'report',
+                defaultPreset: 'military_plan',
                 defaultLength: 'long',
                 generateLabel: '한글 문서 초안 생성',
-                guidePlaceholder: '예: 지휘관 보고용으로 2쪽 분량, 표 1개 포함, 결론과 조치사항을 마지막에 정리',
-                guideHelp: '생성 후 HWP 편집기에서 직접 다듬고 저장하면 현재 노트북 자료로 자동 추가됩니다.',
+                guidePlaceholder: '예: 3박 4일 부대 행사계획, 일정표 포함, 준비물과 행정사항을 마지막에 정리',
+                guideHelp: '군 문서 표제, 결재란, 문서정보, □/○/※ 항목, 세부계획 표, 준비물/행정사항 반영 여부를 생성 후 자동 점검합니다.',
                 presetOptions: [
+                    {
+                        id: 'military_plan',
+                        title: '군 계획서',
+                        description: '작전, 훈련, 행사, 여행계획처럼 일정표와 준비물이 핵심인 군 문서입니다.',
+                        instruction: '군 문서 전용 HWP 템플릿으로 작성하세요. 제목 상단 파란 구분선, 결재/검토 표, 개요 및 목적, 일시, 장소, 세부계획 표, 준비물, 행정사항, 안전 및 유의사항을 포함하세요.',
+                    },
+                    {
+                        id: 'military_report',
+                        title: '군 보고서',
+                        description: '지휘관 보고, 상황 분석, 동원 병력, 조치사항을 정리합니다.',
+                        instruction: '군 보고 문서 형식으로 작성하세요. 결재/검토 표, 문서정보, 개요 및 목적, 상황, 판단, 세부계획/대응방안, 동원 병력/소요, 행정사항, 지휘 및 협조사항을 포함하세요.',
+                    },
+                    {
+                        id: 'military_notice',
+                        title: '모집/공지',
+                        description: '모집계획, 지원자격, 제출서류, 추진일정을 공고형 문서로 정리합니다.',
+                        instruction: '군 모집공고 또는 공지형 한글 문서로 작성하세요. 제목 아래 공고 요지, 모집인원, 지원자격, 제출서류, 전형/추진일정, 행정사항을 포함하세요.',
+                    },
                     {
                         id: 'report',
                         title: '보고서',
                         description: '목적, 배경, 분석, 결론과 조치사항을 갖춘 업무 문서입니다.',
-                        instruction: '공공기관/군 업무 보고서 형식으로 작성하세요. 목적, 배경, 핵심 내용, 판단, 조치사항을 포함하세요.',
+                        instruction: '공공기관/군 업무 보고서 형식으로 작성하세요. 공무원 한글 문서 표제, 목적, 배경, 핵심 내용, 판단, 조치사항을 포함하세요.',
                     },
                     {
                         id: 'brief',
                         title: '브리핑',
                         description: '핵심 판단과 요점이 먼저 보이는 간결한 보고 문서입니다.',
-                        instruction: '상급자 브리핑용 한글 문서 초안으로 작성하세요. 핵심 판단, 주요 근거, 요청 사항을 앞부분에 배치하세요.',
+                        instruction: '상급자 브리핑용 한글 문서 초안으로 작성하세요. 핵심 판단, 주요 근거, 요청 사항을 앞부분에 배치하고 공무원 문서 항목 체계를 유지하세요.',
                     },
                     {
                         id: 'memo',
                         title: '검토 메모',
                         description: '쟁점, 검토 의견, 후속 과제를 빠르게 확인하는 문서입니다.',
-                        instruction: '검토 메모 형식으로 작성하세요. 쟁점, 검토 의견, 리스크, 후속 과제를 명확히 구분하세요.',
+                        instruction: '검토 메모 형식으로 작성하세요. 쟁점, 검토 의견, 리스크, 후속 과제를 명확히 구분하고 번호식 장/절과 □/○ 항목을 사용하세요.',
                     },
                     {
                         id: 'minutes',
                         title: '회의록',
                         description: '논의 내용, 결정 사항, 담당자와 기한을 정리합니다.',
-                        instruction: '회의록 형식의 한글 문서로 작성하세요. 안건, 논의 요지, 결정 사항, 조치 과제를 포함하세요.',
+                        instruction: '회의록 형식의 한글 문서로 작성하세요. 회의 개요, 안건, 논의 요지, 결정 사항, 조치 과제를 공무원 문서 양식으로 포함하세요.',
                     },
                 ],
             },
@@ -931,6 +949,380 @@
         };
     }
 
+    formatPptTemplateSpecList(items = []) {
+        return (Array.isArray(items) ? items : [])
+            .filter(Boolean)
+            .map(item => `- ${item}`)
+            .join('\n');
+    }
+
+    buildPptTemplatePromptPack(template = {}) {
+        const preview = template.preview || {};
+        const spec = template.promptSpec || {};
+        const palette = [
+            `surface: ${preview.surface || '#F3F0E8'}`,
+            `inverse: ${preview.surfaceInverse || '#1C2228'}`,
+            `ink: ${preview.ink || '#1F2328'}`,
+            `primary: ${preview.primary || '#245C7A'}`,
+            `accent: ${preview.accent || '#C48A2A'}`,
+            `danger: ${preview.danger || '#A63D40'}`,
+            `muted: ${preview.muted || '#6B7280'}`,
+        ].join('\n');
+        const slideRhythm = this.formatPptTemplateSpecList(spec.slideRhythm);
+        const required = this.formatPptTemplateSpecList(spec.required);
+        const avoid = this.formatPptTemplateSpecList(spec.avoid);
+
+        return [
+            `슬라이드 템플릿 지침:`,
+            `선택된 템플릿 "${template.name}" (${template.benchmark})의 생성 계약을 실제 HTML/CSS 슬라이드에 반영하세요.`,
+            `<TEMPLATE_PROMPT_SPEC id="${template.id || 'basic-light'}">`,
+            `design_dna: ${spec.dna || template.description || template.instruction || '선택 템플릿의 시각 규칙을 유지'}`,
+            `layout_system: ${spec.layoutSystem || template.instruction || '템플릿별 레이아웃 규칙을 유지'}`,
+            `palette:\n${palette}`,
+            slideRhythm ? `slide_rhythm:\n${slideRhythm}` : '',
+            required ? `required_elements:\n${required}` : '',
+            avoid ? `avoid:\n${avoid}` : '',
+            `base_instruction: ${template.instruction || ''}`,
+            `</TEMPLATE_PROMPT_SPEC>`,
+            `위 TEMPLATE_PROMPT_SPEC는 화면에 노출하지 말고, 최종 슬라이드의 구조, 색, 위계, HTML/CSS 구성에만 반영하세요.`,
+        ].filter(Boolean).join('\n');
+    }
+
+    buildHwpTemplatePromptPack(preset = {}) {
+        const selectedProfile = String(preset?.id || '').startsWith('military') ? 'military' : 'public-official';
+        return [
+            '한글 문서 기본 템플릿 지침:',
+            `selected_profile: ${selectedProfile}`,
+            '<HWP_PUBLIC_OFFICIAL_TEMPLATE id="public-official-report">',
+            'design_context: 사용자가 제공한 공무원 보고서/추진계획/회의자료/문서제목 양식 이미지를 기준으로 한 HWP 문서 양식입니다.',
+            'title_block: 첫 줄은 큰 문서 제목, 앞뒤에는 얇은 장식선 또는 구분선을 둡니다. 다음 줄에는 작성일/부서/작성자/보고 대상 메타 정보를 한 줄로 배치합니다.',
+            'section_system: 기본 보고서는 1. 개요, 2. 배경 및 검토, 3. 주요 내용, 4. 종합 판단 및 조치사항 순서로 작성합니다. 회의록/브리핑은 문서 유형에 맞춰 제목만 조정합니다.',
+            'official_bullets: 큰 항목은 □, 세부 항목은 ○, 참고는 ※, 하위 절은 가./나./다.를 사용합니다.',
+            'table_rule: 표가 필요하면 마크다운 표가 아니라 탭 구분 표를 사용하고, 표 제목/헤더/최소 2개 행/표 해석 1문장을 포함합니다.',
+            'style_rule: 문체는 공무원 보고 문체로, 과장 없이 ~함/~필요/~검토/~추진 중심으로 씁니다.',
+            'avoid: HTML/CSS/마크다운 코드블록/템플릿 설명 라벨/작성 지침/사용자 가이드 라벨을 최종 본문에 노출하지 않습니다.',
+            '</HWP_PUBLIC_OFFICIAL_TEMPLATE>',
+            '<HWP_MILITARY_TEMPLATE id="military-field-document">',
+            'design_context: 사용자가 제공한 군 여행계획, 침공계획 보고, 해병대 모집계획 양식 이미지를 기준으로 한 군 문서 양식입니다.',
+            'title_block: 중앙 굵은 제목, 상하 파란 구분선, 우측 결재란을 연상시키는 결재/검토 탭 표를 둡니다.',
+            'admin_header: 구분/기안/검토/결재 또는 문서번호/보존기간/공개구분/작성부대/작성일 같은 문서정보 표를 둡니다. 자료에 없으면 확인 필요로 씁니다.',
+            'plan_sections: 계획형은 □ 개요 및 목적, □ 일시, □ 장소, □ 대상/참가인원, □ 세부계획, □ 준비물, □ 행정사항, □ 안전 및 유의사항 순서로 작성합니다.',
+            'report_sections: 보고형은 □ 개요 및 목적, □ 상황, □ 판단, □ 세부계획/대응방안, □ 동원 병력/소요, □ 행정사항, □ 지휘 및 협조사항 순서로 작성합니다.',
+            'notice_sections: 모집/공지형은 공고 요지, 1. 모집인원, 2. 지원자격, 3. 제출서류, 4. 전형/추진일정, 5. 행정사항 순서로 작성합니다.',
+            'schedule_table: 세부계획은 탭 구분 표로 작성하고 기본 열은 구분, 시간, 내용, 책임/담당, 비고입니다. 여러 날이면 일자별 블록을 나눕니다.',
+            'military_tone: 군 보고 문체로 ~함, ~예정, ~필요, ~확인, ~조치, ~유지를 사용하고 자료에 없는 병력/장비/부대명/일정은 추정하지 않습니다.',
+            '</HWP_MILITARY_TEMPLATE>',
+            'selected_profile이 military이면 HWP_MILITARY_TEMPLATE을 우선 적용하고, public-official이면 HWP_PUBLIC_OFFICIAL_TEMPLATE을 우선 적용하세요. 템플릿 라벨은 화면에 출력하지 말고 최종 한글 문서의 제목, 결재란, 문서정보, 장/절 구조, 항목 체계, 표 구성에만 반영하세요.',
+        ].join('\n');
+    }
+
+    getHwpDocumentPreviewSpec(presetId = 'military_plan') {
+        const specs = {
+            military_plan: {
+                label: '군 계획서',
+                profile: 'military',
+                title: '18-3 오키나와 - 마야코지마 여행계획',
+                subtitle: '작전, 훈련, 행사, 여행계획형 문서',
+                summary: '일정표와 준비물, 행정사항이 한눈에 보이도록 군 문서 표제와 세부계획 표를 우선 배치합니다.',
+                tags: ['결재란', '파란 구분선', '세부계획 표', '준비물'],
+                admin: [
+                    ['등록번호', '확인 필요'],
+                    ['보존기간', '1년'],
+                    ['공개구분', '비공개'],
+                    ['작성부대', '확인 필요'],
+                ],
+                approval: ['기안', '검토', '결재'],
+                sections: [
+                    { title: '개요 및 목적', bullets: ['부대 행사 또는 이동 목적을 2문장 이내로 정리함', '안전관리와 통제 중점을 함께 명시함'] },
+                    { title: '일시', bullets: ['기간, 집결 시간, 복귀 시간을 확인 필요 항목으로 구분함'] },
+                    { title: '세부계획', bullets: ['일자별 시간표를 표로 작성하고 책임자를 함께 표기함'] },
+                    { title: '준비물 및 행정사항', bullets: ['개인 준비물, 공용 준비물, 보고/연락체계를 분리함'] },
+                ],
+                table: {
+                    caption: '세부계획',
+                    headers: ['구분', '시간', '내용', '담당', '비고'],
+                    rows: [
+                        ['1일차', '08:00', '집결 및 인원점검', '행정반', '명단 확인'],
+                        ['1일차', '09:00', '출발 및 이동통제', '통제관', '안전교육'],
+                        ['2일차', '14:00', '주요 일정 수행', '담당자', '사진 기록'],
+                    ],
+                },
+                checks: ['상단 결재/검토 표 유지', '□/○ 항목 체계 적용', '시간표는 탭 구분 표로 생성', '자료에 없는 값은 확인 필요 처리'],
+                footer: '- 1 -',
+            },
+            military_report: {
+                label: '군 보고서',
+                profile: 'military',
+                title: '차 행성 침공계획 [보고]',
+                subtitle: '상황 분석, 동원 병력, 조치사항 보고형 문서',
+                summary: '지휘관 보고에 필요한 상황, 판단, 대응방안, 동원 병력/소요를 좌우 균형형 보고서로 정리합니다.',
+                tags: ['문서정보', '상황/판단', '동원 병력', '행정사항'],
+                admin: [
+                    ['문서번호', '확인 필요'],
+                    ['작성일자', '확인 필요'],
+                    ['보고대상', '확인 필요'],
+                    ['보안등급', '확인 필요'],
+                ],
+                approval: ['기안', '검토', '결재'],
+                sections: [
+                    { title: '개요 및 목적', bullets: ['보고 배경과 핵심 판단을 첫 화면에서 확인 가능하게 정리함'] },
+                    { title: '상황', bullets: ['현재 상황, 제한사항, 위험요인을 항목별로 구분함'] },
+                    { title: '판단 및 대응방안', bullets: ['조치 우선순위와 필요 자원을 명확히 제시함'] },
+                    { title: '행정사항', bullets: ['협조 부서, 보고 주기, 후속 확인사항을 정리함'] },
+                ],
+                table: {
+                    caption: '동원 병력 및 소요',
+                    headers: ['구분', '소요', '현황', '조치', '비고'],
+                    rows: [
+                        ['병력', '확인 필요', '자료 확인', '편성 검토', '추정 금지'],
+                        ['장비', '확인 필요', '자료 확인', '가용성 확인', '추가 확인'],
+                        ['지원', '확인 필요', '자료 확인', '협조 요청', '담당 지정'],
+                    ],
+                },
+                checks: ['보고형 장/절 구조', '상황-판단-조치 흐름', '동원 병력 표 포함', '과장 없는 군 보고 문체'],
+                footer: '- 1 -',
+            },
+            military_notice: {
+                label: '모집/공지',
+                profile: 'military',
+                title: '제125기 해병대 사관후보생 모집계획',
+                subtitle: '모집공고, 지원자격, 제출서류 공지형 문서',
+                summary: '공고 요지 박스와 번호식 본문을 사용해 모집인원, 지원자격, 제출서류, 추진일정을 읽기 쉽게 구성합니다.',
+                tags: ['공고 박스', '번호식 본문', '지원자격', '추진일정'],
+                notice: '제125기 해병대 사관후보생 모집계획을 아래와 같이 공고합니다.',
+                admin: [
+                    ['기안', '확인 필요'],
+                    ['검토', '확인 필요'],
+                    ['결재', '확인 필요'],
+                    ['전문', '확인 필요'],
+                ],
+                approval: ['기안', '검토', '결재'],
+                sections: [
+                    { title: '1. 모집인원', bullets: ['모집 계열과 인원을 표 또는 항목으로 구분함'] },
+                    { title: '2. 지원자격', bullets: ['연령, 학력, 복무기간, 제한사항을 가./나. 체계로 정리함'] },
+                    { title: '3. 제출서류', bullets: ['필수 제출물과 제출기한을 분리해 명시함'] },
+                    { title: '4. 전형/추진일정', bullets: ['접수, 평가, 발표, 입영 일정을 순서대로 작성함'] },
+                ],
+                table: {
+                    caption: '추진일정',
+                    headers: ['구분', '일정', '내용', '담당', '비고'],
+                    rows: [
+                        ['접수', '확인 필요', '지원서 접수', '담당부서', '온라인/방문'],
+                        ['평가', '확인 필요', '서류 및 면접', '평가반', '별도 통보'],
+                        ['발표', '확인 필요', '합격자 공지', '담당부서', '확인 필요'],
+                    ],
+                },
+                checks: ['공고 요지 박스', '지원자격 장/절', '제출서류/추진일정 포함', '날짜 미확정 시 확인 필요'],
+                footer: '5 - 1',
+            },
+            report: {
+                label: '보고서',
+                profile: 'public',
+                title: '업무 검토보고',
+                subtitle: '목적, 배경, 분석, 결론과 조치사항',
+                summary: '공무원 보고서의 문서 제목 양식, 메타 정보, □/○ 항목, 결론 및 조치사항 순서를 유지합니다.',
+                tags: ['공무원 보고서', '문서 제목', '검토 의견', '조치사항'],
+                meta: ['2026. 4. 28.(화)', '작성부서: 확인 필요', '보고대상: 확인 필요'],
+                sections: [
+                    { title: '1. 개요', bullets: ['보고 목적과 검토 범위를 간결하게 제시함'] },
+                    { title: '2. 배경 및 검토', bullets: ['관련 경과, 현황, 쟁점을 근거 중심으로 정리함'] },
+                    { title: '3. 주요 내용', bullets: ['핵심 검토 결과를 항목별로 구분함'] },
+                    { title: '4. 종합 판단 및 조치사항', bullets: ['결론, 후속 조치, 담당 부서와 기한을 명시함'] },
+                ],
+                table: {
+                    caption: '검토 요약',
+                    headers: ['구분', '주요 내용', '검토 의견', '조치'],
+                    rows: [
+                        ['현황', '자료 확인', '추가 검토 필요', '담당 지정'],
+                        ['쟁점', '확인 필요', '대안 비교', '후속 보고'],
+                    ],
+                },
+                checks: ['문서 제목 양식', '□/○/※ 항목 사용', '표 해석 문장 포함', '최종 조치사항 정리'],
+                footer: '- 1 -',
+            },
+            brief: {
+                label: '브리핑',
+                profile: 'public',
+                title: '핵심 판단 브리핑',
+                subtitle: '핵심 판단과 요청사항 우선 배치',
+                summary: '상급자 브리핑용으로 결론을 앞에 두고 근거, 쟁점, 요청사항을 짧게 연결합니다.',
+                tags: ['핵심 판단', '요청사항', '근거 요약', '간결한 문체'],
+                meta: ['보고일: 확인 필요', '작성부서: 확인 필요', '대상: 확인 필요'],
+                sections: [
+                    { title: '□ 핵심 판단', bullets: ['첫 문단에서 결론과 필요한 의사결정을 명시함'] },
+                    { title: '□ 주요 근거', bullets: ['정량/정성 근거를 3개 이내로 압축함'] },
+                    { title: '□ 요청 사항', bullets: ['승인, 협조, 추가 검토 중 필요한 행동을 제시함'] },
+                ],
+                table: null,
+                checks: ['결론 우선', '요점 3개 이내', '요청사항 명확화', '장황한 배경 설명 축소'],
+                footer: '- 1 -',
+            },
+            memo: {
+                label: '검토 메모',
+                profile: 'public',
+                title: '쟁점 검토 메모',
+                subtitle: '쟁점, 검토 의견, 리스크, 후속 과제',
+                summary: '짧은 검토 문서에 맞춰 쟁점과 의견을 분리하고 후속 과제를 체크리스트처럼 정리합니다.',
+                tags: ['쟁점', '검토 의견', '리스크', '후속 과제'],
+                meta: ['작성일: 확인 필요', '작성자: 확인 필요', '공유대상: 확인 필요'],
+                sections: [
+                    { title: '1. 쟁점', bullets: ['검토가 필요한 사안을 한 문장으로 정의함'] },
+                    { title: '2. 검토 의견', bullets: ['대안별 장단점과 권고안을 구분함'] },
+                    { title: '3. 리스크', bullets: ['불확실성과 보완 필요사항을 명시함'] },
+                    { title: '4. 후속 과제', bullets: ['담당자와 기한을 확인 필요로 남겨 추적 가능하게 함'] },
+                ],
+                table: null,
+                checks: ['쟁점/의견 분리', '리스크 명시', '후속 과제 포함', '짧은 문장 유지'],
+                footer: '- 1 -',
+            },
+            minutes: {
+                label: '회의록',
+                profile: 'public',
+                title: '회의 결과 보고',
+                subtitle: '논의 내용, 결정 사항, 담당자와 기한',
+                summary: '회의 개요, 안건, 논의 요지, 결정 사항, 조치 과제를 한글 문서 표준 구조로 정리합니다.',
+                tags: ['회의 개요', '안건', '결정사항', '조치 과제'],
+                meta: ['일시: 확인 필요', '장소: 확인 필요', '참석자: 확인 필요'],
+                sections: [
+                    { title: '1. 회의 개요', bullets: ['회의 목적, 참석자, 진행 시간을 정리함'] },
+                    { title: '2. 안건 및 논의 요지', bullets: ['안건별 논의 내용을 요약함'] },
+                    { title: '3. 결정 사항', bullets: ['확정된 사항과 보류된 사항을 구분함'] },
+                    { title: '4. 조치 과제', bullets: ['담당자, 기한, 확인 방법을 표로 정리함'] },
+                ],
+                table: {
+                    caption: '조치 과제',
+                    headers: ['과제', '담당', '기한', '상태'],
+                    rows: [
+                        ['후속 검토', '확인 필요', '확인 필요', '예정'],
+                        ['자료 보완', '확인 필요', '확인 필요', '진행'],
+                    ],
+                },
+                checks: ['회의 개요 포함', '결정/보류 구분', '담당자와 기한 표기', '조치 과제 표 생성'],
+                footer: '- 1 -',
+            },
+        };
+
+        return specs[presetId] || specs.military_plan;
+    }
+
+    renderHwpDocumentPreview(spec = {}) {
+        const isMilitary = spec.profile === 'military';
+        const adminRows = spec.admin || [];
+        const metaRows = spec.meta || [];
+        const approval = spec.approval || ['기안', '검토', '결재'];
+        const table = spec.table;
+        const sections = spec.sections || [];
+
+        const adminHtml = isMilitary ? `
+            <div class="hwp-preview-admin-row">
+                <table class="hwp-preview-info-table" aria-label="문서 정보">
+                    <tbody>
+                        ${adminRows.map(row => `
+                            <tr>
+                                <th>${this.escapeHtml(row[0])}</th>
+                                <td>${this.escapeHtml(row[1])}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+                <table class="hwp-preview-approval-table" aria-label="결재">
+                    <thead>
+                        <tr>${approval.map(item => `<th>${this.escapeHtml(item)}</th>`).join('')}</tr>
+                    </thead>
+                    <tbody>
+                        <tr>${approval.map(() => '<td></td>').join('')}</tr>
+                    </tbody>
+                </table>
+            </div>
+        ` : `
+            <div class="hwp-preview-public-meta">
+                ${metaRows.map(item => `<span>${this.escapeHtml(item)}</span>`).join('')}
+            </div>
+        `;
+
+        const noticeHtml = spec.notice ? `
+            <div class="hwp-preview-notice-box">${this.escapeHtml(spec.notice)}</div>
+        ` : '';
+
+        const sectionHtml = sections.map(section => `
+            <section class="hwp-preview-doc-section">
+                <h5>${this.escapeHtml(section.title)}</h5>
+                ${(section.bullets || []).map(line => `
+                    <p><span>${isMilitary ? '○' : '□'}</span>${this.escapeHtml(line)}</p>
+                `).join('')}
+            </section>
+        `).join('');
+
+        const tableHtml = table ? `
+            <section class="hwp-preview-doc-section hwp-preview-table-section">
+                <h5>${this.escapeHtml(table.caption || '세부계획')}</h5>
+                <table class="hwp-preview-plan-table">
+                    <thead>
+                        <tr>${(table.headers || []).map(header => `<th>${this.escapeHtml(header)}</th>`).join('')}</tr>
+                    </thead>
+                    <tbody>
+                        ${(table.rows || []).map(row => `
+                            <tr>${row.map(cell => `<td>${this.escapeHtml(cell)}</td>`).join('')}</tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </section>
+        ` : '';
+
+        return `
+            <div class="hwp-preview-card">
+                <div class="hwp-preview-card-head">
+                    <span class="hwp-preview-card-kicker">${this.escapeHtml(spec.label || '한글 문서')}</span>
+                    <strong>문서 미리보기</strong>
+                </div>
+                <div class="hwp-document-preview ${isMilitary ? 'is-military' : 'is-public'}">
+                    ${adminHtml}
+                    <div class="hwp-preview-rule"></div>
+                    <h4>${this.escapeHtml(spec.title || '한글 문서 초안')}</h4>
+                    <p class="hwp-preview-subtitle">${this.escapeHtml(spec.subtitle || '')}</p>
+                    ${noticeHtml}
+                    <div class="hwp-preview-sections">
+                        ${sectionHtml}
+                        ${tableHtml}
+                    </div>
+                    <div class="hwp-preview-footer">${this.escapeHtml(spec.footer || '- 1 -')}</div>
+                </div>
+            </div>
+        `;
+    }
+
+    updateHwpDocumentPreview(presetId) {
+        const templateGrid = document.getElementById('transformSetupTemplateGrid');
+        const previewPane = document.getElementById('transformSetupTemplatePreview');
+        const templateHidden = document.getElementById('transformSetupTemplate');
+        const noteEl = document.querySelector('#transformSetupTemplateSection .transform-template-list-note');
+        if (!templateGrid || !previewPane) return;
+
+        const spec = this.getHwpDocumentPreviewSpec(presetId);
+        if (templateHidden) {
+            templateHidden.value = presetId || '';
+        }
+        if (noteEl) {
+            noteEl.textContent = '선택한 문서 유형에 맞춰 생성 프롬프트가 요구하는 HWP 구조를 미리 보여줍니다.';
+        }
+
+        templateGrid.innerHTML = `
+            <article class="hwp-preview-guide-card">
+                <span>${this.escapeHtml(spec.profile === 'military' ? '군 문서 템플릿' : '공무원 문서 템플릿')}</span>
+                <strong>${this.escapeHtml(spec.label)}</strong>
+                <p>${this.escapeHtml(spec.summary || '')}</p>
+                <div class="hwp-preview-tags">
+                    ${(spec.tags || []).map(tag => `<em>${this.escapeHtml(tag)}</em>`).join('')}
+                </div>
+            </article>
+            <article class="hwp-preview-check-card">
+                <span>생성 점검 기준</span>
+                ${(spec.checks || []).map(item => `<p><b>✓</b>${this.escapeHtml(item)}</p>`).join('')}
+            </article>
+        `;
+        previewPane.innerHTML = this.renderHwpDocumentPreview(spec);
+    }
+
     buildTransformPrompt(type, preset, guide, options = {}) {
         const parts = [];
 
@@ -946,7 +1338,11 @@
         }
 
         if (type === 'ppt' && options.template) {
-            parts.push(`슬라이드 템플릿 지침:\n선택된 템플릿 "${options.template.name}" (${options.template.benchmark})의 시각 규율을 유지하세요. ${options.template.instruction}`);
+            parts.push(this.buildPptTemplatePromptPack(options.template));
+        }
+
+        if (type === 'hwp_document') {
+            parts.push(this.buildHwpTemplatePromptPack(preset));
         }
 
         if (guide) {
@@ -972,22 +1368,46 @@
                     <p>${this.escapeHtml(selectedStyle?.description || '시스템 기본 인포그래픽 스타일이 적용됩니다.')}</p>
                 </div>
             `;
+        } else if (type === 'hwp_document') {
+            const config = this.getTransformSetupConfig(type);
+            const activePresetId = document.getElementById('transformSetupPreset')?.value
+                || this.transformSetupDrafts[type]?.presetId
+                || config.defaultPreset;
+            const selectedPreset = config.presetOptions.find(option => option.id === activePresetId) || config.presetOptions[0];
+            const isMilitary = String(selectedPreset?.id || '').startsWith('military');
+            html = `
+                <div class="transform-setup-context-card">
+                    <span class="context-label">기본 양식</span>
+                    <strong>${isMilitary ? '군 문서 전용 HWP 템플릿' : '공무원 보고서 HWP 템플릿'}</strong>
+                    <p>${isMilitary
+                        ? '중앙 표제, 파란 구분선, 결재/검토 표, 문서정보, □/○/※ 항목 체계를 생성 프롬프트에 주입합니다.'
+                        : '문서 제목 양식, 작성일/부서/보고 대상 메타, □/○/※ 항목, 표와 조치사항 구성을 생성 프롬프트에 주입합니다.'}</p>
+                </div>
+                <div class="transform-setup-context-card">
+                    <span class="context-label">자동 점검</span>
+                    <strong>가이드 반영 검수</strong>
+                    <p>${isMilitary
+                        ? '세부계획 표, 준비물, 행정사항, 안전 유의사항, 모집공고 구성과 기본 양식 누락을 검토하고 실패하면 재작성합니다.'
+                        : '목적, 배경, 주요 내용, 종합 판단, 조치사항과 사용자 가이드 반영 누락을 검토하고 실패하면 재작성합니다.'}</p>
+                </div>
+            `;
         } else if (type === 'ppt') {
             const config = this.getTransformSetupConfig(type);
             const activeTemplateId = document.getElementById('transformSetupTemplate')?.value
                 || this.transformSetupDrafts[type]?.templateId
                 || config.defaultTemplate;
             const template = this.getPptTemplateOption(activeTemplateId);
+            const spec = template?.promptSpec || {};
             html = `
                 <div class="transform-setup-context-card">
                     <span class="context-label">템플릿</span>
                     <strong>${this.escapeHtml(template?.name || '기본 템플릿')}</strong>
-                    <p>${this.escapeHtml(template?.description || '템플릿 미리보기보다 실제 생성 결과 스냅샷이 우선 표시됩니다.')}</p>
+                    <p>${this.escapeHtml(spec.dna || template?.description || '선택한 템플릿 프롬프트에 맞춘 샘플 슬라이드가 표시됩니다.')}</p>
                 </div>
                 <div class="transform-setup-context-card">
-                    <span class="context-label">렌더링</span>
-                    <strong>생성 직후 실제 덱 스냅샷</strong>
-                    <p>오른쪽 패널은 템플릿 mock이 아니라 노트북에 저장된 실제 PPT 결과를 먼저 보여줍니다.</p>
+                    <span class="context-label">생성 계약</span>
+                    <strong>${this.escapeHtml(spec.layoutSystem || '템플릿별 HTML/CSS 생성 규칙')}</strong>
+                    <p>${this.escapeHtml((spec.required || template?.tags || []).slice(0, 4).join(' · ') || '선택한 템플릿의 구조와 금지 요소를 실제 생성 프롬프트에 주입합니다.')}</p>
                 </div>
             `;
         }
@@ -1018,6 +1438,7 @@
         const templateGrid = document.getElementById('transformSetupTemplateGrid');
         const templateHidden = document.getElementById('transformSetupTemplate');
         const templateLabel = document.getElementById('transformSetupTemplateLabel');
+        const templateHelper = document.getElementById('transformSetupTemplateHelper');
         const presetLabel = document.getElementById('transformSetupPresetLabel');
         const lengthGroup = document.getElementById('transformSetupLengthGroup');
         const lengthHidden = document.getElementById('transformSetupLength');
@@ -1070,12 +1491,30 @@
                     item.classList.toggle('active', item === card);
                 });
                 this.setTransformSetupDraft(type, { presetId });
+                if (type === 'hwp_document') {
+                    this.updateHwpDocumentPreview(presetId);
+                    this.updateTransformSetupContext(type);
+                }
             });
         });
 
-        if (config.templateOptions?.length) {
+        if (type === 'hwp_document') {
+            templateSection.hidden = false;
+            templateLabel.textContent = '문서 미리보기';
+            if (templateHelper) {
+                templateHelper.textContent = '선택 문서 유형 샘플';
+            }
+            this.updateHwpDocumentPreview(activePreset);
+        } else if (config.templateOptions?.length) {
             templateSection.hidden = false;
             templateLabel.textContent = config.templateLabel || 'Basic';
+            if (templateHelper) {
+                templateHelper.textContent = '자료 성격별 시각 규칙';
+            }
+            const noteEl = templateSection.querySelector('.transform-template-list-note');
+            if (noteEl) {
+                noteEl.textContent = '템플릿은 장식 스킨이 아니라 생성 프롬프트에 들어가는 레이아웃 규칙입니다. 자료 성격과 맞는 기준을 고르세요.';
+            }
             let selectedTemplate = config.templateOptions.find(option => option.id === activeTemplate) || config.templateOptions[0];
             templateHidden.value = selectedTemplate?.id || '';
 
@@ -1134,8 +1573,7 @@
             const renderTemplatePreview = (option) => {
                 if (!previewPane || !option) return;
 
-                const snapshotNote = this.getLatestPptSnapshotNote(option.id);
-                const previewNote = snapshotNote || this.buildPptTemplatePreviewNote(option);
+                const previewNote = this.buildPptTemplatePreviewNote(option);
                 previewPane.innerHTML = this.renderPptTemplateSnapshot(previewNote, option);
                 requestAnimationFrame(() => {
                     this.bindPptTemplatePreviewInteractions(previewPane);
@@ -1221,6 +1659,9 @@
                 previewPane.innerHTML = '';
             }
             templateHidden.value = '';
+            if (templateHelper) {
+                templateHelper.textContent = '자료 성격별 시각 규칙';
+            }
         }
 
         const lengthOptions = [
@@ -4247,7 +4688,8 @@
                 layout: ['master deck', 'corporate report', 'structured'],
             },
         };
-        const sample = samples[template.id] || fallback;
+        const specSample = template.promptSpec?.sample || null;
+        const sample = specSample || samples[template.id] || fallback;
         return {
             ...fallback,
             ...sample,
@@ -4408,6 +4850,7 @@
             `warning: ${preview.danger || '#A63D40'}`,
             `메타데이터 gray: ${preview.muted || '#6B7280'}`,
             template.instruction || '',
+            this.buildPptTemplatePromptPack(template),
             '</STYLE_INSTRUCTIONS>',
             '```',
             '',
@@ -4490,6 +4933,148 @@
         return null;
     }
 
+    getPptTemplateSampleKind(index = 0) {
+        return ['cover', 'evidence', 'flow', 'compare', 'checklist', 'close'][index % 6];
+    }
+
+    getPptTemplateSampleCards(template = {}, slide = {}) {
+        const facts = this.getPptVisibleFacts(slide)
+            .filter(item => item.label || item.value)
+            .slice(0, 4);
+        const freeform = this.getPptVisibleFreeform(slide)
+            .filter(Boolean)
+            .slice(0, 4);
+        const cards = facts.length
+            ? facts
+            : freeform.map((value, index) => ({
+                label: `Point ${String(index + 1).padStart(2, '0')}`,
+                value,
+            }));
+
+        const tags = template.tags || [];
+        while (cards.length < 4) {
+            const index = cards.length;
+            cards.push({
+                label: tags[index] || `Rule ${String(index + 1).padStart(2, '0')}`,
+                value: [
+                    template.name || 'Template',
+                    tags[index] || template.description || '시각 규칙',
+                ].filter(Boolean).join(' / '),
+            });
+        }
+
+        return cards.slice(0, 4);
+    }
+
+    renderPptTemplateSampleSlide(template = {}, slide = {}, index = 0, totalSlides = 1) {
+        const preview = template.preview || {};
+        const spec = template.promptSpec || {};
+        const templateId = String(template.id || 'basic-light').replace(/[^a-z0-9_-]/gi, '') || 'basic-light';
+        const kind = this.getPptTemplateSampleKind(index);
+        const cards = this.getPptTemplateSampleCards(template, slide);
+        const subtitle = this.getPptVisibleSubtitle(slide) || slide.narrative || template.description || '';
+        const title = slide.displayTitle || slide.title || template.name || `Slide ${index + 1}`;
+        const number = String(index + 1).padStart(2, '0');
+        const total = String(totalSlides || 1).padStart(2, '0');
+        const benchmark = template.benchmark || 'Template prompt sample';
+        const tags = (template.tags || []).slice(0, 3);
+        const cssVars = [
+            `--sample-surface:${preview.surface || '#F3F0E8'}`,
+            `--sample-inverse:${preview.surfaceInverse || '#1C2228'}`,
+            `--sample-ink:${preview.ink || '#1F2328'}`,
+            `--sample-primary:${preview.primary || '#245C7A'}`,
+            `--sample-accent:${preview.accent || '#C48A2A'}`,
+            `--sample-danger:${preview.danger || '#A63D40'}`,
+            `--sample-muted:${preview.muted || '#6B7280'}`,
+        ].join(';');
+
+        const cardHTML = cards.map((card, cardIndex) => `
+            <article class="ppt-template-sample-card is-${cardIndex + 1}">
+                <span>${this.escapeHtml(card.label || `Point ${cardIndex + 1}`)}</span>
+                <strong>${this.escapeHtml(card.value || '')}</strong>
+            </article>
+        `).join('');
+        const visualLabels = [
+            template.name,
+            ...tags,
+            ...(spec.required || []),
+            ...cards.map(card => card.label),
+        ].filter(Boolean).slice(0, 6);
+
+        return `
+            <div
+                class="ppt-template-sample-frame is-${this.escapeHtmlAttribute(templateId)} is-${this.escapeHtmlAttribute(kind)}"
+                data-template-sample="${this.escapeHtmlAttribute(templateId)}"
+                style="${cssVars}"
+            >
+                <section class="ppt-template-sample-slide">
+                    <header class="ppt-template-sample-header">
+                        <span>${this.escapeHtml(benchmark)}</span>
+                        <span>${this.escapeHtml(number)} / ${this.escapeHtml(total)}</span>
+                    </header>
+                    <main class="ppt-template-sample-body">
+                        <section class="ppt-template-sample-copy">
+                            <span class="ppt-template-sample-number">${this.escapeHtml(number)}</span>
+                            <h3>${this.escapeHtml(title)}</h3>
+                            <p>${this.escapeHtml(subtitle)}</p>
+                            <div class="ppt-template-sample-chip-row">
+                                ${tags.map(tag => `<span>${this.escapeHtml(tag)}</span>`).join('')}
+                            </div>
+                        </section>
+                        <section class="ppt-template-sample-evidence">
+                            ${cardHTML}
+                        </section>
+                        <section class="ppt-template-sample-visual" aria-hidden="true">
+                            <span class="sample-block is-a"></span>
+                            <span class="sample-block is-b"></span>
+                            <span class="sample-block is-c"></span>
+                            <span class="sample-line is-1"></span>
+                            <span class="sample-line is-2"></span>
+                            <span class="sample-line is-3"></span>
+                            <div class="sample-chart">
+                                <i style="height:48%"></i>
+                                <i style="height:74%"></i>
+                                <i style="height:36%"></i>
+                                <i style="height:88%"></i>
+                            </div>
+                            <div class="sample-node-map">
+                                ${visualLabels.map((label, labelIndex) => `<b class="is-${labelIndex + 1}">${this.escapeHtml(label)}</b>`).join('')}
+                            </div>
+                        </section>
+                    </main>
+                    <footer class="ppt-template-sample-footer">
+                        <span>${this.escapeHtml(spec.layoutSystem || template.instruction || template.description || '')}</span>
+                    </footer>
+                </section>
+            </div>
+        `;
+    }
+
+    renderPptTemplatePromptSpecPanel(template = {}) {
+        const spec = template.promptSpec || {};
+        if (!spec.dna && !spec.layoutSystem && !spec.required?.length && !spec.avoid?.length) {
+            return '';
+        }
+
+        const rows = [
+            ['생성 DNA', spec.dna || template.description || '선택 템플릿의 시각 규칙'],
+            ['레이아웃 시스템', spec.layoutSystem || template.instruction || '템플릿별 구조 규칙'],
+            ['필수 요소', (spec.required || template.tags || []).slice(0, 5).join(' · ')],
+            ['금지 요소', (spec.avoid || []).slice(0, 5).join(' · ')],
+        ].filter(([, value]) => String(value || '').trim());
+
+        return `
+            <div class="transform-template-prompt-spec" aria-label="템플릿 생성 프롬프트 규칙">
+                ${rows.map(([label, value]) => `
+                    <article>
+                        <span>${this.escapeHtml(label)}</span>
+                        <p>${this.escapeHtml(value)}</p>
+                    </article>
+                `).join('')}
+            </div>
+        `;
+    }
+
     renderPptTemplateSnapshot(note, requestedTemplate = null) {
         if (!note) {
             return '';
@@ -4551,6 +5136,10 @@
                         <img class="transform-template-live-image" src="${this.escapeHtml(slideImage)}" alt="${this.escapeHtml(`${note.title || '슬라이드 미리보기'} ${index + 1}`)}">
                     </div>
                 `;
+            }
+
+            if (isTemplatePreview && template && slide) {
+                return this.renderPptTemplateSampleSlide(template, slide, index, deckTotal);
             }
 
             if (slide) {
@@ -4656,6 +5245,7 @@
                     <div class="transform-template-preview-tags">
                         ${(template?.tags || []).slice(0, 3).map(tag => `<span class="transform-template-preview-tag">${this.escapeHtml(tag)}</span>`).join('')}
                     </div>
+                    ${isTemplatePreview && template ? this.renderPptTemplatePromptSpecPanel(template) : ''}
                     <div class="transform-template-preview-instruction">
                         <span>LLM direction</span>
                         <p>${this.escapeHtml(template?.instruction || '실제 생성 결과 스냅샷')}</p>
@@ -5591,7 +6181,7 @@
     }
 
     buildPptHtmlDocumentFromSnippets(slideSnippets = [], total = 0) {
-        const snippets = slideSnippets.map(item => this.sanitizePptHtmlSnippet(item)).map(item => String(item || '').trim()).filter(Boolean);
+        const snippets = slideSnippets.map((item, index) => this.sanitizePptHtmlSnippet(item, index + 1)).map(item => String(item || '').trim()).filter(Boolean);
         if (!snippets.length) {
             return '';
         }
@@ -5665,20 +6255,30 @@ ${snippets.join('\n')}
         });
     }
 
-    sanitizePptHtmlSnippet(snippet = '') {
-        let sanitized = String(snippet || '')
+    repairPptHtmlStyleAttributeQuotes(html = '') {
+        return String(html || '').replace(/style="([^"]*?font-family\s*:\s*)"([^";<>]+)"([^"]*?)"/gi, (match, before, family, after) => {
+            const safeFamily = String(family || '').replace(/'/g, "\\'");
+            return `style="${before}'${safeFamily}'${after}"`;
+        });
+    }
+
+    sanitizePptHtmlSnippet(snippet = '', slideNumber = 0) {
+        const slideLabel = slideNumber > 0 ? String(slideNumber).padStart(2, '0') : '';
+        let sanitized = this.repairPptHtmlStyleAttributeQuotes(snippet)
             .replace(/<script\b[\s\S]*?<\/script>/gi, '')
             .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
             .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
             .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
+            .replace(/%!\w\([^)]+\)/g, match => (/^%![dv]/i.test(match) ? slideLabel : ''))
+            .replace(/BADINDEX/g, '')
             .replace(/\s*!important/gi, '');
         sanitized = this.capPptHtmlFontSizes(sanitized);
         return this.normalizePptHtmlHeadingBreaks(sanitized);
     }
 
     capPptHtmlFontSizes(html = '') {
-        const maxPx = 128;
-        const maxVw = 8;
+        const maxPx = 132;
+        const maxVw = 8.5;
         const capNumber = (max) => (match, prefix, rawSize, suffix) => {
             const size = Number(rawSize);
             if (!Number.isFinite(size) || size <= max) {
@@ -5700,20 +6300,159 @@ ${snippets.join('\n')}
 .slide :where(*){box-sizing:border-box;min-width:0;min-height:0;max-width:100%;}
 .slide :is(h1,h2,h3,p,li,blockquote,figcaption,dt,dd,th,td,span,strong,small,em,b){overflow-wrap:break-word;word-break:keep-all;text-wrap:balance;letter-spacing:0!important;word-spacing:normal!important;white-space:normal;}
 .slide :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){max-width:min(1200px,calc(100cqw - 144px));line-height:1.02!important;overflow-wrap:break-word;word-break:keep-all;letter-spacing:0!important;word-spacing:normal!important;}
-.slide:not(.cover):not(.end) :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){font-size:min(82px,5.125cqw)!important;max-height:176px;overflow:hidden;}
-.slide.cover :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type),.slide.end :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){font-size:min(124px,7.75cqw)!important;max-width:min(1360px,calc(100cqw - 144px));max-height:270px;line-height:1!important;overflow:hidden;}
+.slide:not(.cover):not(.end) :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){max-height:none;overflow:visible;}
+.slide.cover :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type),.slide.end :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){max-width:min(1360px,calc(100cqw - 144px));max-height:none;line-height:1!important;overflow:visible;}
 .slide :is(h3,.section-title,.card-title){line-height:1.15!important;}
-.slide:not(.cover):not(.end) :is(h3,.section-title,.card-title){font-size:min(36px,2.25cqw)!important;max-height:92px;overflow:hidden;}
+.slide:not(.cover):not(.end) :is(h3,.section-title,.card-title){max-height:none;overflow:visible;}
 .slide :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){line-height:1.45!important;text-align:left!important;word-spacing:normal!important;}
-.slide:not(.cover):not(.end) :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){font-size:min(27px,1.7cqw)!important;}
-.slide :is(small,.meta,.kicker,.eyebrow,.label,.badge,footer){font-size:min(18px,1.125cqw)!important;line-height:1.35!important;word-spacing:normal!important;}
+.slide:not(.cover):not(.end) :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){max-height:none;overflow:visible;}
+.slide :is(small,.meta,.kicker,.eyebrow,.label,.badge,footer){line-height:1.35!important;word-spacing:normal!important;}
 .slide :is([class*="card"],[class*="panel"],[class*="box"],[class*="note"],[class*="dossier"],[class*="timeline"],[class*="matrix"]){overflow:visible;}
 .slide :is(svg,img){max-width:100%;height:auto;}
 .slide :is([aria-hidden="true"]){pointer-events:none;}`;
     }
 
+    isPptHtmlSnippetLayoutRisky(html = '') {
+        const source = String(html || '');
+        return /(?:top|left|right|bottom|margin-top|margin-left)\s*:\s*-\d/i.test(source)
+            || /transform\s*:\s*[^;{}]*translate[XY]?\([^)]*-\d/i.test(source);
+    }
+
+    extractPptHtmlReadableTexts(html = '', slideNumber = 1) {
+        const fallbackTitle = `슬라이드 ${String(slideNumber).padStart(2, '0')}`;
+        const normalize = (value = '') => String(value || '')
+            .replace(/\s+/g, ' ')
+            .replace(/[·•]\s*/g, ' · ')
+            .trim();
+        const isUseful = (value = '') => /[A-Za-z가-힣0-9]/.test(value) && normalize(value).length >= 2;
+        const uniquePush = (list, value) => {
+            const text = normalize(value);
+            if (!isUseful(text)) return;
+            if (!list.some(item => item === text || item.includes(text) || text.includes(item))) {
+                list.push(text);
+            }
+        };
+
+        let doc = null;
+        try {
+            doc = new DOMParser().parseFromString(`<main>${html}</main>`, 'text/html');
+        } catch (error) {
+            doc = null;
+        }
+        if (!doc) {
+            const text = normalize(String(html || '').replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' '));
+            return { title: text || fallbackTitle, points: [] };
+        }
+
+        doc.querySelectorAll('style,script,svg,[aria-hidden="true"]').forEach(node => node.remove());
+        const titleCandidates = [];
+        doc.querySelectorAll('h1,h2,h3,[class*="title"],[class*="headline"],[class*="heading"]').forEach(node => {
+            uniquePush(titleCandidates, node.textContent);
+        });
+
+        const points = [];
+        doc.querySelectorAll('p,li,blockquote,dt,dd,th,td,strong,[class*="lead"],[class*="copy"],[class*="body"],[class*="summary"],[class*="caption"]').forEach(node => {
+            uniquePush(points, node.textContent);
+        });
+
+        if (!points.length) {
+            const wholeText = normalize(doc.body?.textContent || '');
+            wholeText
+                .split(/(?<=[.!?。！？])\s+|[\r\n]+/)
+                .map(normalize)
+                .forEach(value => uniquePush(points, value));
+        }
+
+        const title = titleCandidates[0] || points.shift() || fallbackTitle;
+        const cleanPoints = points
+            .filter(point => point !== title && !title.includes(point))
+            .slice(0, 5);
+
+        return { title, points: cleanPoints };
+    }
+
+    buildReadablePptHtmlSlideSnippet(html = '', slideNumber = 1) {
+        const { title, points } = this.extractPptHtmlReadableTexts(html, slideNumber);
+        const slideClass = `slide-${String(slideNumber).padStart(2, '0')}-readable`;
+        const variant = slideNumber % 4 === 0
+            ? 'is-ledger'
+            : (slideNumber % 4 === 1 ? 'is-poster' : (slideNumber % 4 === 2 ? 'is-map' : 'is-dossier'));
+        const lead = points[0] || '자료에서 확인되는 핵심 판단을 한 장면으로 요약합니다.';
+        const evidence = (points.length > 1 ? points.slice(1) : points)
+            .filter(point => point && point !== lead)
+            .slice(0, 3);
+        if (!evidence.length) {
+            evidence.push('원문 자료의 근거를 중심으로 판단 구조를 재배치했습니다.');
+        }
+        const labels = ['자료', '구조', '판단'];
+        const evidenceCards = evidence
+            .slice(0, 3)
+            .map((point, index) => `
+                <article class="evidence-card" data-role="evidence-card">
+                    <span>${labels[index % labels.length]}</span>
+                    <p>${this.escapeHtml(point)}</p>
+                </article>
+            `).join('');
+
+        return `
+<style data-notex-readable-fallback>
+.${slideClass}{width:1600px;height:900px;overflow:hidden;position:relative;background:#f6f1e7;color:#18130f;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:64px 72px 52px;display:grid;grid-template-rows:54px 1fr 34px;gap:30px}
+.${slideClass}::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(169,4,11,.07) 1px,transparent 1px),linear-gradient(0deg,rgba(24,19,15,.05) 1px,transparent 1px);background-size:44px 44px;pointer-events:none}
+.${slideClass} .accent-rail{position:absolute;left:72px;right:72px;top:52px;height:5px;background:#a9040b}
+.${slideClass} .deck-frame{position:relative;z-index:1;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid rgba(24,19,15,.16);padding-bottom:14px;color:#766d60;font-size:18px;font-weight:800;letter-spacing:.02em}
+.${slideClass} .page{font-size:28px;color:#a9040b;font-weight:900}
+.${slideClass} .composition{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,900px) 1fr;gap:58px;align-items:stretch}
+.${slideClass}.is-map .composition,.${slideClass}.is-ledger .composition{grid-template-columns:510px minmax(0,1fr)}
+.${slideClass}.is-map .copy,.${slideClass}.is-ledger .copy{order:2}
+.${slideClass}.is-map .visual,.${slideClass}.is-ledger .visual{order:1}
+.${slideClass} .copy{display:grid;align-content:center;gap:30px;min-width:0}
+.${slideClass} h1{margin:0;max-width:900px;font-size:88px;line-height:.98;font-weight:900;letter-spacing:0;word-break:keep-all;overflow-wrap:break-word}
+.${slideClass}.is-poster h1{font-size:108px;max-width:1000px}
+.${slideClass} .lead{margin:0;max-width:860px;color:#3e352b;font-size:31px;line-height:1.45;font-weight:700;word-break:keep-all;overflow-wrap:break-word}
+.${slideClass} .evidence-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:4px}
+.${slideClass} .evidence-card{min-height:132px;border-top:4px solid #a9040b;background:rgba(238,229,212,.72);padding:20px 20px 22px;display:grid;align-content:start;gap:12px}
+.${slideClass} .evidence-card span{color:#a9040b;font-size:17px;font-weight:900}
+.${slideClass} .evidence-card p{margin:0;color:#18130f;font-size:24px;line-height:1.38;font-weight:700;word-break:keep-all;overflow-wrap:break-word}
+.${slideClass} .visual{position:relative;min-height:610px;border:1px solid rgba(169,4,11,.24);background:linear-gradient(145deg,rgba(255,255,255,.34),rgba(238,229,212,.72));overflow:hidden}
+.${slideClass} .visual::before{content:"";position:absolute;inset:64px;border:3px solid rgba(169,4,11,.5)}
+.${slideClass} .visual::after{content:"";position:absolute;left:88px;right:88px;top:50%;height:3px;background:#a9040b;box-shadow:0 -120px 0 rgba(169,4,11,.18),0 120px 0 rgba(169,4,11,.18)}
+.${slideClass} .visual-mark{position:absolute;left:92px;top:96px;color:#a9040b;font-size:126px;font-weight:900;line-height:.86}
+.${slideClass} .visual-caption{position:absolute;left:92px;right:92px;bottom:86px;color:#5e5448;font-size:24px;line-height:1.45;font-weight:800;word-break:keep-all}
+.${slideClass}.is-ledger .visual{background:#18130f;color:#f6f1e7}
+.${slideClass}.is-ledger .visual::before{border-color:rgba(246,241,231,.35)}
+.${slideClass}.is-ledger .visual::after{background:#f6f1e7;box-shadow:0 -120px 0 rgba(246,241,231,.18),0 120px 0 rgba(246,241,231,.18)}
+.${slideClass} footer{position:relative;z-index:1;display:flex;justify-content:space-between;border-top:1px solid rgba(24,19,15,.18);padding-top:12px;color:#867c6e;font-size:17px;font-weight:700}
+</style>
+<section class="slide ${slideClass} ${variant}">
+    <div class="accent-rail" aria-hidden="true"></div>
+    <header class="deck-frame" data-role="deck-frame">
+        <span>전략 브리핑</span>
+        <span class="page">${String(slideNumber).padStart(2, '0')}</span>
+    </header>
+    <main class="composition" data-role="slide-composition">
+        <section class="copy" data-role="hero-type">
+            <h1>${this.escapeHtml(title)}</h1>
+            <p class="lead">${this.escapeHtml(lead)}</p>
+            <div class="evidence-strip" data-role="evidence-rail">${evidenceCards}</div>
+        </section>
+        <aside class="visual" data-role="command-map" aria-hidden="true">
+            <div class="visual-mark">${String(slideNumber).padStart(2, '0')}</div>
+            <div class="visual-caption">자료의 판단 축을 한 화면에서 읽히도록 재구성한 브리핑 장면</div>
+        </aside>
+    </main>
+    <footer>
+        <span>자료 기반 브리핑</span>
+        <span>HTML 슬라이드</span>
+    </footer>
+</section>`;
+    }
+
     buildPptHtmlSlideDocument(snippet = '', slideNumber = 1) {
-        const cleaned = this.sanitizePptHtmlSnippet(snippet);
+        const cleaned = this.sanitizePptHtmlSnippet(snippet, slideNumber);
+        if (this.isPptHtmlSnippetLayoutRisky(cleaned)) {
+            return this.buildPptHtmlSlideDocument(this.buildReadablePptHtmlSlideSnippet(cleaned, slideNumber), slideNumber);
+        }
+
         const styleBlocks = (cleaned.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) || []).join('\n');
         const section = cleaned.match(/<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>[\s\S]*?<\/section>/i)?.[0] || '';
         if (!section) {
@@ -5725,7 +6464,7 @@ ${snippets.join('\n')}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=1600, height=900, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;">
 ${styleBlocks}
 <style id="notex-single-slide-frame">
 *{box-sizing:border-box}
@@ -5757,10 +6496,12 @@ ${section}
             .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
             .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
             .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
+            .replace(/%!\w\([^)]+\)/g, '')
+            .replace(/BADINDEX/g, '')
             .replace(/\s*!important/gi, '');
         html = this.normalizePptHtmlHeadingBreaks(this.capPptHtmlFontSizes(html));
 
-        const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;">`;
+        const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;">`;
         if (!/Content-Security-Policy/i.test(html)) {
             if (/<head[^>]*>/i.test(html)) {
                 html = html.replace(/<head[^>]*>/i, match => `${match}\n${csp}`);
@@ -5824,11 +6565,23 @@ ${this.getPptHtmlQualityGuardCss()}
         const slideCards = Array.from({ length: slotCount }, (_, index) => {
             const hasSlide = Boolean(slideSnippets[index]);
             const slideNo = String(index + 1).padStart(2, '0');
+            const canRegenerate = hasSlide && !this.currentPublicToken;
             return `
                 <article class="ppt-html-slide-card ${hasSlide ? 'is-ready' : 'is-pending'}">
                     <div class="ppt-html-slide-card-meta">
-                        <span>Slide ${slideNo}</span>
-                        <strong>${hasSlide ? '렌더링 준비 완료' : '생성 대기'}</strong>
+                        <div class="ppt-html-slide-card-label">
+                            <span>Slide ${slideNo}</span>
+                            <strong>${hasSlide ? '렌더링 준비 완료' : '생성 대기'}</strong>
+                        </div>
+                        ${canRegenerate ? `
+                            <button
+                                type="button"
+                                class="ppt-html-slide-regenerate"
+                                data-slide-index="${index}"
+                                title="현재 보이는 슬라이드를 캡처해 VLM 피드백으로 다시 생성">
+                                캡처 재생성
+                            </button>
+                        ` : ''}
                     </div>
                     <div
                         class="ppt-html-slide-frame-host"
@@ -5883,6 +6636,167 @@ ${this.getPptHtmlQualityGuardCss()}
         `;
     }
 
+    waitForIframeReady(frame) {
+        if (!frame) {
+            return Promise.reject(new Error('슬라이드 프레임을 찾지 못했습니다'));
+        }
+
+        try {
+            if (frame.contentDocument?.readyState === 'complete') {
+                return Promise.resolve();
+            }
+        } catch (error) {
+            return Promise.reject(error);
+        }
+
+        return new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+                frame.removeEventListener('load', onLoad);
+                reject(new Error('슬라이드 프레임 로딩 시간이 초과되었습니다'));
+            }, 8000);
+            const onLoad = () => {
+                clearTimeout(timeout);
+                resolve();
+            };
+            frame.addEventListener('load', onLoad, { once: true });
+        });
+    }
+
+    async capturePptHtmlSlideDataURL(slideIndex = 0) {
+        const host = document.getElementById(`ppt-html-slide-frame-${slideIndex}`);
+        const frame = host?.querySelector?.('.ppt-html-slide-frame');
+        if (!host || !frame) {
+            throw new Error('캡처할 슬라이드 화면을 찾지 못했습니다');
+        }
+
+        await this.waitForIframeReady(frame);
+        const doc = frame.contentDocument;
+        if (!doc) {
+            throw new Error('슬라이드 프레임에 접근하지 못했습니다');
+        }
+        if (doc.fonts?.ready) {
+            await doc.fonts.ready.catch(() => {});
+        }
+        await this.waitForNextPaint();
+
+        const slide = doc.querySelector('.slide');
+        if (!slide) {
+            throw new Error('슬라이드 DOM을 찾지 못했습니다');
+        }
+
+        try {
+            return await this.capturePptHtmlSlideWithForeignObject(doc, slide);
+        } catch (error) {
+            console.warn('foreignObject 슬라이드 캡처 실패, html2canvas fallback 사용:', error);
+            const canvas = await this.captureElementCanvas(slide, {
+                width: 1600,
+                height: 900,
+            });
+            return canvas.toDataURL('image/png');
+        }
+    }
+
+    async capturePptHtmlSlideWithForeignObject(frameDocument, slideElement) {
+        const width = 1600;
+        const height = 900;
+        const wrapper = document.createElement('div');
+        wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+        wrapper.style.cssText = `
+            width:${width}px;
+            height:${height}px;
+            margin:0;
+            overflow:hidden;
+            background:#f5f3ee;
+        `;
+
+        frameDocument.querySelectorAll('style').forEach(styleNode => {
+            wrapper.appendChild(document.importNode(styleNode, true));
+        });
+        wrapper.appendChild(document.importNode(slideElement, true));
+
+        const serialized = new XMLSerializer().serializeToString(wrapper);
+        const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <foreignObject width="${width}" height="${height}" x="0" y="0">${serialized}</foreignObject>
+</svg>`;
+        const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        try {
+            const image = await new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => reject(new Error('슬라이드 SVG 캡처 이미지를 로드하지 못했습니다'));
+                img.src = url;
+            });
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                throw new Error('캡처 canvas를 만들지 못했습니다');
+            }
+            ctx.drawImage(image, 0, 0, width, height);
+            return canvas.toDataURL('image/png');
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    async regeneratePptHtmlSlideFromCapture(note, slideIndex = 0, button = null) {
+        if (!this.currentNotebook || !note?.id) {
+            this.showError('재생성할 노트가 없습니다');
+            return;
+        }
+        const snippets = this.getPptHtmlSlideSnippets(note);
+        const currentSnippet = snippets[slideIndex] || '';
+        if (!currentSnippet) {
+            this.showError('재생성할 슬라이드 HTML을 찾지 못했습니다');
+            return;
+        }
+
+        const originalText = button?.textContent;
+        if (button) {
+            button.disabled = true;
+            button.textContent = '캡처 중';
+        }
+
+        let screenshotDataURL = '';
+        try {
+            screenshotDataURL = await this.capturePptHtmlSlideDataURL(slideIndex);
+        } catch (error) {
+            console.warn('슬라이드 캡처 실패, HTML 기반 재생성으로 진행:', error);
+            this.showWarn('캡처에 실패해 HTML 구조 기반으로 재생성합니다');
+        }
+
+        if (button) {
+            button.textContent = '재생성 중';
+        }
+
+        try {
+            const updated = await this.api(`/notebooks/${this.currentNotebook.id}/notes/${note.id}/ppt-html/slides/regenerate`, {
+                method: 'POST',
+                timeout: 600000,
+                body: JSON.stringify({
+                    slide_index: slideIndex,
+                    slide_html: currentSnippet,
+                    screenshot_data_url: screenshotDataURL,
+                }),
+            });
+            const normalized = this.upsertNoteState(updated);
+            await this.viewNote(normalized);
+            this.setStatus(`슬라이드 ${String(slideIndex + 1).padStart(2, '0')}를 재생성했습니다`);
+            this.showToast('슬라이드를 재생성했습니다', 'success');
+        } catch (error) {
+            this.showError(`슬라이드 재생성 실패: ${error.message}`);
+        } finally {
+            if (button) {
+                button.disabled = false;
+                button.textContent = originalText || '캡처 재생성';
+            }
+        }
+    }
+
     buildPptHtmlShadowMarkup(content = '') {
         const html = this.preparePptHtmlForIframe(content);
         if (!html) {
@@ -5926,6 +6840,118 @@ ${this.getPptHtmlQualityGuardCss()}
         frame.style.width = `${width}px`;
         frame.style.height = `${height}px`;
         frame.style.transform = `scale(${scale})`;
+    }
+
+    getPptHtmlFrameLayoutIssues(frame) {
+        const doc = frame?.contentDocument;
+        const win = frame?.contentWindow;
+        const slide = doc?.querySelector?.('.slide');
+        if (!doc || !win || !slide) {
+            return ['슬라이드 DOM을 확인할 수 없습니다'];
+        }
+        if (doc.querySelector('[data-notex-readable-fallback]')) {
+            return [];
+        }
+
+        const slideRect = slide.getBoundingClientRect();
+        const issues = [];
+        const textSelector = 'h1,h2,h3,h4,p,li,blockquote,figcaption,dt,dd,th,td,span,strong,small,em,b,[data-notex-text],.notex-pptx-text';
+        const nodes = Array.from(slide.querySelectorAll(textSelector)).filter(node => {
+            if (node.closest('style,script,svg,[aria-hidden="true"],.notex-pptx-notes')) return false;
+            const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+            if (text.length < 2 || !/[A-Za-z가-힣0-9]/.test(text)) return false;
+            const style = win.getComputedStyle(node);
+            if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || 1) === 0) return false;
+            const rect = node.getBoundingClientRect();
+            return rect.width > 4 && rect.height > 4;
+        });
+
+        const rectItems = [];
+        for (const node of nodes) {
+            const rect = node.getBoundingClientRect();
+            const style = win.getComputedStyle(node);
+            const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+            const tag = String(node.tagName || '').toLowerCase();
+            const isTitle = /h[1-2]/.test(tag) || /title|headline|heading|hero/i.test(String(node.className || ''));
+            const clientHeight = Math.round(node.clientHeight || rect.height || 0);
+            const clientWidth = Math.round(node.clientWidth || rect.width || 0);
+            const scrollHeight = Math.round(node.scrollHeight || clientHeight);
+            const scrollWidth = Math.round(node.scrollWidth || clientWidth);
+            const fontSize = Number.parseFloat(style.fontSize) || 0;
+
+            if (rect.left < slideRect.left - 4 || rect.top < slideRect.top - 4 || rect.right > slideRect.right + 4 || rect.bottom > slideRect.bottom + 4) {
+                issues.push(`텍스트가 슬라이드 밖으로 벗어남: ${text.slice(0, 36)}`);
+            }
+            if (clientHeight > 0 && scrollHeight > clientHeight + 5) {
+                issues.push(`텍스트 세로 잘림: ${text.slice(0, 36)}`);
+            }
+            if (clientWidth > 0 && scrollWidth > clientWidth + 5) {
+                issues.push(`텍스트 가로 잘림: ${text.slice(0, 36)}`);
+            }
+            if (isTitle && rect.width < 520 && fontSize >= 74 && text.length >= 8) {
+                issues.push(`좁은 영역에 과대 제목 배치: ${text.slice(0, 36)}`);
+            }
+            if (isTitle && rect.bottom > slideRect.bottom - 72) {
+                issues.push(`제목이 하단 안전영역 침범: ${text.slice(0, 36)}`);
+            }
+
+            rectItems.push({ node, rect, text, area: rect.width * rect.height });
+            if (issues.length >= 3) break;
+        }
+
+        if (issues.length < 3) {
+            for (let i = 0; i < rectItems.length; i += 1) {
+                for (let j = i + 1; j < rectItems.length; j += 1) {
+                    const a = rectItems[i];
+                    const b = rectItems[j];
+                    if (a.node.contains(b.node) || b.node.contains(a.node)) continue;
+                    const left = Math.max(a.rect.left, b.rect.left);
+                    const right = Math.min(a.rect.right, b.rect.right);
+                    const top = Math.max(a.rect.top, b.rect.top);
+                    const bottom = Math.min(a.rect.bottom, b.rect.bottom);
+                    const width = right - left;
+                    const height = bottom - top;
+                    if (width <= 8 || height <= 8) continue;
+                    const overlapArea = width * height;
+                    const smaller = Math.max(1, Math.min(a.area, b.area));
+                    if (overlapArea / smaller > 0.28) {
+                        issues.push(`텍스트 겹침: ${a.text.slice(0, 18)} / ${b.text.slice(0, 18)}`);
+                        break;
+                    }
+                }
+                if (issues.length >= 3) break;
+            }
+        }
+
+        return issues;
+    }
+
+    repairPptHtmlFrameIfBroken(host, frame, originalSnippet = '', slideNumber = 1) {
+        if (!host || !frame || String(originalSnippet || '').includes('data-notex-readable-fallback')) {
+            return false;
+        }
+        let issues = [];
+        try {
+            issues = this.getPptHtmlFrameLayoutIssues(frame);
+        } catch (error) {
+            console.warn('ppt html layout inspection failed:', error);
+            return false;
+        }
+        if (!issues.length) {
+            return false;
+        }
+
+        const fallbackSnippet = this.buildReadablePptHtmlSlideSnippet(originalSnippet, slideNumber);
+        const fallbackHtml = this.buildPptHtmlSlideDocument(fallbackSnippet, slideNumber);
+        host.classList.add('is-repaired');
+        host.dataset.layoutIssue = issues.slice(0, 2).join(' / ');
+        frame.addEventListener('load', () => {
+            host.classList.add('is-loaded');
+            this.syncPptHtmlFrameScale(host);
+        }, { once: true });
+        frame.srcdoc = fallbackHtml;
+        console.warn(`PPT slide ${slideNumber} layout repaired with fallback:`, issues);
+        return true;
     }
 
     observePptHtmlFrameScales(wrap) {
@@ -5988,17 +7014,29 @@ ${this.getPptHtmlQualityGuardCss()}
             const frame = document.createElement('iframe');
             frame.className = 'ppt-html-slide-frame';
             frame.setAttribute('title', `${note?.title || 'HTML 슬라이드'} ${index + 1}`);
-            frame.setAttribute('sandbox', '');
+            frame.setAttribute('sandbox', 'allow-same-origin');
             frame.setAttribute('loading', index === 0 ? 'eager' : 'lazy');
             frame.setAttribute('width', '1600');
             frame.setAttribute('height', '900');
             frame.srcdoc = html;
             frame.addEventListener('load', () => {
+                if (this.repairPptHtmlFrameIfBroken(host, frame, snippet, index + 1)) {
+                    return;
+                }
                 host.classList.add('is-loaded');
                 this.syncPptHtmlFrameScale(host);
             }, { once: true });
             host.appendChild(frame);
             this.syncPptHtmlFrameScale(host);
+        });
+
+        wrap.querySelectorAll('.ppt-html-slide-regenerate').forEach(button => {
+            button.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const slideIndex = Number(button.dataset.slideIndex);
+                void this.regeneratePptHtmlSlideFromCapture(note, Number.isFinite(slideIndex) ? slideIndex : 0, button);
+            });
         });
 
         this.observePptHtmlFrameScales(wrap);
@@ -6459,6 +7497,259 @@ ${this.getPptHtmlQualityGuardCss()}
         }
     }
 
+    cleanHwpDocumentLine(value) {
+        return String(value || '')
+            .replace(/^\s{0,3}#{1,6}\s+/, '')
+            .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+            .replace(/__([^_\n]+)__/g, '$1')
+            .replace(/`([^`\n]+)`/g, '$1')
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/&nbsp;/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    parseHwpMarkdownTable(lines, startIndex) {
+        const rows = [];
+        let index = startIndex;
+        while (index < lines.length && /^\s*\|.*\|\s*$/.test(lines[index] || '')) {
+            const cells = lines[index]
+                .trim()
+                .replace(/^\|/, '')
+                .replace(/\|$/, '')
+                .split('|')
+                .map(cell => this.cleanHwpDocumentLine(cell));
+            const isSeparator = cells.every(cell => /^:?-{2,}:?$/.test(cell) || cell === '');
+            if (!isSeparator && cells.some(Boolean)) {
+                rows.push(cells);
+            }
+            index += 1;
+        }
+        return { rows, nextIndex: index };
+    }
+
+    parseHwpOfficialDocument(content, titleFallback = '') {
+        const source = String(content || '')
+            .replace(/\r\n/g, '\n')
+            .replace(/\r/g, '\n')
+            .replace(/```[\s\S]*?```/g, match => match.replace(/```[a-zA-Z0-9_-]*|```/g, ''));
+        const lines = source.split('\n');
+        const blocks = [];
+        let title = '';
+        let skippedFirstTitle = false;
+
+        for (let i = 0; i < lines.length; i += 1) {
+            const raw = lines[i] || '';
+            const trimmed = raw.trim();
+            if (!trimmed || /^-{3,}$/.test(trimmed)) {
+                continue;
+            }
+
+            if (/^\s*\|.*\|\s*$/.test(trimmed)) {
+                const parsed = this.parseHwpMarkdownTable(lines, i);
+                if (parsed.rows.length) {
+                    blocks.push({ type: 'table', rows: parsed.rows });
+                }
+                i = parsed.nextIndex - 1;
+                continue;
+            }
+
+            let line = this.cleanHwpDocumentLine(trimmed)
+                .replace(/^(\d{1,2}\.)\s*□\s*/, '$1 ')
+                .replace(/^(\d{1,2}\.)\s*○\s*/, '$1 ');
+            if (!line) continue;
+
+            if (!title) {
+                title = line;
+                skippedFirstTitle = true;
+                continue;
+            }
+
+            const headingMatch = line.match(/^(?:[0-9]{1,2}|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+|[IVX]+)\.\s+\S+/);
+            if (headingMatch) {
+                blocks.push({ type: 'section', text: line });
+                continue;
+            }
+
+            const splitBullets = line
+                .split(/(?=(?:□|○|※)\s+)/g)
+                .map(part => part.trim())
+                .filter(Boolean);
+            if (splitBullets.length > 1) {
+                splitBullets.forEach(part => blocks.push({ type: 'bullet', text: part }));
+                continue;
+            }
+
+            if (/^(?:□|○|※|[-ㆍ·*]|[가-힣]\.)\s*\S+/.test(line)) {
+                blocks.push({ type: 'bullet', text: line.replace(/^[-ㆍ·*]\s*/, '○ ') });
+                continue;
+            }
+
+            if (!skippedFirstTitle && !blocks.length && line.length <= 80) {
+                title = line;
+                skippedFirstTitle = true;
+                continue;
+            }
+
+            blocks.push({ type: 'paragraph', text: line });
+        }
+
+        if (!title) {
+            title = this.cleanHwpDocumentLine(titleFallback || '한글 문서');
+        }
+
+        return {
+            title,
+            blocks,
+            meta: this.extractHwpDocumentMeta(blocks),
+        };
+    }
+
+    extractHwpDocumentMeta(blocks = []) {
+        const meta = [];
+        const firstInfoTable = blocks.find(block => block.type === 'table' && (block.rows || []).some(row => row.length >= 2));
+        if (firstInfoTable) {
+            for (const row of firstInfoTable.rows || []) {
+                if (row.length < 2) continue;
+                const key = this.cleanHwpDocumentLine(row[0]);
+                const value = this.cleanHwpDocumentLine(row.slice(1).join(' '));
+                if (/^(작성일|작성자|작성부서|작성부대|보고일|일시|장소)$/.test(key) && value) {
+                    meta.push(`${key}: ${value}`);
+                }
+            }
+        }
+        return meta.slice(0, 3);
+    }
+
+    renderHwpOfficialTable(rows = [], inline = false) {
+        if (!rows.length) return '';
+        const firstRow = rows[0] || [];
+        const hasHeader = rows.length > 1 && firstRow.some(cell => /^(구분|내용|일시|시간|항목|담당|비고|문서번호|보존기간|공개구분)$/.test(cell));
+        const bodyRows = hasHeader ? rows.slice(1) : rows;
+        const cellStyle = inline
+            ? 'border:0.5pt solid #8b96a8;padding:4pt 5pt;font-family:한컴돋움,Malgun Gothic,sans-serif;font-size:10pt;line-height:130%;vertical-align:middle;'
+            : '';
+        const headStyle = inline
+            ? `${cellStyle}background:#eaf2ff;color:#003478;font-weight:bold;text-align:center;`
+            : '';
+        const tableStyle = inline
+            ? 'width:100%;border-collapse:collapse;margin:5pt 0 8pt 0;table-layout:fixed;'
+            : '';
+
+        const head = hasHeader ? `
+            <thead>
+                <tr>${firstRow.map(cell => `<th${inline ? ` style="${headStyle}"` : ''}>${this.escapeHtml(cell)}</th>`).join('')}</tr>
+            </thead>
+        ` : '';
+        const body = `
+            <tbody>
+                ${bodyRows.map((row, rowIndex) => `
+                    <tr>
+                        ${row.map(cell => {
+                            const tag = !hasHeader && rowIndex === 0 ? 'th' : 'td';
+                            const style = tag === 'th' ? headStyle : cellStyle;
+                            return `<${tag}${inline ? ` style="${style}"` : ''}>${this.escapeHtml(cell)}</${tag}>`;
+                        }).join('')}
+                    </tr>
+                `).join('')}
+            </tbody>
+        `;
+        return `<table class="hwp-official-table"${inline ? ` style="${tableStyle}"` : ''}>${head}${body}</table>`;
+    }
+
+    renderHwpFormattedDocument(note) {
+        const doc = this.parseHwpOfficialDocument(note?.content || '', note?.title || '한글 문서');
+        const meta = doc.meta.length ? doc.meta : ['작성일: 확인 필요', '작성부서: 확인 필요'];
+        const blocks = doc.blocks.map(block => {
+            if (block.type === 'section') {
+                return `<h2>${this.escapeHtml(block.text)}</h2>`;
+            }
+            if (block.type === 'bullet') {
+                return `<p class="hwp-official-bullet">${this.escapeHtml(block.text)}</p>`;
+            }
+            if (block.type === 'table') {
+                return this.renderHwpOfficialTable(block.rows);
+            }
+            return `<p>${this.escapeHtml(block.text)}</p>`;
+        }).join('');
+
+        return `
+            <div class="hwp-official-note-shell">
+                <article class="hwp-official-page">
+                    <div class="hwp-official-title-band">
+                        <h1>${this.escapeHtml(doc.title)}</h1>
+                        <p>${meta.map(item => this.escapeHtml(item)).join(' · ')}</p>
+                    </div>
+                    <div class="hwp-official-body">
+                        ${blocks}
+                    </div>
+                    <div class="hwp-official-page-number">- 1 -</div>
+                </article>
+            </div>
+        `;
+    }
+
+    buildHwpEditorHtml(note) {
+        const doc = this.parseHwpOfficialDocument(note?.content || '', note?.title || '한글 문서');
+        const meta = doc.meta.length ? doc.meta : ['작성일: 확인 필요', '작성부서: 확인 필요', '작성자: 확인 필요'];
+        const paragraphStyle = 'margin:0 0 4pt 0;font-family:휴먼명조,serif;font-size:14pt;line-height:160%;text-align:justify;';
+        const bulletStyle = 'margin:0 0 3pt 12pt;text-indent:-12pt;font-family:휴먼명조,serif;font-size:14pt;line-height:160%;text-align:justify;';
+        const sectionStyle = 'margin:13pt 0 6pt 0;font-family:HY견고딕,Malgun Gothic,sans-serif;font-size:16pt;font-weight:bold;line-height:140%;color:#000000;';
+        const blocks = doc.blocks.map(block => {
+            if (block.type === 'section') {
+                return `<p style="${sectionStyle}">${this.escapeHtml(block.text)}</p>`;
+            }
+            if (block.type === 'bullet') {
+                const isFootnote = block.text.startsWith('※');
+                const style = isFootnote
+                    ? 'margin:0 0 2pt 14pt;text-indent:-14pt;font-family:휴먼명조,serif;font-size:10pt;line-height:130%;color:#008033;'
+                    : bulletStyle;
+                return `<p style="${style}">${this.escapeHtml(block.text)}</p>`;
+            }
+            if (block.type === 'table') {
+                return this.renderHwpOfficialTable(block.rows, true);
+            }
+            return `<p style="${paragraphStyle}">${this.escapeHtml(block.text)}</p>`;
+        }).join('');
+
+        return `
+            <div style="font-family:휴먼명조,serif;color:#000000;">
+                <table style="width:100%;border-collapse:collapse;margin:0 0 8pt 0;table-layout:fixed;">
+                    <tr>
+                        <td style="border-top:3pt solid #222a63;border-bottom:3pt solid #222a63;padding:7pt 4pt 5pt 4pt;text-align:center;font-family:HY견고딕,Malgun Gothic,sans-serif;font-size:20pt;font-weight:bold;line-height:125%;">
+                            ${this.escapeHtml(doc.title)}
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="border-bottom:0.5pt solid #7b8190;padding:2pt 4pt 3pt 4pt;text-align:right;font-family:휴먼명조,serif;font-size:10pt;line-height:130%;color:#333333;">
+                            ${meta.map(item => this.escapeHtml(item)).join('   ')}
+                        </td>
+                    </tr>
+                </table>
+                ${blocks}
+                <p style="margin:12pt 0 0 0;text-align:center;font-family:휴먼명조,serif;font-size:10pt;line-height:130%;">- 1 -</p>
+            </div>
+        `;
+    }
+
+    buildHwpEditorPlainText(note) {
+        const doc = this.parseHwpOfficialDocument(note?.content || '', note?.title || '한글 문서');
+        const metaLine = doc.meta.length ? doc.meta.join('    ') : '작성부대: 확인 필요    작성일: 확인 필요';
+        const headerRule = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
+        const lines = [headerRule, doc.title, metaLine, headerRule, ''];
+        for (const block of doc.blocks) {
+            if (block.type === 'table') {
+                for (const row of block.rows || []) {
+                    lines.push(row.join('\t'));
+                }
+                lines.push('');
+            } else {
+                lines.push(block.text);
+            }
+        }
+        return lines.join('\n').trim();
+    }
+
     openGeneratedHwpDocument(note) {
         this.openNoteInHwpEditor(note);
     }
@@ -6477,7 +7768,8 @@ ${this.getPptHtmlQualityGuardCss()}
         const titleBase = (note.title || 'AI 한글 문서').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'AI 한글 문서';
         const draft = {
             title: titleBase.endsWith('.hwp') ? titleBase : `${titleBase}.hwp`,
-            content: note.content || '',
+            content: this.buildHwpEditorPlainText(note),
+            content_html: this.buildHwpEditorHtml(note),
             notebook_id: this.currentNotebook?.id || '',
             notebook_name: this.currentNotebook?.name || '',
             note_id: note.id,
