@@ -774,6 +774,12 @@ Object.assign(OpenNotebook.prototype, {
         const chatWrapper = document.querySelector('.chat-messages-wrapper');
         chatWrapper.insertAdjacentHTML('afterend', sanitizeHtml(noteViewHTML));
 
+        if (note.type === 'glossary') {
+            this.enhanceGlossaryCardView(note);
+        } else if (note.type === 'quiz') {
+            this.enhanceQuizLearningView(note);
+        }
+
         if (pptDeckHTML) {
             this.hydratePptHtmlDeck(note);
             this.initializePptDeck();
@@ -938,80 +944,7 @@ Object.assign(OpenNotebook.prototype, {
 
         // Render ECharts if note type is data_chart
         if (note.type === 'data_chart') {
-            try {
-                const contentArea = document.querySelector('.note-view-content');
-                const markdownContent = document.querySelector('.markdown-content');
-
-                // Try to parse the note content as JSON for chart options
-                let charts = [];
-                try {
-                    // Check if content contains JSON array or object
-                    const jsonMatch = note.content.match(/(\[[\s\S]*\])|(\{[\s\S]*\})/);
-                    if (jsonMatch) {
-                        const parsed = JSON.parse(jsonMatch[0]);
-                        if (Array.isArray(parsed)) {
-                            // New format: array of {title, option}
-                            charts = parsed.map(item => ({
-                                title: item.title || '',
-                                option: item.option
-                            }));
-                        } else if (parsed.charts) {
-                            // Old format: {charts: [{title, option}]}
-                            charts = parsed.charts.map(item => ({
-                                title: item.title || '',
-                                option: item.option
-                            }));
-                        } else if (parsed.option) {
-                            // Single chart format: {option: {...}}
-                            charts = [{ title: '', option: parsed.option }];
-                        }
-                    }
-                } catch (e) {
-                    console.warn('차트 JSON을 파싱하지 못했습니다:', e);
-                }
-
-                if (charts.length > 0) {
-                    // Create chart containers
-                    const chartContainer = document.createElement('div');
-                    chartContainer.className = 'charts-container';
-
-                    charts.forEach((chart, index) => {
-                        const chartWrapper = document.createElement('div');
-                        chartWrapper.className = 'chart-wrapper';
-
-                        const chartDiv = document.createElement('div');
-                        chartDiv.className = 'chart-div';
-                        chartDiv.id = `chart-${note.id}-${index}`;
-
-                        chartWrapper.appendChild(chartDiv);
-                        chartContainer.appendChild(chartWrapper);
-
-                        // Initialize ECharts
-                        const echartsInstance = echarts.init(chartDiv, {
-                            renderer: 'canvas',
-                            useDirtyRect: true
-                        });
-
-                        echartsInstance.setOption(chart.option);
-
-                        // Resize after 2 seconds to ensure proper display
-                        setTimeout(() => {
-                            echartsInstance.resize();
-                        }, 2000);
-
-                        // Responsive resize
-                        window.addEventListener('resize', () => {
-                            echartsInstance.resize();
-                        });
-                    });
-
-                    // Insert charts before markdown content
-                    contentArea.insertBefore(chartContainer, markdownContent);
-                    markdownContent.style.display = 'none';
-                }
-            } catch (error) {
-                console.error('차트를 렌더링하는 중 오류가 발생했습니다:', error);
-            }
+            this.renderDataChartNote(note);
         }
 
         // Switch to note tab
@@ -1146,6 +1079,689 @@ Object.assign(OpenNotebook.prototype, {
         }
 
         return normalized;
+    },
+
+    enhanceGlossaryCardView(note) {
+        const renderShell = document.getElementById('noteRenderShell');
+        const content = renderShell?.querySelector('.markdown-content');
+        if (!renderShell || !content || content.classList.contains('glossary-source-hidden')) return;
+
+        const sections = this.extractGlossarySections(content);
+        if (!sections.length) return;
+
+        const glossaryView = document.createElement('section');
+        glossaryView.className = 'glossary-card-view';
+        glossaryView.innerHTML = `
+            <header class="glossary-card-header">
+                <div>
+                    <span class="glossary-card-kicker">AI 용어집</span>
+                    <h2>${this.escapeHtml(note.title || '용어집')}</h2>
+                    <p>핵심 개념을 카드로 훑어보고 필요한 용어를 빠르게 확인합니다.</p>
+                </div>
+                <span class="glossary-card-count">${sections.reduce((sum, section) => sum + section.terms.length, 0)}개 용어</span>
+            </header>
+            <div class="glossary-section-tabs"></div>
+            <div class="glossary-card-grid"></div>
+        `;
+
+        const tabs = glossaryView.querySelector('.glossary-section-tabs');
+        const grid = glossaryView.querySelector('.glossary-card-grid');
+        const renderCards = (activeIndex = -1) => {
+            tabs.querySelectorAll('button').forEach((button, index) => {
+                button.classList.toggle('active', index - 1 === activeIndex);
+            });
+
+            const visibleSections = activeIndex >= 0 ? [sections[activeIndex]] : sections;
+            grid.innerHTML = visibleSections.map(section => section.terms.map(term => `
+                <article class="glossary-term-card">
+                    <span class="glossary-term-section">${this.escapeHtml(section.title)}</span>
+                    <h3>${this.escapeHtml(term.term)}</h3>
+                    <ul>
+                        ${term.points.map(point => `<li>${this.escapeHtml(point)}</li>`).join('')}
+                    </ul>
+                </article>
+            `).join('')).join('');
+        };
+
+        tabs.innerHTML = `
+            <button type="button" class="active">전체</button>
+            ${sections.map(section => `<button type="button">${this.escapeHtml(section.title)}</button>`).join('')}
+        `;
+        tabs.querySelectorAll('button').forEach((button, index) => {
+            button.addEventListener('click', () => renderCards(index - 1));
+        });
+
+        renderCards(-1);
+        content.classList.add('glossary-source-hidden');
+        content.style.display = 'none';
+        renderShell.insertBefore(glossaryView, content);
+    },
+
+    extractGlossarySections(content) {
+        const sections = [];
+        let currentSection = null;
+        let currentTerm = null;
+
+        Array.from(content.children).forEach(node => {
+            const tag = node.tagName;
+            const text = (node.textContent || '').trim();
+            if (!text) return;
+
+            if (/^H[12]$/.test(tag)) {
+                currentSection = {
+                    title: text.replace(/^\d+\.\s*/, ''),
+                    terms: []
+                };
+                sections.push(currentSection);
+                currentTerm = null;
+                return;
+            }
+
+            if (!currentSection) {
+                currentSection = { title: '핵심 용어', terms: [] };
+                sections.push(currentSection);
+            }
+
+            const strongText = node.querySelector?.('strong')?.textContent?.trim() || '';
+            const termMatch = (strongText || text).match(/^\[?([^\]\n:：]{2,60})\]?$/);
+            if ((tag === 'P' || /^H[3456]$/.test(tag)) && termMatch) {
+                currentTerm = {
+                    term: termMatch[1].trim(),
+                    points: []
+                };
+                currentSection.terms.push(currentTerm);
+                return;
+            }
+
+            if (tag === 'UL' || tag === 'OL') {
+                const points = Array.from(node.querySelectorAll(':scope > li'))
+                    .map(item => (item.textContent || '').trim())
+                    .filter(Boolean);
+                if (points.length) {
+                    if (!currentTerm) {
+                        currentTerm = { term: currentSection.title, points: [] };
+                        currentSection.terms.push(currentTerm);
+                    }
+                    currentTerm.points.push(...points);
+                }
+            }
+        });
+
+        return sections
+            .map(section => ({
+                ...section,
+                terms: section.terms.filter(term => term.term && term.points.length)
+            }))
+            .filter(section => section.terms.length);
+    },
+
+    enhanceQuizLearningView(note) {
+        const renderShell = document.getElementById('noteRenderShell');
+        const content = document.querySelector('.note-view-content .markdown-content');
+        if (!renderShell || !content || content.classList.contains('quiz-source-hidden')) return;
+
+        const questions = this.parseQuizQuestions(note.content || content.textContent || '');
+        if (!questions.length) {
+            this.enhanceQuizPaperView();
+            return;
+        }
+
+        const quizView = document.createElement('section');
+        quizView.className = 'quiz-learning-view';
+        const sourceCount = Array.isArray(note.source_ids) ? note.source_ids.length : 0;
+        quizView.innerHTML = `
+            <div class="quiz-app-crumb">스튜디오 <span>›</span> 앱</div>
+            <header class="quiz-learning-header">
+                <div>
+                    <h2 class="quiz-app-title">AI 플래시카드</h2>
+                    <p>소스 ${sourceCount || questions.length}개 기반</p>
+                </div>
+                <div class="quiz-learning-tabs">
+                    <button type="button" class="active" data-mode="card">플래시카드</button>
+                    <button type="button" data-mode="quiz">퀴즈</button>
+                </div>
+            </header>
+            <p class="quiz-app-hint">'스페이스바'를 눌러 뒤집기, ← / →를 눌러 이동</p>
+            <div class="quiz-learning-stage" data-mode="card">
+                <button type="button" class="quiz-nav quiz-prev" title="이전 문항" aria-label="이전 문항">←</button>
+                <div class="quiz-card-panel"></div>
+                <button type="button" class="quiz-nav quiz-next" title="다음 문항" aria-label="다음 문항">→</button>
+            </div>
+            <footer class="quiz-learning-footer">
+                <button type="button" class="quiz-reset" title="처음부터 다시 보기">↻</button>
+                <div class="quiz-progress"><span></span></div>
+                <strong class="quiz-counter"></strong>
+            </footer>
+            <div class="quiz-feedback-row">
+                <button type="button">만족스러운 콘텐츠</button>
+                <button type="button">불만족스러운 콘텐츠</button>
+            </div>
+        `;
+
+        let index = 0;
+        let mode = 'card';
+        let revealed = false;
+        const panel = quizView.querySelector('.quiz-card-panel');
+        const progress = quizView.querySelector('.quiz-progress span');
+        const counter = quizView.querySelector('.quiz-counter');
+
+        const render = () => {
+            const item = questions[index];
+            const answerText = item.answer || '정답 정보가 원문에 포함되어 있습니다.';
+            const explanation = item.explanation || '해설은 원문 정답 영역을 확인하세요.';
+            const optionsHTML = item.options.length ? `
+                <div class="quiz-option-list">
+                    ${item.options.map(option => `
+                        <button type="button" class="quiz-option" data-label="${this.escapeHtml(option.label)}">
+                            <span>${this.escapeHtml(option.label)}</span>
+                            <strong>${this.escapeHtml(option.text)}</strong>
+                        </button>
+                    `).join('')}
+                </div>
+            ` : '';
+
+            panel.innerHTML = mode === 'card' ? `
+                <article class="quiz-flashcard ${revealed ? 'is-revealed' : ''}">
+                    <span class="quiz-index">${index + 1} / ${questions.length}</span>
+                    <h3>${this.escapeHtml(item.question)}</h3>
+                    <button type="button" class="quiz-reveal">${revealed ? '문제 보기' : '정답 보기'}</button>
+                    <div class="quiz-answer-panel">
+                        <strong>${this.escapeHtml(answerText)}</strong>
+                        <p>${this.escapeHtml(explanation)}</p>
+                    </div>
+                </article>
+            ` : `
+                <article class="quiz-solve-card">
+                    <span class="quiz-index">${index + 1} / ${questions.length}</span>
+                    <h3>${this.escapeHtml(item.question)}</h3>
+                    ${optionsHTML || `<button type="button" class="quiz-reveal">정답 보기</button>`}
+                    <div class="quiz-answer-panel ${revealed ? 'show' : ''}">
+                        <strong>${this.escapeHtml(answerText)}</strong>
+                        <p>${this.escapeHtml(explanation)}</p>
+                    </div>
+                </article>
+            `;
+
+            progress.style.width = `${((index + 1) / questions.length) * 100}%`;
+            counter.textContent = `${index + 1} / ${questions.length} 카드`;
+
+            panel.querySelector('.quiz-reveal')?.addEventListener('click', () => {
+                revealed = !revealed;
+                render();
+            });
+
+            panel.querySelectorAll('.quiz-option').forEach(button => {
+                button.addEventListener('click', () => {
+                    const selected = button.dataset.label || '';
+                    const correct = this.isQuizOptionCorrect(item.answer, selected, button.textContent || '');
+                    panel.querySelectorAll('.quiz-option').forEach(optionButton => {
+                        optionButton.disabled = true;
+                        if (this.isQuizOptionCorrect(item.answer, optionButton.dataset.label || '', optionButton.textContent || '')) {
+                            optionButton.classList.add('correct');
+                        }
+                    });
+                    button.classList.add(correct ? 'selected-correct' : 'selected-wrong');
+                    panel.querySelector('.quiz-answer-panel')?.classList.add('show');
+                    revealed = true;
+                });
+            });
+        };
+
+        const goPrev = () => {
+            index = (index - 1 + questions.length) % questions.length;
+            revealed = false;
+            render();
+        };
+        const goNext = () => {
+            index = (index + 1) % questions.length;
+            revealed = false;
+            render();
+        };
+
+        quizView.querySelector('.quiz-prev').addEventListener('click', goPrev);
+        quizView.querySelector('.quiz-next').addEventListener('click', goNext);
+        quizView.querySelector('.quiz-reset').addEventListener('click', () => {
+            index = 0;
+            revealed = false;
+            render();
+        });
+        quizView.querySelectorAll('.quiz-learning-tabs button').forEach(button => {
+            button.addEventListener('click', () => {
+                mode = button.dataset.mode || 'card';
+                revealed = false;
+                quizView.querySelector('.quiz-learning-stage').dataset.mode = mode;
+                quizView.querySelectorAll('.quiz-learning-tabs button').forEach(tab => tab.classList.toggle('active', tab === button));
+                render();
+            });
+        });
+        quizView.addEventListener('keydown', (event) => {
+            if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                goPrev();
+            } else if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                goNext();
+            } else if (event.key === ' ') {
+                event.preventDefault();
+                revealed = !revealed;
+                render();
+            }
+        });
+        quizView.tabIndex = 0;
+
+        render();
+        content.classList.add('quiz-source-hidden');
+        content.style.display = 'none';
+        renderShell.insertBefore(quizView, content);
+    },
+
+    parseQuizQuestions(markdown = '') {
+        const source = String(markdown || '').replace(/\r\n/g, '\n');
+        const matches = [...source.matchAll(/(?:^|\n)(?:#{1,6}\s*)?(문항|문제)\s*(\d+)[\.\s]+([\s\S]*?)(?=\n(?:#{1,6}\s*)?(?:문항|문제)\s*\d+[\.\s]+|$)/g)];
+
+        return matches.map(match => {
+            const block = match[3].trim();
+            const lines = block.split('\n').map(line => line.trim()).filter(Boolean);
+            const detailsText = lines
+                .filter(line => !/^<summary/i.test(line))
+                .join(' ')
+                .replace(/<\/?(details|summary)>/g, ' ')
+                .replace(/\[보기\]|\[해설\]/g, ' ');
+            const firstLine = lines[0] || block;
+            const cleanFirstLine = firstLine.replace(/<\/?[^>]+>/g, '').replace(/\*\*/g, '').trim();
+            const answerMatch = detailsText.match(/정답\s*[:：]\s*([\s\S]*?)(?=\s*해설\s*[:：]|$)/);
+            const explanationMatch = detailsText.match(/해설\s*[:：]\s*([\s\S]+)$/);
+            const optionLines = lines
+                .map(line => line.replace(/^[-*]\s*/, '').replace(/\*\*/g, '').trim())
+                .filter(line => /^[가-라A-D][\)\.]\s+/.test(line));
+            const optionRegex = /([가-라A-D])[\)\.]\s*([\s\S]*?)(?=\s+[가-라A-D][\)\.]|$)/g;
+            const options = [];
+            if (optionLines.length) {
+                optionLines.forEach(line => {
+                    const optionMatch = line.match(/^([가-라A-D])[\)\.]\s+([\s\S]+)$/);
+                    if (optionMatch) {
+                        options.push({
+                            label: optionMatch[1],
+                            text: optionMatch[2].trim()
+                        });
+                    }
+                });
+            } else {
+                let optionMatch;
+                while ((optionMatch = optionRegex.exec(cleanFirstLine)) !== null) {
+                    options.push({
+                        label: optionMatch[1],
+                        text: optionMatch[2].trim()
+                    });
+                }
+            }
+
+            const firstOptionIndex = cleanFirstLine.search(/\s[가-라A-D][\)\.]\s*/);
+            const question = options.length
+                ? cleanFirstLine.slice(0, firstOptionIndex >= 0 ? firstOptionIndex : cleanFirstLine.length).trim()
+                : cleanFirstLine.replace(/\s*정답\s*[:：].*$/g, '').trim();
+
+            return {
+                question: question || cleanFirstLine,
+                options,
+                answer: answerMatch?.[1]?.trim() || '',
+                explanation: explanationMatch?.[1]?.trim() || ''
+            };
+        }).filter(item => item.question);
+    },
+
+    isQuizOptionCorrect(answer = '', label = '', optionText = '') {
+        const normalizedAnswer = String(answer || '').toLowerCase();
+        const normalizedLabel = String(label || '').toLowerCase();
+        const normalizedOption = String(optionText || '').toLowerCase();
+        return Boolean(normalizedLabel && normalizedAnswer.includes(normalizedLabel))
+            || Boolean(normalizedOption && normalizedAnswer && normalizedOption.includes(normalizedAnswer));
+    },
+
+    enhanceQuizPaperView() {
+        const content = document.querySelector('.note-view-content .markdown-content');
+        if (!content || content.classList.contains('quiz-paper')) return;
+
+        content.classList.add('quiz-paper');
+        this.groupQuizPaperSections(content);
+
+        content.querySelectorAll('details summary').forEach(summary => {
+            const label = summary.textContent.trim().replace(/^\[|\]$/g, '');
+            summary.innerHTML = `<span>${this.escapeHtml(label || '정답 및 해설')}</span>`;
+        });
+    },
+
+    parseDataCharts(content = '') {
+        const source = String(content || '').trim();
+        if (!source) return [];
+
+        const candidates = [
+            source,
+            source.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim()
+        ];
+
+        const jsonMatch = source.match(/(\[[\s\S]*\])|(\{[\s\S]*\})/);
+        if (jsonMatch) {
+            candidates.push(jsonMatch[0]);
+        }
+
+        for (const candidate of candidates) {
+            try {
+                const parsed = JSON.parse(candidate);
+                const rawCharts = Array.isArray(parsed)
+                    ? parsed
+                    : (Array.isArray(parsed?.charts) ? parsed.charts : [parsed]);
+
+                return rawCharts
+                    .filter(item => item && typeof item === 'object')
+                    .map(item => ({
+                        title: item.title || item.option?.title?.text || '',
+                        option: item.option || item
+                    }))
+                    .filter(item => item.option && typeof item.option === 'object');
+            } catch (e) {
+                // Try the next candidate.
+            }
+        }
+
+        return [];
+    },
+
+    renderDataChartNote(note) {
+        const renderShell = document.getElementById('noteRenderShell');
+        const markdownContent = renderShell?.querySelector('.markdown-content');
+
+        if (!renderShell || !markdownContent) return;
+
+        let charts = this.parseDataCharts(note.content);
+        if (!charts.length) {
+            charts = this.parseDataCharts(markdownContent.textContent);
+        }
+        if (!charts.length) {
+            renderShell.classList.add('data-chart-render-shell');
+            markdownContent.classList.add('data-chart-raw');
+            return;
+        }
+
+        renderShell.classList.add('data-chart-render-shell');
+
+        const chartContainer = document.createElement('section');
+        chartContainer.className = 'data-chart-board';
+        chartContainer.innerHTML = `
+            <header class="data-chart-board-header">
+                <div>
+                    <span class="data-chart-kicker">Data Visualization</span>
+                    <h2>${this.escapeHtml(note.title || '데이터 차트')}</h2>
+                </div>
+                <span class="data-chart-count">${charts.length}개 차트</span>
+            </header>
+            <div class="data-chart-grid"></div>
+        `;
+
+        const grid = chartContainer.querySelector('.data-chart-grid');
+        const instances = [];
+
+        charts.forEach((chart, index) => {
+            const chartTitle = chart.title || `차트 ${index + 1}`;
+            const option = this.normalizeDataChartOption(chart.option, chartTitle);
+            const chartWrapper = document.createElement('article');
+            chartWrapper.className = 'data-chart-card';
+            chartWrapper.innerHTML = `
+                <div class="data-chart-card-head">
+                    <span class="data-chart-number">${String(index + 1).padStart(2, '0')}</span>
+                    <h3>${this.escapeHtml(chartTitle)}</h3>
+                </div>
+                <div class="chart-div" id="chart-${this.escapeHtml(note.id)}-${index}"></div>
+            `;
+            grid.appendChild(chartWrapper);
+
+            const chartDiv = chartWrapper.querySelector('.chart-div');
+            if (window.echarts) {
+                try {
+                    const echartsInstance = echarts.init(chartDiv, null, {
+                        renderer: 'canvas',
+                        useDirtyRect: true
+                    });
+                    echartsInstance.setOption(option, true);
+                    instances.push(echartsInstance);
+                } catch (error) {
+                    console.warn('ECharts 렌더링 실패, 내장 차트로 대체합니다:', error);
+                    chartDiv.replaceChildren(this.buildFallbackDataChart(option, chartTitle));
+                }
+            } else {
+                chartDiv.replaceChildren(this.buildFallbackDataChart(option, chartTitle));
+            }
+        });
+
+        markdownContent.style.display = 'none';
+        renderShell.insertBefore(chartContainer, markdownContent);
+
+        requestAnimationFrame(() => {
+            instances.forEach(instance => instance.resize());
+        });
+
+        setTimeout(() => {
+            instances.forEach(instance => instance.resize());
+        }, 300);
+
+        const resizeCharts = () => instances.forEach(instance => instance.resize());
+        if (instances.length) {
+            window.addEventListener('resize', resizeCharts, { passive: true });
+        }
+    },
+
+    buildFallbackDataChart(option = {}, title = '') {
+        const wrap = document.createElement('div');
+        wrap.className = 'fallback-chart';
+
+        const seriesList = Array.isArray(option.series) ? option.series : [];
+        const firstSeries = seriesList[0] || {};
+        const type = firstSeries.type || 'bar';
+        const labels = this.getFallbackChartLabels(option, firstSeries);
+        const values = this.getFallbackChartValues(firstSeries);
+
+        if (!values.length) {
+            wrap.innerHTML = `
+                <div class="fallback-chart-empty">
+                    <strong>${this.escapeHtml(title || option.title?.text || '차트')}</strong>
+                    <p>표시할 수 있는 수치 데이터가 없습니다.</p>
+                </div>
+            `;
+            return wrap;
+        }
+
+        if (type === 'line') {
+            wrap.appendChild(this.buildFallbackLineChart(labels, values));
+            return wrap;
+        }
+
+        wrap.appendChild(this.buildFallbackBarChart(labels, values, type === 'pie'));
+        return wrap;
+    },
+
+    getFallbackChartLabels(option = {}, series = {}) {
+        const xAxis = Array.isArray(option.xAxis) ? option.xAxis[0] : option.xAxis;
+        const yAxis = Array.isArray(option.yAxis) ? option.yAxis[0] : option.yAxis;
+        const axisData = Array.isArray(xAxis?.data) ? xAxis.data : (Array.isArray(yAxis?.data) ? yAxis.data : []);
+        const seriesData = Array.isArray(series.data) ? series.data : [];
+
+        if (axisData.length) {
+            return axisData.map(item => String(item));
+        }
+
+        return seriesData.map((item, index) => {
+            if (item && typeof item === 'object' && item.name !== undefined) return String(item.name);
+            return `항목 ${index + 1}`;
+        });
+    },
+
+    getFallbackChartValues(series = {}) {
+        const data = Array.isArray(series.data) ? series.data : [];
+        return data
+            .map(item => {
+                if (typeof item === 'number') return item;
+                if (Array.isArray(item)) return Number(item[item.length - 1]);
+                if (item && typeof item === 'object') return Number(item.value);
+                return Number(item);
+            })
+            .filter(value => Number.isFinite(value));
+    },
+
+    buildFallbackBarChart(labels = [], values = [], compact = false) {
+        const max = Math.max(...values.map(value => Math.abs(value)), 1);
+        const list = document.createElement('div');
+        list.className = `fallback-bar-chart ${compact ? 'fallback-bar-chart--compact' : ''}`;
+
+        values.forEach((value, index) => {
+            const row = document.createElement('div');
+            row.className = 'fallback-bar-row';
+            row.innerHTML = `
+                <span class="fallback-bar-label">${this.escapeHtml(labels[index] || `항목 ${index + 1}`)}</span>
+                <span class="fallback-bar-track"><span style="width:${Math.max(2, Math.abs(value) / max * 100).toFixed(2)}%"></span></span>
+                <strong>${this.escapeHtml(this.formatFallbackChartNumber(value))}</strong>
+            `;
+            list.appendChild(row);
+        });
+
+        return list;
+    },
+
+    buildFallbackLineChart(labels = [], values = []) {
+        const width = 720;
+        const height = 280;
+        const padding = 34;
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        const range = max - min || 1;
+        const points = values.map((value, index) => {
+            const x = padding + (index / Math.max(1, values.length - 1)) * (width - padding * 2);
+            const y = height - padding - ((value - min) / range) * (height - padding * 2);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(' ');
+
+        const chart = document.createElement('div');
+        chart.className = 'fallback-line-chart';
+        chart.innerHTML = `
+            <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="선형 차트">
+                <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}" />
+                <line x1="${padding}" y1="${padding}" x2="${padding}" y2="${height - padding}" />
+                <polyline points="${points}" />
+                ${values.map((value, index) => {
+                    const [x, y] = points.split(' ')[index].split(',');
+                    return `<circle cx="${x}" cy="${y}" r="4"><title>${this.escapeHtml(labels[index] || `항목 ${index + 1}`)}: ${this.escapeHtml(this.formatFallbackChartNumber(value))}</title></circle>`;
+                }).join('')}
+            </svg>
+            <div class="fallback-line-meta">
+                <span>${this.escapeHtml(labels[0] || '')}</span>
+                <strong>${this.escapeHtml(this.formatFallbackChartNumber(max))}</strong>
+                <span>${this.escapeHtml(labels[labels.length - 1] || '')}</span>
+            </div>
+        `;
+        return chart;
+    },
+
+    formatFallbackChartNumber(value) {
+        return Number(value).toLocaleString('ko-KR', {
+            maximumFractionDigits: 2
+        });
+    },
+
+    normalizeDataChartOption(option = {}, fallbackTitle = '') {
+        const normalized = {
+            backgroundColor: '#ffffff',
+            ...option,
+            grid: {
+                top: 76,
+                right: 32,
+                bottom: 64,
+                left: 64,
+                containLabel: true,
+                ...(option.grid || {})
+            },
+            tooltip: {
+                trigger: 'axis',
+                confine: true,
+                ...(option.tooltip || {})
+            }
+        };
+
+        normalized.title = {
+            left: 'center',
+            top: 16,
+            textStyle: {
+                color: '#111827',
+                fontSize: 16,
+                fontWeight: 700
+            },
+            ...(typeof option.title === 'object' ? option.title : {}),
+            text: option.title?.text || fallbackTitle
+        };
+
+        if (normalized.legend) {
+            normalized.legend = {
+                top: 44,
+                itemGap: 12,
+                textStyle: { color: '#475569' },
+                ...normalized.legend
+            };
+        }
+
+        const color = ['#1f5eff', '#0f766e', '#d97706', '#be123c', '#6d28d9', '#334155'];
+        normalized.color = Array.isArray(option.color) && option.color.length ? option.color : color;
+
+        return normalized;
+    },
+
+    groupQuizPaperSections(content) {
+        const sectionHeadings = Array.from(content.children).filter(node => {
+            return /^H[12]$/.test(node.tagName) && /^\s*\d+\./.test(node.textContent || '');
+        });
+
+        if (!sectionHeadings.length) {
+            this.groupQuizQuestionCards(content);
+            return;
+        }
+
+        sectionHeadings.forEach(heading => {
+            if (heading.closest('.quiz-paper-section')) return;
+
+            const section = document.createElement('section');
+            section.className = 'quiz-paper-section';
+            content.insertBefore(section, heading);
+
+            let node = heading;
+            while (node) {
+                const next = node.nextElementSibling;
+                section.appendChild(node);
+                if (next && /^H[12]$/.test(next.tagName) && /^\s*\d+\./.test(next.textContent || '')) break;
+                node = next;
+            }
+
+            this.groupQuizQuestionCards(section);
+        });
+    },
+
+    groupQuizQuestionCards(root) {
+        const isQuestionNode = (node) => {
+            const text = (node.textContent || '').trim();
+            return node.tagName === 'P' && /^(문항|문제)\s*\d+[\.\s]/.test(text);
+        };
+
+        Array.from(root.children).forEach(node => {
+            if (!isQuestionNode(node) || node.closest('.quiz-question-card')) return;
+
+            const card = document.createElement('article');
+            card.className = 'quiz-question-card';
+            root.insertBefore(card, node);
+
+            let current = node;
+            while (current) {
+                const next = current.nextElementSibling;
+                card.appendChild(current);
+                if (next && (isQuestionNode(next) || /^H[12]$/.test(next.tagName))) break;
+                current = next;
+            }
+        });
     },
 
     startEditingCurrentNote() {

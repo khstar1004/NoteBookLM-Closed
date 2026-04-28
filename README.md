@@ -30,10 +30,15 @@ An AI-powered knowledge management application that lets you create notebooks fr
 ### Prerequisites
 
 - Go 1.23 or later
+- Node.js 20 or later for the vendored Defuddle URL extractor
 - An OpenAI API key, local Ollama, local Codex CLI, or an OpenAI-compatible local HTTP server
 - [markitdown](https://github.com/microsoft/markitdown) (optional, for better document conversion)
+- `pdfplumber` for Python (optional fallback when PDF text extraction produces CID dumps)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (optional, for extracting subtitles from YouTube and Bilibili videos)
 - [vosk-transcriber](https://github.com/alphacep/vosk-transcriber) (optional, for transcribing audio files to text)
+
+URL source extraction uses the offline-vendored Defuddle tool under `tools/url-extractor`. Deploy `tools/url-extractor/node_modules` with the app in closed networks so no npm install or CDN access is needed at runtime.
+When PDF text extraction produces CID dumps, `tools/pdf-extractor/extract_pdf_text.py` retries extraction with Python `pdfplumber`; deploy Python and `pdfplumber` with the app in closed networks.
 
 ### Installation
 
@@ -49,7 +54,7 @@ go mod tidy
 go run . -server
 ```
 
-Open your browser to `http://localhost:8080`
+Open your browser to `http://localhost:8081`
 
 ## ⚙️ Configuration
 
@@ -188,7 +193,7 @@ After configuring your `.env` file, simply run:
 go run . -server
 ```
 
-The application will automatically load your `.env` configuration and start at `http://localhost:8080`
+The application will automatically load your `.env` configuration and start at `http://localhost:8081`
 
 ### Build and Run (Optional)
 
@@ -262,7 +267,7 @@ For advanced users, the `.env` file supports additional configuration options:
 ```env
 # Server Configuration
 SERVER_HOST=0.0.0.0
-SERVER_PORT=8080
+SERVER_PORT=8081
 
 # Vector Store (default: sqlite)
 # Options: sqlite, memory, supabase, postgres, redis

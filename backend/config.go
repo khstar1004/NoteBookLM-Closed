@@ -144,7 +144,7 @@ func LoadConfig() Config {
 
 	cfg := Config{
 		ServerHost:                   getEnv("SERVER_HOST", defaultServerHost),
-		ServerPort:                   getEnv("SERVER_PORT", "8080"),
+		ServerPort:                   getEnv("SERVER_PORT", "8081"),
 		MaxUploadSize:                getEnvInt64("MAX_UPLOAD_SIZE", 200*1024*1024), // 200MB default
 		LLMMode:                      normalizeLLMMode(getEnv("LLM_MODE", defaultLLMMode)),
 		OpenAIAPIKey:                 getEnv("OPENAI_API_KEY", ""),

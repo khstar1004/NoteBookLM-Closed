@@ -122,6 +122,117 @@ func TestExtractDocumentReadsPlainTextFiles(t *testing.T) {
 	}
 }
 
+func TestExtractDocumentReturnsImagePlaceholder(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "diagram.png")
+	if err := os.WriteFile(path, []byte{0x89, 0x50, 0x4e, 0x47}, 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	vs := &VectorStore{cfg: Config{}}
+
+	content, err := vs.ExtractDocument(context.Background(), path)
+	if err != nil {
+		t.Fatalf("ExtractDocument() error = %v, want nil", err)
+	}
+	if !strings.Contains(content, "이미지 파일입니다") || !strings.Contains(content, "diagram.png") {
+		t.Fatalf("ExtractDocument() content = %q, want image placeholder", content)
+	}
+}
+
+func TestExtractDocumentDoesNotReadUnknownBinaryAsText(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bundle.bin")
+	if err := os.WriteFile(path, []byte{0x00, 0xff, 0x01}, 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	vs := &VectorStore{cfg: Config{}}
+
+	content, err := vs.ExtractDocument(context.Background(), path)
+	if err != nil {
+		t.Fatalf("ExtractDocument() error = %v, want nil", err)
+	}
+	if !strings.Contains(content, "현재 텍스트 추출 대상이 아니므로") {
+		t.Fatalf("ExtractDocument() content = %q, want unsupported file placeholder", content)
+	}
+}
+
+func TestExtractURLHTMLWithDefuddle(t *testing.T) {
+	if _, err := vectorExecLookPath("node"); err != nil {
+		t.Skip("node is not installed")
+	}
+	if _, err := vectorResolveDefuddleScriptPath(); err != nil {
+		t.Skipf("defuddle extractor is not available: %v", err)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "article.html")
+	html := `<!doctype html>
+<html>
+<head><title>테스트 문서</title></head>
+<body>
+<nav>메뉴</nav>
+<main><article><h1>테스트 문서</h1><p>이 문장은 본문입니다.</p><p>두 번째 문장입니다.</p></article></main>
+<footer>꼬리말</footer>
+</body>
+</html>`
+	if err := os.WriteFile(path, []byte(html), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	vs := &VectorStore{}
+	content, err := vs.extractURLHTMLWithDefuddle(context.Background(), path, "https://example.test/article")
+	if err != nil {
+		t.Fatalf("extractURLHTMLWithDefuddle() error = %v, want nil", err)
+	}
+	if !strings.Contains(content, "이 문장은 본문입니다.") {
+		t.Fatalf("extractURLHTMLWithDefuddle() content = %q, want article body", content)
+	}
+	if strings.Contains(content, "메뉴") || strings.Contains(content, "꼬리말") {
+		t.Fatalf("extractURLHTMLWithDefuddle() content = %q, want clutter removed", content)
+	}
+}
+
+func TestDetectDownloadedDocumentExtFromPDFContentType(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "download")
+	if err := os.WriteFile(path, []byte("<html></html>"), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	ext := detectDownloadedDocumentExt("https://example.test/view?id=1", "application/pdf; charset=binary", path)
+	if ext != ".pdf" {
+		t.Fatalf("detectDownloadedDocumentExt() = %q, want .pdf", ext)
+	}
+}
+
+func TestDetectDownloadedDocumentExtFromURLPath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "download")
+	if err := os.WriteFile(path, []byte("not pdf"), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	ext := detectDownloadedDocumentExt("https://example.test/files/report.pdf?download=1", "application/octet-stream", path)
+	if ext != ".pdf" {
+		t.Fatalf("detectDownloadedDocumentExt() = %q, want .pdf", ext)
+	}
+}
+
+func TestDetectDownloadedDocumentExtFromPDFMagic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "download")
+	if err := os.WriteFile(path, []byte("%PDF-1.7 fake"), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	ext := detectDownloadedDocumentExt("https://example.test/download?id=1", "application/octet-stream", path)
+	if ext != ".pdf" {
+		t.Fatalf("detectDownloadedDocumentExt() = %q, want .pdf", ext)
+	}
+}
+
 func TestIsUnreadableExtractedDocumentDetectsCIDDump(t *testing.T) {
 	content := strings.Repeat("(cid:1234) ", 32) + " (cid:5678)"
 

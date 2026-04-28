@@ -9,6 +9,7 @@
         this.notes = [];
         this.currentSources = [];
         this.currentNote = null;
+        this.chatRequestInFlight = false;
         this.notePollingIntervals = new Map();
         this.notePollingInFlight = new Set();
         this.pptCompletionNotified = new Map();
@@ -22,6 +23,7 @@
             type: 'all',
             sort: 'updated_desc'
         };
+        this.notebookSearchQuery = '';
 
         // Auth state
         this.token = readLegacyToken();
@@ -1074,108 +1076,137 @@
         if (config.templateOptions?.length) {
             templateSection.hidden = false;
             templateLabel.textContent = config.templateLabel || 'Basic';
-            const selectedTemplate = config.templateOptions.find(option => option.id === activeTemplate) || config.templateOptions[0];
+            let selectedTemplate = config.templateOptions.find(option => option.id === activeTemplate) || config.templateOptions[0];
             templateHidden.value = selectedTemplate?.id || '';
 
             const previewPane = document.getElementById('transformSetupTemplatePreview');
+            const renderTemplatePreviewFrame = (option, size = 'hero') => `
+                <div
+                    class="transform-template-preview transform-template-preview-${size}"
+                    data-template-preview="${this.escapeHtml(option.id)}"
+                    style="--template-surface:${option.preview?.surface || '#F3F0E8'};--template-inverse:${option.preview?.surfaceInverse || '#1C2228'};--template-ink:${option.preview?.ink || '#1F2328'};--template-primary:${option.preview?.primary || '#245C7A'};--template-accent:${option.preview?.accent || '#C48A2A'};"
+                >
+                    <span class="transform-template-preview-bar"></span>
+                    <span class="transform-template-preview-title"></span>
+                    <span class="transform-template-preview-line is-1"></span>
+                    <span class="transform-template-preview-line is-2"></span>
+                    <span class="transform-template-preview-panel is-main"></span>
+                    <span class="transform-template-preview-panel is-side"></span>
+                    <span class="transform-template-preview-rail"></span>
+                    <span class="transform-template-preview-dot"></span>
+                </div>
+            `;
+            const renderTemplateTags = (option, className = 'transform-template-tag') => (option.tags || [])
+                .map(tag => `<span class="${className}">${this.escapeHtml(tag)}</span>`)
+                .join('');
+            const renderTemplateHero = (option) => `
+                <div class="transform-template-carousel-stage" data-template-id="${this.escapeHtml(option.id)}">
+                    <div class="transform-template-carousel-canvas">
+                        ${renderTemplatePreviewFrame(option, 'hero')}
+                    </div>
+                    <div class="transform-template-carousel-copy">
+                        <span class="transform-template-carousel-kicker">${this.escapeHtml(option.benchmark || 'Template rule')}</span>
+                        <h4>${this.escapeHtml(option.name)}</h4>
+                        <p>${this.escapeHtml(option.description || '')}</p>
+                        <p class="transform-template-carousel-usecase">${this.escapeHtml(option.useCase || '자료 성격에 맞춰 레이아웃과 강조 방식을 조정합니다.')}</p>
+                        <div class="transform-template-tags">
+                            ${renderTemplateTags(option)}
+                        </div>
+                    </div>
+                </div>
+            `;
+            const renderTemplateThumb = (option, selectedId) => `
+                <button
+                    type="button"
+                    class="transform-template-thumb ${option.id === selectedId ? 'active' : ''}"
+                    data-template-id="${this.escapeHtml(option.id)}"
+                    role="option"
+                    aria-selected="${option.id === selectedId ? 'true' : 'false'}"
+                    title="${this.escapeHtml(option.name)}"
+                >
+                    <span class="transform-template-thumb-frame">
+                        ${renderTemplatePreviewFrame(option, 'thumb')}
+                    </span>
+                    <span class="transform-template-thumb-title">${this.escapeHtml(option.name)}</span>
+                </button>
+            `;
+
             const renderTemplatePreview = (option) => {
                 if (!previewPane || !option) return;
 
                 const snapshotNote = this.getLatestPptSnapshotNote(option.id);
-                if (snapshotNote) {
-                    previewPane.innerHTML = this.renderPptTemplateSnapshot(snapshotNote, option);
-                    requestAnimationFrame(() => this.observePptStageScales(previewPane));
-                    return;
-                }
-
-                const tagMarkup = (option.tags || []).map(tag => `
-                    <span class="transform-template-preview-tag">${this.escapeHtml(tag)}</span>
-                `).join('');
-
-                previewPane.innerHTML = `
-                    <div class="transform-template-preview-card">
-                        <div class="transform-template-preview-header">
-                        <span class="transform-template-preview-kicker">Template rule</span>
-                        <span class="transform-template-preview-status">생성 전 기준</span>
-                        </div>
-                        <div class="transform-template-preview-stage">
-                            <div class="transform-template-preview transform-template-preview-frame" data-template-preview="${option.id}" style="--template-surface:${option.preview?.surface || '#F7F5EF'};--template-inverse:${option.preview?.surfaceInverse || '#1C2228'};--template-primary:${option.preview?.primary || '#245C7A'};--template-accent:${option.preview?.accent || '#C48A2A'};">
-                                <span class="transform-template-preview-bar"></span>
-                                <span class="transform-template-preview-title"></span>
-                                <span class="transform-template-preview-line is-1"></span>
-                                <span class="transform-template-preview-line is-2"></span>
-                                <span class="transform-template-preview-panel is-main"></span>
-                                <span class="transform-template-preview-panel is-side"></span>
-                                <span class="transform-template-preview-rail"></span>
-                                <span class="transform-template-preview-dot"></span>
-                                <div class="transform-template-preview-label">
-                                    <strong>${this.escapeHtml(option.name)}</strong>
-                                    <span>${this.escapeHtml(option.benchmark || 'Template')}</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="transform-template-preview-copy">
-                            <span class="transform-template-preview-benchmark">${this.escapeHtml(option.benchmark || '')}</span>
-                            <h4 class="transform-template-preview-name">${this.escapeHtml(option.name)}</h4>
-                            <p class="transform-template-preview-desc">${this.escapeHtml(option.description || '')}</p>
-                            <p class="transform-template-preview-usecase"><strong>적합한 자료</strong>${this.escapeHtml(option.useCase || '자료 성격에 맞춰 레이아웃과 강조 방식을 조정합니다.')}</p>
-                            <div class="transform-template-preview-tags">
-                                ${tagMarkup}
-                            </div>
-                            <div class="transform-template-preview-instruction">
-                                <span>LLM direction</span>
-                                <p>${this.escapeHtml(option.instruction || '')}</p>
-                            </div>
-                        </div>
-                    </div>
-                `;
+                const previewNote = snapshotNote || this.buildPptTemplatePreviewNote(option);
+                previewPane.innerHTML = this.renderPptTemplateSnapshot(previewNote, option);
+                requestAnimationFrame(() => this.observePptStageScales(previewPane));
             };
 
-            templateGrid.innerHTML = config.templateOptions.map(option => `
-                <button
-                    type="button"
-                    class="transform-template-card ${option.id === (selectedTemplate?.id || '') ? 'active' : ''}"
-                    data-template-id="${option.id}"
-                    aria-pressed="${option.id === (selectedTemplate?.id || '') ? 'true' : 'false'}"
-                >
-                    <div class="transform-template-preview" data-template-preview="${option.id}" style="--template-surface:${option.preview?.surface || '#F3F0E8'};--template-inverse:${option.preview?.surfaceInverse || '#1C2228'};--template-primary:${option.preview?.primary || '#245C7A'};--template-accent:${option.preview?.accent || '#C48A2A'};">
-                        <span class="transform-template-preview-bar"></span>
-                        <span class="transform-template-preview-title"></span>
-                        <span class="transform-template-preview-line is-1"></span>
-                        <span class="transform-template-preview-line is-2"></span>
-                        <span class="transform-template-preview-panel is-main"></span>
-                        <span class="transform-template-preview-panel is-side"></span>
-                        <span class="transform-template-preview-rail"></span>
-                        <span class="transform-template-preview-dot"></span>
-                    </div>
-                    <div class="transform-template-copy">
-                        <div class="transform-template-meta">
-                            <span class="transform-template-benchmark">${this.escapeHtml(option.benchmark)}</span>
-                            <span class="transform-template-state">${option.id === activeTemplate ? '선택됨' : '선택 가능'}</span>
+            templateGrid.innerHTML = `
+                <div class="transform-template-carousel" data-active-template="${this.escapeHtml(selectedTemplate?.id || '')}">
+                    <div class="transform-template-carousel-main">
+                        <button type="button" class="transform-template-nav is-prev" aria-label="이전 템플릿" title="이전 템플릿">
+                            <span aria-hidden="true">‹</span>
+                        </button>
+                        <div class="transform-template-carousel-hero" aria-live="polite">
+                            ${renderTemplateHero(selectedTemplate)}
                         </div>
-                        <span class="transform-template-title">${this.escapeHtml(option.name)}</span>
-                        <span class="transform-template-desc">${this.escapeHtml(option.description)}</span>
-                        <span class="transform-template-usecase">${this.escapeHtml(option.useCase || '')}</span>
-                        <div class="transform-template-tags">
-                            ${(option.tags || []).map(tag => `<span class="transform-template-tag">${this.escapeHtml(tag)}</span>`).join('')}
-                        </div>
+                        <button type="button" class="transform-template-nav is-next" aria-label="다음 템플릿" title="다음 템플릿">
+                            <span aria-hidden="true">›</span>
+                        </button>
                     </div>
-                </button>
-            `).join('');
+                    <div class="transform-template-thumb-strip" role="listbox" aria-label="PPT 템플릿">
+                        ${config.templateOptions.map(option => renderTemplateThumb(option, selectedTemplate?.id || '')).join('')}
+                    </div>
+                </div>
+            `;
 
-            templateGrid.querySelectorAll('.transform-template-card').forEach(card => {
-                card.addEventListener('click', () => {
-                    const templateId = card.dataset.templateId;
-                    const templateOption = config.templateOptions.find(option => option.id === templateId);
-                    if (!templateOption) return;
-                    templateHidden.value = templateId;
-                    templateGrid.querySelectorAll('.transform-template-card').forEach(item => {
-                        item.classList.toggle('active', item === card);
-                    });
-                    this.setTransformSetupDraft(type, { templateId });
-                    renderTemplatePreview(templateOption);
-                    this.updateTransformSetupContext(type);
+            const carousel = templateGrid.querySelector('.transform-template-carousel');
+            const hero = templateGrid.querySelector('.transform-template-carousel-hero');
+            const thumbStrip = templateGrid.querySelector('.transform-template-thumb-strip');
+            const updateTemplateCarousel = (templateOption, shouldScroll = true) => {
+                selectedTemplate = templateOption;
+                templateHidden.value = templateOption.id;
+                if (carousel) {
+                    carousel.dataset.activeTemplate = templateOption.id;
+                }
+                if (hero) {
+                    hero.innerHTML = renderTemplateHero(templateOption);
+                }
+                templateGrid.querySelectorAll('.transform-template-thumb').forEach(item => {
+                    const isActive = item.dataset.templateId === templateOption.id;
+                    item.classList.toggle('active', isActive);
+                    item.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                    if (isActive && shouldScroll) {
+                        item.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                    }
                 });
+            };
+            const selectTemplate = (templateOption, shouldScroll = true) => {
+                if (!templateOption) return;
+                updateTemplateCarousel(templateOption, shouldScroll);
+                this.setTransformSetupDraft(type, { templateId: templateOption.id });
+                renderTemplatePreview(templateOption);
+                this.updateTransformSetupContext(type);
+            };
+            const shiftTemplate = (direction) => {
+                const currentIndex = config.templateOptions.findIndex(option => option.id === selectedTemplate?.id);
+                const safeIndex = currentIndex >= 0 ? currentIndex : 0;
+                const nextIndex = (safeIndex + direction + config.templateOptions.length) % config.templateOptions.length;
+                selectTemplate(config.templateOptions[nextIndex]);
+            };
+
+            templateGrid.querySelectorAll('.transform-template-thumb').forEach(thumb => {
+                thumb.addEventListener('click', () => {
+                    const templateOption = config.templateOptions.find(option => option.id === thumb.dataset.templateId);
+                    selectTemplate(templateOption);
+                });
+            });
+            templateGrid.querySelector('.transform-template-nav.is-prev')?.addEventListener('click', () => shiftTemplate(-1));
+            templateGrid.querySelector('.transform-template-nav.is-next')?.addEventListener('click', () => shiftTemplate(1));
+            thumbStrip?.addEventListener('keydown', (event) => {
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    shiftTemplate(event.key === 'ArrowRight' ? 1 : -1);
+                }
             });
 
             renderTemplatePreview(selectedTemplate);
@@ -1310,8 +1341,21 @@
             if (el) el.addEventListener(event, handler);
         };
 
+        const openLandingNotebookAction = () => {
+            if (this.currentUser) {
+                this.showNewNotebookModal();
+            } else {
+                this.handleLogin();
+            }
+        };
+
         safeAddEventListener('btnNewNotebook', 'click', () => this.showNewNotebookModal());
-        safeAddEventListener('btnNewNotebookLanding', 'click', () => this.showNewNotebookModal());
+        safeAddEventListener('btnNewNotebookLanding', 'click', openLandingNotebookAction);
+        safeAddEventListener('btnNewNotebookQuick', 'click', openLandingNotebookAction);
+        safeAddEventListener('landingNotebookSearch', 'input', (event) => {
+            this.notebookSearchQuery = event.target.value.trim().toLowerCase();
+            this.renderNotebookCards();
+        });
         safeAddEventListener('btnShareNotebook', 'click', () => {
             if (this.currentNotebook) {
                 this.showShareDialog(this.currentNotebook);
@@ -2149,45 +2193,86 @@
         const container = document.getElementById('notebookGridLanding');
         const template = document.getElementById('notebookCardTemplate');
         const meta = document.getElementById('landingNotebookMeta');
+        const quickCreate = document.getElementById('btnNewNotebookQuick');
 
         container.innerHTML = '';
-        container.classList.toggle('notebook-grid-compact', this.notebooks.length <= 2);
+        const query = this.notebookSearchQuery || '';
+        const visibleNotebooks = query
+            ? this.notebooks.filter(nb => {
+                const haystack = `${nb.name || ''} ${nb.description || ''}`.toLowerCase();
+                return haystack.includes(query);
+            })
+            : this.notebooks;
+
+        container.classList.toggle('notebook-grid-compact', visibleNotebooks.length <= 2);
         if (meta) {
-            meta.textContent = `${this.notebooks.length}개의 노트북`;
+            meta.textContent = query ? `${visibleNotebooks.length}/${this.notebooks.length}` : `${this.notebooks.length}개`;
+        }
+        if (quickCreate) {
+            quickCreate.classList.toggle('is-login-action', !this.currentUser);
+            const text = quickCreate.querySelector('.landing-new-button-text');
+            if (text) {
+                text.textContent = this.currentUser ? '새 노트북' : '로그인';
+            }
         }
 
-        if (this.notebooks.length === 0) {
-            const emptyTitle = this.currentUser ? '첫 번째 리서치 스튜디오를 열어 보세요' : '로그인하고 개인 노트북을 시작하세요';
-            const emptyHint = this.currentUser
-                ? '자료를 모으고 질문하고 결과물로 전환할 작업 공간을 만듭니다.'
-                : '로그인하면 내 노트북을 저장하고 이어서 작업할 수 있습니다.';
-            const actionLabel = this.currentUser ? '첫 노트북 만들기' : '로그인하고 시작';
+        const appendCreateTile = () => {
+            const createTile = document.createElement('button');
+            createTile.type = 'button';
+            createTile.className = 'notebook-grid-action';
+            createTile.innerHTML = `
+                <span class="notebook-grid-action-mark" aria-hidden="true">+</span>
+                <strong>새 노트북</strong>
+            `;
+            createTile.addEventListener('click', () => this.showNewNotebookModal());
+            container.appendChild(createTile);
+        };
+
+        if (this.currentUser) {
+            appendCreateTile();
+        }
+
+        if (this.notebooks.length === 0 && !this.currentUser) {
             container.innerHTML = `
-                <div class="empty-state">
-                    <svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20 17h17a5 5 0 0 1 5 5v20H25a5 5 0 0 0-5 5z"/>
-                        <path d="M20 17a5 5 0 0 0-5 5v25a5 5 0 0 1 5-5h22"/>
-                        <path d="M28 27h12"/>
-                        <path d="M28 34h15"/>
+                <div class="empty-state landing-empty-state">
+                    <svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 4.5l11 4v8.4c0 7.1-4.5 13.4-11 15.6C12.5 30.3 8 24 8 16.9V8.5l11-4z"/>
+                        <path d="M14 19l3.2 3.2L24.5 15"/>
                     </svg>
-                    <p>${emptyTitle}</p>
-                    <p class="empty-hint">${emptyHint}</p>
-                    <button class="btn-primary" onclick="app.showNewNotebookModal()">${actionLabel}</button>
+                    <p>로그인 필요</p>
+                    <button class="btn-primary" onclick="app.handleLogin()">로그인</button>
                 </div>
             `;
             return;
         }
 
-        this.notebooks.forEach((nb, index) => {
+        if (this.notebooks.length === 0) {
+            return;
+        }
+
+        if (visibleNotebooks.length === 0) {
+            const emptySearch = document.createElement('div');
+            emptySearch.className = 'empty-state landing-empty-state';
+            emptySearch.innerHTML = `
+                <p>검색 결과 없음</p>
+            `;
+            container.appendChild(emptySearch);
+            return;
+        }
+
+        visibleNotebooks.forEach((nb, index) => {
             const clone = template.content.cloneNode(true);
             const card = clone.querySelector('.notebook-card');
 
             card.dataset.id = nb.id;
             card.dataset.tone = this.getVisualTone(index);
             card.classList.toggle('is-public', Boolean(nb.is_public));
-            card.querySelector('.notebook-card-kicker').textContent = nb.is_public ? 'PUBLIC NOTEBOOK' : 'PRIVATE NOTEBOOK';
+            card.querySelector('.notebook-card-kicker').textContent = nb.is_public ? '공개' : '';
             card.querySelector('.notebook-card-name').textContent = nb.name;
-            card.querySelector('.notebook-card-desc').textContent = nb.description || '자료와 생각을 유기적으로 엮는 작업 노트북';
+            const descEl = card.querySelector('.notebook-card-desc');
+            const description = (nb.description || '').trim();
+            descEl.textContent = description;
+            descEl.hidden = !description;
 
             // API에서 가져온 통계를 직접 사용
             card.querySelector('.stat-sources').textContent = `${nb.source_count || 0} 자료`;
@@ -2228,19 +2313,6 @@
 
             container.appendChild(clone);
         });
-
-        if (this.currentUser) {
-            const createTile = document.createElement('button');
-            createTile.type = 'button';
-            createTile.className = 'notebook-grid-action';
-            createTile.innerHTML = `
-                <span class="notebook-grid-action-mark" aria-hidden="true">+</span>
-                <strong>새 노트북 만들기</strong>
-                <p>새 작업 공간을 열고 자료 수집부터 바로 시작합니다.</p>
-            `;
-            createTile.addEventListener('click', () => this.showNewNotebookModal());
-            container.appendChild(createTile);
-        }
     }
 
     // Load and render public notebooks showcase
@@ -3260,16 +3332,16 @@
             return '자료 처리에 실패했습니다.';
         }
 
-        if (looksLikeNetworkError) {
-            return '웹 자료를 가져오지 못했습니다.';
-        }
-
         if (looksLikeMediaError) {
             return '오디오 또는 비디오 자료를 처리하지 못했습니다.';
         }
 
         if (looksLikeDocumentError) {
             return '문서 내용을 추출하지 못했습니다.';
+        }
+
+        if (looksLikeNetworkError) {
+            return '웹 자료를 가져오지 못했습니다.';
         }
 
         return rawMessage.length > 180 ? `${rawMessage.slice(0, 177)}...` : rawMessage;
@@ -3285,16 +3357,16 @@
         const looksLikeNetworkError = /yt-dlp|timeout|connection|dns|network|fetch|download|http|https|url/i.test(rawMessage)
             || source.type === 'url';
 
-        if (looksLikeNetworkError) {
-            return 'URL 접근 여부와 다운로드 도구(yt-dlp), 서버 네트워크 설정을 확인한 뒤 다시 시도하세요.';
-        }
-
         if (looksLikeMediaError) {
             return 'ffmpeg 또는 vosk-transcriber 구성이 준비되어 있는지 확인한 뒤 다시 업로드하세요.';
         }
 
         if (looksLikeDocumentError) {
             return '문서 추출 도구(markitdown) 구성이 준비되어 있는지 확인한 뒤 다시 업로드하세요.';
+        }
+
+        if (looksLikeNetworkError) {
+            return 'URL 접근 여부와 서버 네트워크 설정을 확인한 뒤 다시 시도하세요. 영상 URL이면 yt-dlp 구성도 확인하세요.';
         }
 
         return '문제가 계속되면 자료를 다시 추가하거나 다른 형식으로 변환해 업로드하세요.';
@@ -4011,6 +4083,369 @@
         `;
     }
 
+    getPptTemplatePreviewSample(template = {}) {
+        const fallback = {
+            title: '대한민국 육군참모총장',
+            subtitle: '국군 최상급 지휘관의 권한과 책임을 한 장의 브리핑 구조로 정리합니다.',
+            narrative: '선택한 템플릿이 실제 PPT 생성 단계에서 제목, 근거, 수치, 보조 설명을 어떻게 배치하는지 확인하는 샘플입니다.',
+            facts: [
+                ['핵심 권한', '육군 지휘 및 감독'],
+                ['보고 체계', '국방부장관 지휘를 받아 임무 수행'],
+                ['주요 맥락', '조직, 인사, 교육, 군수, 예산을 통합 관리'],
+                ['적용 자료', template.useCase || '보고서, 브리핑, 정책 자료'],
+            ],
+            visuals: ['대형 제목, 근거 카드, 얇은 레일, 출처 캡션'],
+            layout: ['cover', 'editorial grid', 'safe margins', 'large readable title'],
+            footnotes: ['템플릿 미리보기용 샘플 데이터'],
+        };
+        const samples = {
+            'basic-light': {
+                title: '대한민국 육군참모총장',
+                subtitle: '검정 본문과 깊은 붉은 포인트로 군 지휘체계의 핵심을 출판 지면처럼 정리합니다.',
+                facts: [
+                    ['법적 근거', '군조직법 제10조'],
+                    ['지휘 체계', '국방부장관의 명을 받아 육군을 지휘·감독'],
+                    ['의전 서열', '군 의전서열 2위'],
+                    ['편집 원칙', '큰 제목, 얇은 레일, 붉은 증거선'],
+                ],
+                visuals: ['붉은 세로 레일, 큰 슬라이드 번호, 문서형 근거 박스'],
+                layout: ['cover', 'red editorial wall', 'publication grid'],
+            },
+            'basic-dark': {
+                title: '야간 상황 브리핑',
+                subtitle: '어두운 화면에서도 현재 상태, 위험 신호, 다음 조치를 빠르게 구분합니다.',
+                facts: [
+                    ['현재 상태', '운영 지표 3개 정상 범위'],
+                    ['주의 구간', '대기 항목 2건 추적 필요'],
+                    ['결정 필요', '다음 회의 전 승인 항목 1건'],
+                    ['시각 규칙', '네이비 배경, 블루/앰버 포인트'],
+                ],
+                visuals: ['고대비 상태 패널, 야간 모니터링 레일, 짧은 액션 카드'],
+                layout: ['status board', 'dark mode', 'high contrast'],
+            },
+            'forensic-board': {
+                title: '감사 증빙 보드',
+                subtitle: '계약, 청구, 정산 자료를 증거 흐름이 보이도록 문서 보드 형태로 정리합니다.',
+                facts: [
+                    ['증빙 묶음', '계약서 4건, 청구서 8건'],
+                    ['검토 기준', '금액, 일자, 승인권자 대조'],
+                    ['위험 표시', '누락 증빙 2건 별도 추적'],
+                    ['출력 형태', '문서 탭, 연결선, 확인 칩'],
+                ],
+                visuals: ['문서 썸네일, 연결선, 증빙 칩, 검토 표'],
+                layout: ['evidence board', 'dossier', 'document grid'],
+            },
+            'pentagram-grid': {
+                title: '전략 원칙 03',
+                subtitle: '문장 자체의 힘이 살아나도록 흑백 대비와 한 가지 포인트 색으로 설득합니다.',
+                facts: [
+                    ['원칙 1', '불필요한 장식 제거'],
+                    ['원칙 2', '정렬과 간격을 메시지의 일부로 사용'],
+                    ['원칙 3', '핵심 문장을 화면 중심에 배치'],
+                    ['형식', 'typographic grid'],
+                ],
+                visuals: ['거대한 제목, 단일 포인트 선, 엄격한 칼럼'],
+                layout: ['swiss', 'typographic', 'large title'],
+            },
+            'fathom-data': {
+                title: '데이터 분석 요약',
+                subtitle: '수치, 기준, 해석을 과학 저널처럼 차분한 구조로 함께 읽게 합니다.',
+                facts: [
+                    ['표본', '128건'],
+                    ['변화율', '전월 대비 14.2% 증가'],
+                    ['신뢰 기준', '동일 조건 비교'],
+                    ['해석', '단기 변동보다 추세 확인 필요'],
+                ],
+                visuals: ['축이 분명한 차트, 각주, 데이터 표, 주석선'],
+                layout: ['data narrative', 'scientific report', 'chart panel'],
+            },
+            'muller-swiss': {
+                title: '조직 체계 정렬',
+                subtitle: '반복, 비례, 축을 활용해 조직도와 비교표를 단단하게 읽히도록 만듭니다.',
+                facts: [
+                    ['열 구조', '12열 그리드'],
+                    ['강조 방식', '번호와 선으로 위계 구분'],
+                    ['적합 자료', '조직도, 원칙 선언, 비교표'],
+                    ['금지 요소', '비정렬 플로팅 요소'],
+                ],
+                visuals: ['스위스 그리드, 강한 숫자, 빨간 기준선'],
+                layout: ['swiss grid', 'modernist', 'strict alignment'],
+            },
+            'takram-system': {
+                title: '업무 시스템 맵',
+                subtitle: '복잡한 프로세스와 이해관계자 흐름을 모듈과 연결선으로 정리합니다.',
+                facts: [
+                    ['입력', '문서, 회의록, 운영 지표'],
+                    ['처리', '분류, 요약, 검토, 승인'],
+                    ['출력', '브리핑, 액션 리스트, 추적 표'],
+                    ['핵심', 'system diagram'],
+                ],
+                visuals: ['모듈 카드, 흐름선, 리서치 보드, 제품 스크린'],
+                layout: ['system map', 'process', 'diagram'],
+            },
+            'quiet-minimal': {
+                title: '핵심 결론만 남기기',
+                subtitle: '넓은 여백과 낮은 대비로 임원 보고에 필요한 한 문장과 근거만 남깁니다.',
+                facts: [
+                    ['결론', '현재 방향 유지, 위험 항목만 보완'],
+                    ['근거', '반복 확인된 지표 3개'],
+                    ['다음 단계', '승인 후 실행 계획 갱신'],
+                    ['톤', 'quiet minimal'],
+                ],
+                visuals: ['넓은 여백, 작은 캡션, 얇은 선, 절제된 근거 카드'],
+                layout: ['quiet', 'minimal', 'single message'],
+            },
+            'slidev-editorial': {
+                title: '강연형 스토리 덱',
+                subtitle: '표지, 섹션, 본문 장면의 리듬을 분명히 나누어 읽는 흐름을 만듭니다.',
+                facts: [
+                    ['장면 1', '문제 정의'],
+                    ['장면 2', '핵심 전환'],
+                    ['장면 3', '실행 제안'],
+                    ['형식', 'cover / section / two-cols'],
+                ],
+                visuals: ['큰 세리프 제목, 섹션 포스터, 두 열 본문'],
+                layout: ['editorial', 'story deck', 'section rhythm'],
+            },
+            'marp-gaia': {
+                title: '교육용 발표 화면',
+                subtitle: '큰 제목과 단순한 색면으로 발표장에서 바로 읽히는 화면을 구성합니다.',
+                facts: [
+                    ['읽기 거리', '후열에서도 핵심 문장 식별'],
+                    ['구성', '제목, 요점, 예시, 정리'],
+                    ['강조', '플랫 색면과 명확한 구분선'],
+                    ['용도', '교육, 내부 공유, 세미나'],
+                ],
+                visuals: ['플랫 섹션 바, 단순 카드, 명확한 요약 블록'],
+                layout: ['flat presentation', 'education', 'large title'],
+            },
+            'reveal-swiss': {
+                title: '기술 발표 구조',
+                subtitle: '선명한 대비와 축을 사용해 비교, 원리, 결론을 빠르게 이동하며 설명합니다.',
+                facts: [
+                    ['주제', '아키텍처 비교'],
+                    ['핵심 축', '성능, 안정성, 운영 부담'],
+                    ['결론', '선택 기준을 먼저 제시'],
+                    ['스타일', 'reveal swiss grid'],
+                ],
+                visuals: ['고대비 타이포그래피, 비교 축, 단일 포인트 색'],
+                layout: ['swiss', 'conference', 'comparison'],
+            },
+            'master-slate': {
+                title: '정기 보고 마스터',
+                subtitle: '반복 헤더, 하단 참고 영역, 안정적인 표 구조로 매월 같은 규칙을 유지합니다.',
+                facts: [
+                    ['보고 주기', '월간'],
+                    ['구성', '요약, 현황, 이슈, 다음 조치'],
+                    ['유지 요소', '상단 레일과 하단 출처'],
+                    ['강점', '일관된 플레이스홀더 구조'],
+                ],
+                visuals: ['반복 레일, 표 패널, 상태 칩, 참고 영역'],
+                layout: ['master deck', 'corporate report', 'structured'],
+            },
+        };
+        const sample = samples[template.id] || fallback;
+        return {
+            ...fallback,
+            ...sample,
+            facts: sample.facts?.length ? sample.facts : fallback.facts,
+            visuals: sample.visuals?.length ? sample.visuals : fallback.visuals,
+            layout: sample.layout?.length ? sample.layout : fallback.layout,
+            footnotes: sample.footnotes?.length ? sample.footnotes : fallback.footnotes,
+        };
+    }
+
+    buildPptTemplatePreviewNote(template = {}) {
+        const sample = this.getPptTemplatePreviewSample(template);
+        const preview = template.preview || {};
+        const facts = sample.facts || [];
+        const visuals = sample.visuals || [];
+        const layout = sample.layout || [];
+        const footnotes = (sample.footnotes || [])
+            .map(note => `출처: ${note}`)
+            .join('\n');
+        const factLine = (index, fallbackLabel, fallbackValue) => {
+            const [label, value] = facts[index] || [fallbackLabel, fallbackValue];
+            return `${label}: ${value}`;
+        };
+        const slideSections = [
+            {
+                title: sample.title,
+                narrative: sample.narrative,
+                key: [
+                    `대제목: ${sample.title}`,
+                    `부제목: ${sample.subtitle}`,
+                    factLine(0, '핵심 메시지', template.description || '선택한 템플릿의 대표 화면'),
+                    factLine(1, '적용 기준', template.useCase || '보고서, 브리핑, 정책 자료'),
+                    footnotes,
+                ],
+                visual: [
+                    visuals[0] || '큰 제목과 명확한 강조 레일',
+                    visuals[1] || '근거 카드와 요약 캡션',
+                ],
+                layout: [
+                    layout[0] || 'cover',
+                    layout[1] || 'safe margins',
+                ],
+            },
+            {
+                title: '핵심 근거 한눈에 보기',
+                narrative: '주요 근거를 같은 규칙의 카드와 짧은 문장으로 재배치해 첫 장의 메시지를 검증합니다.',
+                key: [
+                    '대제목: 핵심 근거 한눈에 보기',
+                    `부제목: ${facts[0]?.[1] || sample.subtitle}`,
+                    factLine(0, '근거 1', '핵심 판단 기준'),
+                    factLine(1, '근거 2', '보고 체계와 맥락'),
+                    factLine(2, '근거 3', '실행에 필요한 배경'),
+                ],
+                visual: [
+                    visuals[1] || '근거 카드',
+                    visuals[2] || '얇은 구분선',
+                ],
+                layout: [
+                    layout[1] || 'editorial grid',
+                    'fact cards',
+                ],
+            },
+            {
+                title: '구조와 흐름',
+                narrative: '자료의 순서를 독자가 따라갈 수 있도록 섹션 번호, 연결선, 보조 설명을 분리합니다.',
+                key: [
+                    '대제목: 구조와 흐름',
+                    `부제목: ${template.useCase || sample.subtitle}`,
+                    factLine(2, '흐름', '입력, 판단, 실행 단계로 정리'),
+                    factLine(3, '적용 자료', template.useCase || '보고서와 브리핑'),
+                    `템플릿 규칙: ${template.name || '선택 템플릿'}`,
+                ],
+                visual: [
+                    visuals[2] || '연결선과 섹션 레일',
+                    visuals[3] || '보조 캡션',
+                ],
+                layout: [
+                    'timeline',
+                    layout[2] || 'large readable title',
+                ],
+            },
+            {
+                title: '비교와 판단 기준',
+                narrative: '선택지, 위험, 결정 포인트를 한 장 안에서 비교할 수 있게 요약합니다.',
+                key: [
+                    '대제목: 비교와 판단 기준',
+                    `부제목: ${facts[1]?.[1] || sample.subtitle}`,
+                    factLine(0, '기준 A', '핵심 판단 축'),
+                    factLine(2, '기준 B', '보완해야 할 맥락'),
+                    factLine(3, '기준 C', '실행 가능성'),
+                ],
+                visual: [
+                    visuals[0] || '비교 축',
+                    visuals[2] || '강조 칩',
+                ],
+                layout: [
+                    'comparison board',
+                    layout[1] || 'structured grid',
+                ],
+            },
+            {
+                title: '실행 체크포인트',
+                narrative: '슬라이드 후반부에서는 실행 단계와 확인 항목을 촘촘하지만 읽기 쉬운 목록으로 전환합니다.',
+                key: [
+                    '대제목: 실행 체크포인트',
+                    `부제목: ${template.description || sample.subtitle}`,
+                    '1단계: 핵심 메시지 확정',
+                    '2단계: 근거와 출처 대조',
+                    '3단계: 보고 흐름과 시각 강조 검수',
+                ],
+                visual: [
+                    visuals[3] || '체크리스트 패널',
+                    '하단 출처 캡션',
+                ],
+                layout: [
+                    'ledger',
+                    'checklist',
+                ],
+            },
+            {
+                title: '마무리 요약',
+                narrative: '마지막 장은 결론, 다음 조치, 템플릿의 시각 규칙을 짧게 고정합니다.',
+                key: [
+                    '대제목: 마무리 요약',
+                    `부제목: ${sample.subtitle}`,
+                    `결론: ${sample.title} 내용을 ${template.name || '선택 템플릿'} 규칙으로 전달`,
+                    `다음 조치: ${template.useCase || '자료 성격'}에 맞춰 세부 근거 보강`,
+                    '검수 기준: 제목, 근거, 출처, 여백, 강조 색상 일관성',
+                ],
+                visual: [
+                    visuals[0] || '대형 결론 문장',
+                    '요약 근거 카드',
+                ],
+                layout: [
+                    'end',
+                    layout[0] || 'poster',
+                ],
+            },
+        ];
+        const contentSlides = slideSections.map((slide, index) => [
+            `슬라이드 ${index + 1}. ${slide.title}`,
+            '// 서사 목표',
+            slide.narrative,
+            '// 핵심 내용',
+            slide.key.filter(Boolean).join('\n'),
+            '// 시각 요소',
+            slide.visual.filter(Boolean).join('\n'),
+            '// 레이아웃',
+            slide.layout.filter(Boolean).join('\n'),
+        ].join('\n')).join('\n\n');
+        const content = [
+            '```xml',
+            '<STYLE_INSTRUCTIONS>',
+            `배경색: ${preview.surface || '#F3F0E8'} / ${preview.surfaceInverse || '#1C2228'}`,
+            `주요 텍스트: ${preview.ink || '#1F2328'}`,
+            `주요 강조 색상: ${preview.primary || '#245C7A'}`,
+            `accent: ${preview.accent || '#C48A2A'}`,
+            `warning: ${preview.danger || '#A63D40'}`,
+            `메타데이터 gray: ${preview.muted || '#6B7280'}`,
+            template.instruction || '',
+            '</STYLE_INSTRUCTIONS>',
+            '```',
+            '',
+            contentSlides,
+        ].filter(Boolean).join('\n');
+
+        return {
+            id: `template-preview-${template.id || 'default'}`,
+            type: 'ppt',
+            title: `${template.name || '템플릿'} 샘플 슬라이드`,
+            content,
+            created_at: '2026-04-27T00:00:00+09:00',
+            updated_at: '2026-04-27T00:00:00+09:00',
+            metadata: {
+                style: template.id || 'basic-light',
+                ppt_render_mode: 'master',
+                template_preview: true,
+                slide_count: 6,
+                generated_slide_count: 6,
+                processed_slide_count: 6,
+                failed_slide_count: 0,
+                slide_generation_progress: 100,
+                slide_generation_status: 'completed',
+                slides: [],
+            },
+        };
+    }
+
+    hasPptSnapshotPreview(note) {
+        if (!note || note.type !== 'ppt') {
+            return false;
+        }
+
+        const renderMetrics = this.getPptRenderMetrics(note);
+        if (renderMetrics.slideSlots.some(Boolean)) {
+            return true;
+        }
+
+        return this.parsePptOutline(note.content).length > 0;
+    }
+
     getLatestPptSnapshotNote(templateId = '') {
         const notes = Array.isArray(this.notes)
             ? this.notes.filter(note => note && note.type === 'ppt')
@@ -4036,11 +4471,14 @@
 
         const orderedNotes = [...notes].sort((a, b) => getTime(b) - getTime(a));
         if (!targetTemplateId) {
-            const completedNotes = orderedNotes.filter(note => !this.isPptRenderPending(note));
-            return completedNotes[0] || orderedNotes[0] || null;
+            const previewableNotes = orderedNotes.filter(note => this.hasPptSnapshotPreview(note));
+            const completedNotes = previewableNotes.filter(note => !this.isPptRenderPending(note));
+            return completedNotes[0] || previewableNotes[0] || null;
         }
 
-        const matchedNotes = orderedNotes.filter(note => getNoteTemplateId(note) === targetTemplateId);
+        const matchedNotes = orderedNotes
+            .filter(note => getNoteTemplateId(note) === targetTemplateId)
+            .filter(note => this.hasPptSnapshotPreview(note));
         if (matchedNotes.length > 0) {
             const completedNotes = matchedNotes.filter(note => !this.isPptRenderPending(note));
             return completedNotes[0] || matchedNotes[0];
@@ -4058,6 +4496,7 @@
         const inferredTemplateId = noteTemplateId || this.inferPptTemplateId(note?.content || '');
         const noteTemplate = this.pptTemplates.find(item => item.id === inferredTemplateId) || null;
         const template = noteTemplate || requestedTemplate;
+        const isTemplatePreview = Boolean(note?.metadata?.template_preview);
         const renderMetrics = this.getPptRenderMetrics(note);
         const outlineSlides = this.parsePptOutline(note.content);
         const totalSlides = Math.max(renderMetrics.totalSlides, outlineSlides.length, 1);
@@ -4068,10 +4507,20 @@
         const templateMismatch = Boolean(requestedTemplate?.id) && inferredTemplateId && inferredTemplateId !== String(requestedTemplate.id || '').trim();
         const statusLabel = pendingRender
             ? '생성 중'
-            : (isMatchedTemplate ? '선택 템플릿 실제 결과' : '최근 생성 결과');
+            : (isTemplatePreview ? '선택 템플릿 렌더링 미리보기' : (isMatchedTemplate ? '선택 템플릿 실제 결과' : '최근 생성 결과'));
         const slideImage = renderMetrics.slideSlots[0]
             ? this.rewriteImageUrlsForPublic(renderMetrics.slideSlots[0])
             : '';
+        const theme = this.extractPptTheme(note.content || '', template);
+        const cssVars = [
+            `--ppt-surface:${theme.surface}`,
+            `--ppt-surface-strong:${theme.surfaceInverse}`,
+            `--ppt-ink:${theme.ink}`,
+            `--ppt-primary:${theme.primary}`,
+            `--ppt-accent:${theme.accent}`,
+            `--ppt-danger:${theme.danger}`,
+            `--ppt-muted:${theme.muted}`,
+        ].join(';');
 
         const slide = {
             number: firstSlide.number || 1,
@@ -4093,7 +4542,11 @@
                 </div>
             `
             : (outlineSlides.length > 0
-                ? this.renderPptOutlineStage(slide, 0, totalSlides, pendingRender)
+                ? `
+                    <section class="ppt-deck-shell ppt-deck-shell--snapshot" data-ppt-template="${this.escapeHtml(template?.id || 'basic-light')}" style="${cssVars}">
+                        ${this.renderPptOutlineStage(slide, 0, totalSlides, pendingRender)}
+                    </section>
+                `
                 : `
                     <div class="transform-template-live-empty">
                         <strong>미리볼 슬라이드가 없습니다</strong>
@@ -4111,15 +4564,15 @@
                 <div class="transform-template-live-deck">
                     <div class="transform-template-live-deck-meta">
                         <div class="transform-template-live-note-copy">
-                            <span class="transform-template-live-note-kicker">실제 생성 결과</span>
+                            <span class="transform-template-live-note-kicker">${isTemplatePreview ? '템플릿 샘플 렌더링' : '실제 생성 결과'}</span>
                             <h4 class="transform-template-live-note-title">${this.escapeHtml(note.title || template?.name || 'PPT snapshot')}</h4>
-                            <p class="transform-template-live-note-desc">${this.escapeHtml(template?.description || '노트북에 저장된 실제 생성 결과를 미리 봅니다.')}</p>
+                            <p class="transform-template-live-note-desc">${this.escapeHtml(isTemplatePreview ? (template?.useCase || template?.description || '선택한 템플릿 규칙으로 샘플 슬라이드를 렌더링합니다.') : (template?.description || '노트북에 저장된 실제 생성 결과를 미리 봅니다.'))}</p>
                         </div>
                         <div class="transform-template-live-note-badges">
                             ${template ? `<span class="transform-template-preview-tag">${this.escapeHtml(template.name)}</span>` : ''}
                             ${templateMismatch ? `<span class="transform-template-preview-tag">실제: ${this.escapeHtml(noteTemplate?.name || noteTemplateId)}</span>` : ''}
                             <span class="transform-template-preview-tag">${this.escapeHtml(`${totalSlides} slides`)}</span>
-                            <span class="transform-template-preview-tag">${this.escapeHtml(renderMetrics.readySlides > 0 ? `${renderMetrics.readySlides} ready` : 'draft')}</span>
+                            <span class="transform-template-preview-tag">${this.escapeHtml(isTemplatePreview ? 'rendered preview' : (renderMetrics.readySlides > 0 ? `${renderMetrics.readySlides} ready` : 'draft'))}</span>
                         </div>
                     </div>
                     <div class="transform-template-live-stage">
@@ -5007,7 +5460,7 @@
     }
 
     buildPptHtmlDocumentFromSnippets(slideSnippets = [], total = 0) {
-        const snippets = slideSnippets.map(item => String(item || '').trim()).filter(Boolean);
+        const snippets = slideSnippets.map(item => this.sanitizePptHtmlSnippet(item)).map(item => String(item || '').trim()).filter(Boolean);
         if (!snippets.length) {
             return '';
         }
@@ -5023,6 +5476,7 @@
 html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .deck{display:grid;gap:28px;padding:28px;place-items:center;background:#f5f3ee}
 .slide{position:relative;width:1600px;height:900px;max-width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--paper);border-radius:14px}
+${this.getPptHtmlQualityGuardCss()}
 </style>
 </head>
 <body>
@@ -5067,12 +5521,64 @@ ${snippets.join('\n')}
         return snippets;
     }
 
+    normalizePptHtmlHeadingBreaks(html = '') {
+        return String(html || '').replace(/<h([1-3])\b([^>]*)>([\s\S]*?)<\/h[1-3]>/gi, (match, level, attrs, body) => {
+            let normalizedBody = String(body || '');
+            while (true) {
+                const updated = normalizedBody.replace(/([가-힣])\s*<br\s*\/?>\s*([가-힣])/gi, '$1$2');
+                if (updated === normalizedBody) break;
+                normalizedBody = updated;
+            }
+            normalizedBody = normalizedBody.replace(/<br\s*\/?>/gi, ' ');
+            return `<h${level}${attrs}>${normalizedBody}</h${level}>`;
+        });
+    }
+
     sanitizePptHtmlSnippet(snippet = '') {
-        return String(snippet || '')
+        let sanitized = String(snippet || '')
             .replace(/<script\b[\s\S]*?<\/script>/gi, '')
             .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
             .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
-            .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '');
+            .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
+            .replace(/\s*!important/gi, '');
+        sanitized = this.capPptHtmlFontSizes(sanitized);
+        return this.normalizePptHtmlHeadingBreaks(sanitized);
+    }
+
+    capPptHtmlFontSizes(html = '') {
+        const maxPx = 128;
+        const maxVw = 8;
+        const capNumber = (max) => (match, prefix, rawSize, suffix) => {
+            const size = Number(rawSize);
+            if (!Number.isFinite(size) || size <= max) {
+                return match;
+            }
+            return `${prefix}${max}${suffix}`;
+        };
+
+        return String(html || '')
+            .replace(/(font-size\s*:\s*)([0-9]+(?:\.[0-9]+)?)(px\b)/gi, capNumber(maxPx))
+            .replace(/(font-size\s*:\s*)([0-9]+(?:\.[0-9]+)?)(vw\b)/gi, capNumber(maxVw))
+            .replace(/(font-size\s*:\s*clamp\([^;]*?,[^;]*?,\s*)([0-9]+(?:\.[0-9]+)?)(px\s*\))/gi, capNumber(maxPx))
+            .replace(/(font\s*:\s*[^;{}]*?)([0-9]+(?:\.[0-9]+)?)(px(?:\s*\/|\b))/gi, capNumber(maxPx));
+    }
+
+    getPptHtmlQualityGuardCss() {
+        return `
+.slide{isolation:isolate;contain:layout paint;container-type:size;overflow:hidden!important;}
+.slide :where(*){box-sizing:border-box;min-width:0;min-height:0;max-width:100%;}
+.slide :is(h1,h2,h3,p,li,blockquote,figcaption,dt,dd,th,td,span,strong,small,em,b){overflow-wrap:break-word;word-break:keep-all;text-wrap:balance;letter-spacing:0!important;word-spacing:normal!important;white-space:normal;}
+.slide :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){max-width:min(1200px,calc(100cqw - 144px));line-height:1.02!important;overflow-wrap:break-word;word-break:keep-all;letter-spacing:0!important;word-spacing:normal!important;}
+.slide:not(.cover):not(.end) :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){font-size:min(82px,5.125cqw)!important;max-height:176px;overflow:hidden;}
+.slide.cover :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type),.slide.end :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){font-size:min(124px,7.75cqw)!important;max-width:min(1360px,calc(100cqw - 144px));max-height:270px;line-height:1!important;overflow:hidden;}
+.slide :is(h3,.section-title,.card-title){line-height:1.15!important;}
+.slide:not(.cover):not(.end) :is(h3,.section-title,.card-title){font-size:min(36px,2.25cqw)!important;max-height:92px;overflow:hidden;}
+.slide :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){line-height:1.45!important;text-align:left!important;word-spacing:normal!important;}
+.slide:not(.cover):not(.end) :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){font-size:min(27px,1.7cqw)!important;}
+.slide :is(small,.meta,.kicker,.eyebrow,.label,.badge,footer){font-size:min(18px,1.125cqw)!important;line-height:1.35!important;word-spacing:normal!important;}
+.slide :is([class*="card"],[class*="panel"],[class*="box"],[class*="note"],[class*="dossier"],[class*="timeline"],[class*="matrix"]){overflow:visible;}
+.slide :is(svg,img){max-width:100%;height:auto;}
+.slide :is([aria-hidden="true"]){pointer-events:none;}`;
     }
 
     buildPptHtmlSlideDocument(snippet = '', slideNumber = 1) {
@@ -5096,6 +5602,9 @@ html,body{width:1600px!important;height:900px!important;margin:0!important;overf
 .deck{width:1600px!important;height:900px!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#f5f3ee}
 .slide{width:1600px!important;height:900px!important;min-width:1600px!important;max-width:1600px!important;min-height:900px!important;max-height:900px!important;aspect-ratio:16/9!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;position:relative!important;overflow:hidden!important}
 </style>
+<style id="notex-html-slide-quality-guard">
+${this.getPptHtmlQualityGuardCss()}
+</style>
 <title>Slide ${slideNumber}</title>
 </head>
 <body>
@@ -5116,7 +5625,9 @@ ${section}
             .replace(/<script\b[\s\S]*?<\/script>/gi, '')
             .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
             .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
-            .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '');
+            .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
+            .replace(/\s*!important/gi, '');
+        html = this.normalizePptHtmlHeadingBreaks(this.capPptHtmlFontSizes(html));
 
         const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;">`;
         if (!/Content-Security-Policy/i.test(html)) {
@@ -5133,6 +5644,7 @@ body{overflow:auto!important;}
 .deck{width:100%!important;max-width:100%!important;display:grid!important;gap:28px!important;padding:28px!important;place-items:center!important;background:#f5f3ee!important;}
 .slide{width:1600px!important;height:900px!important;max-width:100%!important;aspect-ratio:16/9!important;min-height:auto!important;}
 .slide-loading{display:grid!important;place-items:center!important;}
+${this.getPptHtmlQualityGuardCss()}
 @media (max-width:720px){.deck{gap:18px!important;padding:16px!important;}.slide{border-radius:10px!important;}}
 </style>`;
         if (!/notex-html-deck-preview-fix/i.test(html)) {
@@ -6226,12 +6738,17 @@ body{overflow:auto!important;}
     async handleChat(e) {
         e.preventDefault();
 
+        if (this.chatRequestInFlight) {
+            return;
+        }
+
         if (!this.currentNotebook) {
             this.showError('먼저 노트북을 선택하세요');
             return;
         }
 
         const input = document.getElementById('chatInput');
+        const sendButton = document.getElementById('btnSend');
         const message = input.value.trim();
 
         if (!message) return;
@@ -6246,6 +6763,16 @@ body{overflow:auto!important;}
         }
 
         this.setStatus('생각 중...');
+        this.chatRequestInFlight = true;
+        if (sendButton) sendButton.disabled = true;
+
+        const loadingSteps = ['자료 추출 중', '내용 정리 중', '답변 생성 중'];
+        let loadingStepIndex = 0;
+        const loadingMessage = this.addChatLoadingMessage(loadingSteps[loadingStepIndex]);
+        const loadingInterval = window.setInterval(() => {
+            loadingStepIndex = (loadingStepIndex + 1) % loadingSteps.length;
+            this.updateChatLoadingMessage(loadingMessage, loadingSteps[loadingStepIndex]);
+        }, 1800);
 
         try {
             const response = await this.api(`/notebooks/${this.currentNotebook.id}/chat`, {
@@ -6256,12 +6783,18 @@ body{overflow:auto!important;}
                 }),
             });
 
+            this.removeChatLoadingMessage(loadingMessage);
             this.addMessage('assistant', response.message, response.sources, response.metadata);
             this.currentChatSession = response.session_id;
             this.setStatus('준비 완료');
         } catch (error) {
+            this.removeChatLoadingMessage(loadingMessage);
             this.addMessage('assistant', `오류: ${error.message}`);
             this.setStatus('오류');
+        } finally {
+            window.clearInterval(loadingInterval);
+            this.chatRequestInFlight = false;
+            if (sendButton) sendButton.disabled = false;
         }
     }
 
@@ -6337,6 +6870,57 @@ body{overflow:auto!important;}
         }
 
         container.scrollTop = container.scrollHeight;
+    }
+
+    addChatLoadingMessage(label = '답변 생성 중') {
+        const container = document.getElementById('chatMessages');
+        const template = document.getElementById('messageTemplate');
+        if (!container || !template) return null;
+
+        const welcome = container.querySelector('.chat-welcome');
+        if (welcome) welcome.remove();
+
+        const clone = template.content.cloneNode(true);
+        const message = clone.querySelector('.chat-message');
+        message.dataset.role = 'assistant';
+        message.classList.add('is-loading');
+
+        const avatar = message.querySelector('.message-avatar');
+        avatar.innerHTML = this.getRoleAvatar('assistant');
+
+        const messageRole = message.querySelector('.message-role');
+        if (messageRole) {
+            messageRole.textContent = 'ARMYNOTEBOOK AI';
+        }
+
+        const messageText = message.querySelector('.message-text');
+        messageText.innerHTML = `
+            <span class="loading-book-icon" aria-hidden="true"></span>
+            <span class="typing-status">${this.escapeHtml(label)}</span>
+        `;
+
+        const sourcesContainer = message.querySelector('.message-sources');
+        if (sourcesContainer) {
+            sourcesContainer.classList.add('hidden');
+        }
+
+        container.appendChild(clone);
+        container.scrollTop = container.scrollHeight;
+        return message;
+    }
+
+    updateChatLoadingMessage(message, label) {
+        if (!message || !message.isConnected) return;
+        const status = message.querySelector('.typing-status');
+        if (status) {
+            status.textContent = label;
+        }
+    }
+
+    removeChatLoadingMessage(message) {
+        if (message && message.isConnected) {
+            message.remove();
+        }
     }
 
     // UI 메서드

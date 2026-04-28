@@ -168,6 +168,56 @@ func TestBuildPPTHTMLDeckMetadataMarksHTMLMode(t *testing.T) {
 	}
 }
 
+func TestCleanPPTHTMLSlideSnippetAddsLayoutGuardAndNormalizesHeadings(t *testing.T) {
+	raw := `<style>.custom h1{font-size:220px!important}.custom .lead{font-size:12vw}.custom h2{font-size:clamp(40px,10vw,220px)}.custom .masthead{font:900 220px/0.9 serif}.custom .stamp{position:absolute}</style>
+<section class="slide custom">
+  <h1>대한민<br>국<br>육군참<br>모총장</h1>
+  <p>군 지휘체계와 역할을 정리합니다.</p>
+</section>`
+
+	snippet, err := cleanPPTHTMLSlideSnippet(raw, 3)
+	if err != nil {
+		t.Fatalf("cleanPPTHTMLSlideSnippet() error = %v", err)
+	}
+
+	if !strings.Contains(snippet, `data-notex-ppt-quality-guard`) {
+		t.Fatalf("snippet = %q, want quality guard style", snippet)
+	}
+	if !strings.Contains(snippet, `class="slide custom slide-03"`) {
+		t.Fatalf("snippet = %q, want slide number class added", snippet)
+	}
+	if strings.Contains(strings.ToLower(snippet), "<br") {
+		t.Fatalf("snippet = %q, heading br tags should be removed", snippet)
+	}
+	if !strings.Contains(snippet, ".custom h1{font-size:128px}") {
+		t.Fatalf("snippet = %q, want oversized font capped", snippet)
+	}
+	if strings.Contains(snippet, ".custom h1{font-size:128px!important}") {
+		t.Fatalf("snippet = %q, generated important flags should be stripped", snippet)
+	}
+	if !strings.Contains(snippet, ".custom .lead{font-size:8vw}") {
+		t.Fatalf("snippet = %q, want oversized vw font capped", snippet)
+	}
+	if !strings.Contains(snippet, ".custom h2{font-size:clamp(40px,10vw,128px)}") {
+		t.Fatalf("snippet = %q, want oversized clamp max capped", snippet)
+	}
+	if !strings.Contains(snippet, ".custom .masthead{font:900 128px/0.9 serif}") {
+		t.Fatalf("snippet = %q, want oversized font shorthand capped", snippet)
+	}
+	if !strings.Contains(snippet, `.slide-03:not(.cover):not(.end) :is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type){font-size:min(82px,5.125cqw)!important`) {
+		t.Fatalf("snippet = %q, want internal slide title guard", snippet)
+	}
+	if !strings.Contains(snippet, `.slide-03 :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){line-height:1.45!important;text-align:left!important`) {
+		t.Fatalf("snippet = %q, want readable body alignment guard", snippet)
+	}
+	if !strings.Contains(snippet, `.slide-03:not(.cover):not(.end) :is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption){font-size:min(27px,1.7cqw)!important`) {
+		t.Fatalf("snippet = %q, want internal slide body guard", snippet)
+	}
+	if !strings.Contains(snippet, "대한민국육군참모총장") {
+		t.Fatalf("snippet = %q, want heading soft breaks removed", snippet)
+	}
+}
+
 func TestValidateGeneratedPPTContentAcceptsHTMLDeckAndRejectsScripts(t *testing.T) {
 	valid := `<!doctype html>
 <html lang="ko"><head><style>.slide{aspect-ratio:16/9}</style></head>

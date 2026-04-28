@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -845,29 +847,8 @@ func (s *Server) getNotebookStorageUserID(ctx context.Context, notebookID, fallb
 }
 
 func (s *Server) validateUploadedSourceFile(ctx context.Context, sourceType, filePath string) error {
-	if s == nil || s.vectorStore == nil {
-		return nil
-	}
-	if strings.EqualFold(strings.TrimSpace(sourceType), "audio") {
-		return nil
-	}
-
-	ext := strings.ToLower(filepath.Ext(filePath))
-	if ext == "" || !s.vectorStore.needsMarkitdown(ext) {
-		return nil
-	}
-
-	validationCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-
-	if _, err := uploadValidationExtractDocument(s.vectorStore, validationCtx, filePath); err != nil {
-		extLabel := strings.ToUpper(strings.TrimPrefix(ext, "."))
-		if extLabel == "" {
-			extLabel = "문서"
-		}
-		return fmt.Errorf("%s 파일은 업로드할 수 없습니다: %w", extLabel, err)
-	}
-
+	// Upload should only prove that the original asset can be stored.
+	// Text extraction happens in the background and reports per-source status.
 	return nil
 }
 
@@ -983,6 +964,7 @@ func (s *Server) handleUpload(c *gin.Context) {
 		NotebookID: notebookID,
 		SourceType: sourceType,
 		FileName:   safeOriginalName,
+		FileSize:   file.Size,
 	})
 
 	// Return immediately with source info
@@ -1430,6 +1412,8 @@ func (s *Server) handleTransform(c *gin.Context) {
 		return
 	}
 
+	sources = s.reextractUnreadablePDFSources(ctx, notebookID, sources)
+
 	assetUserID, err := s.getNotebookStorageUserID(ctx, notebookID, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, ErrorResponse{Error: "Notebook not found"})
@@ -1584,6 +1568,72 @@ func (s *Server) handleTransform(c *gin.Context) {
 	c.JSON(http.StatusOK, note)
 }
 
+func (s *Server) reextractUnreadablePDFSources(ctx context.Context, notebookID string, sources []Source) []Source {
+	if s == nil || s.vectorStore == nil || s.store == nil {
+		return sources
+	}
+
+	for i := range sources {
+		src := &sources[i]
+		if !sourceNeedsPDFReextract(*src) {
+			continue
+		}
+
+		filePath := sourceStoragePath(*src)
+		if strings.TrimSpace(filePath) == "" {
+			continue
+		}
+
+		content, err := s.vectorStore.ExtractDocument(ctx, filePath)
+		if err != nil {
+			golog.Warnf("failed to re-extract PDF source %s: %v", src.ID, err)
+			continue
+		}
+		content = strings.TrimSpace(content)
+		if content == "" || isUnreadablePDFPlaceholderContent(content) || isUnreadableExtractedDocument(content) {
+			continue
+		}
+
+		statsBefore, _ := s.vectorStore.GetStats(ctx)
+		chunkCount := 0
+		if _, err := s.vectorStore.IngestText(ctx, notebookID, src.Name, content); err != nil {
+			golog.Warnf("failed to ingest re-extracted PDF source %s: %v", src.ID, err)
+		} else {
+			statsAfter, _ := s.vectorStore.GetStats(ctx)
+			chunkCount = statsAfter.TotalDocuments - statsBefore.TotalDocuments
+		}
+
+		if err := s.store.UpdateSourceContent(ctx, src.ID, content, chunkCount); err != nil {
+			golog.Warnf("failed to store re-extracted PDF source %s: %v", src.ID, err)
+			continue
+		}
+		src.Content = content
+		src.ChunkCount = chunkCount
+		src.Status = "completed"
+		src.Progress = 100
+		src.ErrorMsg = ""
+	}
+
+	return sources
+}
+
+func sourceNeedsPDFReextract(source Source) bool {
+	isPDF := strings.EqualFold(filepath.Ext(source.FileName), ".pdf") || strings.EqualFold(filepath.Ext(source.Name), ".pdf")
+	if !isPDF {
+		return false
+	}
+	return isUnreadablePDFPlaceholderContent(source.Content) || isUnreadableExtractedDocument(source.Content)
+}
+
+func sourceStoragePath(source Source) string {
+	for _, key := range []string{internalSourcePathKey, legacySourcePathKey} {
+		if value, ok := source.Metadata[key].(string); ok && strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func (s *Server) handlePPTHTMLProgressiveTransform(c *gin.Context, notebookID, assetUserID string, req *TransformationRequest, sources []Source) {
 	if s.agent == nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "PPT 생성 에이전트가 설정되지 않았습니다"})
@@ -1716,6 +1766,168 @@ html,body{margin:0;min-height:100%;background:var(--deck-bg);color:var(--ink);fo
 	return builder.String()
 }
 
+func normalizePPTHTMLHeadingBreaks(section string) string {
+	return pptHTMLHeadingTagPattern.ReplaceAllStringFunc(section, func(match string) string {
+		normalized := pptHTMLBreakTagPattern.ReplaceAllString(match, pptHTMLHeadingBreakMarker)
+		normalized = pptHTMLBreakMarkerSpacingPattern.ReplaceAllString(normalized, pptHTMLHeadingBreakMarker)
+		for {
+			updated := pptHTMLHangulSoftBreakPattern.ReplaceAllString(normalized, "$1$2")
+			if updated == normalized {
+				break
+			}
+			normalized = updated
+		}
+		return strings.ReplaceAll(normalized, pptHTMLHeadingBreakMarker, " ")
+	})
+}
+
+func appendPPTHTMLClassToOpenTag(openTag, className string) string {
+	if strings.TrimSpace(className) == "" {
+		return openTag
+	}
+
+	if indices := pptHTMLDoubleClassAttrPattern.FindStringSubmatchIndex(openTag); len(indices) >= 4 && indices[2] >= 0 && indices[3] >= indices[2] {
+		existing := strings.TrimSpace(openTag[indices[2]:indices[3]])
+		if strings.Contains(" "+existing+" ", " "+className+" ") {
+			return openTag
+		}
+		updated := strings.TrimSpace(existing + " " + className)
+		return openTag[:indices[2]] + updated + openTag[indices[3]:]
+	}
+
+	if indices := pptHTMLSingleClassAttrPattern.FindStringSubmatchIndex(openTag); len(indices) >= 4 && indices[2] >= 0 && indices[3] >= indices[2] {
+		existing := strings.TrimSpace(openTag[indices[2]:indices[3]])
+		if strings.Contains(" "+existing+" ", " "+className+" ") {
+			return openTag
+		}
+		updated := strings.TrimSpace(existing + " " + className)
+		return openTag[:indices[2]] + updated + openTag[indices[3]:]
+	}
+
+	if !strings.HasSuffix(openTag, ">") {
+		return openTag
+	}
+	return strings.TrimSuffix(openTag, ">") + ` class="slide ` + className + `">`
+}
+
+func ensurePPTHTMLSlideNumberClass(section string, slideNumber int) string {
+	if slideNumber <= 0 {
+		return section
+	}
+
+	className := fmt.Sprintf("slide-%02d", slideNumber)
+	openEnd := strings.Index(section, ">")
+	if openEnd < 0 {
+		return section
+	}
+
+	openTag := section[:openEnd+1]
+	if strings.Contains(" "+openTag+" ", " "+className+" ") {
+		return section
+	}
+
+	return appendPPTHTMLClassToOpenTag(openTag, className) + section[openEnd+1:]
+}
+
+func normalizePPTHTMLSlideSection(section string, slideNumber int) string {
+	section = ensurePPTHTMLSlideNumberClass(section, slideNumber)
+	section = normalizePPTHTMLHeadingBreaks(section)
+	return section
+}
+
+func capPPTHTMLCSSNumber(markup string, pattern *regexp.Regexp, max float64) string {
+	return pattern.ReplaceAllStringFunc(markup, func(match string) string {
+		parts := pattern.FindStringSubmatch(match)
+		if len(parts) != 4 {
+			return match
+		}
+
+		size, err := strconv.ParseFloat(parts[2], 64)
+		if err != nil || size <= max {
+			return match
+		}
+
+		return parts[1] + strconv.FormatFloat(max, 'f', -1, 64) + parts[3]
+	})
+}
+
+func capPPTHTMLFontSizes(markup string) string {
+	markup = capPPTHTMLCSSNumber(markup, pptHTMLFontSizePxPattern, pptHTMLMaxFontSizePx)
+	markup = capPPTHTMLCSSNumber(markup, pptHTMLFontSizeVwPattern, pptHTMLMaxFontSizeVw)
+	markup = capPPTHTMLCSSNumber(markup, pptHTMLFontSizeClampMaxPxPattern, pptHTMLMaxFontSizePx)
+	markup = capPPTHTMLCSSNumber(markup, pptHTMLFontShorthandPxPattern, pptHTMLMaxFontSizePx)
+	return markup
+}
+
+func pptHTMLQualityGuardStyle(slideNumber int) string {
+	scope := fmt.Sprintf(".slide-%02d", slideNumber)
+	titleSelector := `:is(h1,h2,.title,.headline,.heading,.main-title,.hero-title,.cover-title,.display-title,.mega-title,.giant-title,.poster-title,.masthead-title,.wordmark,.big-type)`
+	bodySelector := `:is(p,li,blockquote,figcaption,dt,dd,th,td,.lead,.subtitle,.body,.copy,.description,.summary,.caption)`
+	labelSelector := `:is(small,.meta,.kicker,.eyebrow,.label,.badge,footer)`
+	var builder strings.Builder
+	builder.WriteString(`<style data-notex-ppt-quality-guard>
+`)
+	builder.WriteString(scope)
+	builder.WriteString(`{isolation:isolate;contain:layout paint;container-type:size;overflow:hidden!important;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` :where(*){box-sizing:border-box;min-width:0;min-height:0;max-width:100%;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` :is(h1,h2,h3,p,li,blockquote,figcaption,dt,dd,th,td,span,strong,small,em,b){overflow-wrap:break-word;word-break:keep-all;text-wrap:balance;letter-spacing:0!important;word-spacing:normal!important;white-space:normal;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` `)
+	builder.WriteString(titleSelector)
+	builder.WriteString(`{max-width:min(1200px,calc(100cqw - 144px));line-height:1.02!important;overflow-wrap:break-word;word-break:keep-all;letter-spacing:0!important;word-spacing:normal!important;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(`:not(.cover):not(.end) `)
+	builder.WriteString(titleSelector)
+	builder.WriteString(`{font-size:min(82px,5.125cqw)!important;max-height:176px;overflow:hidden;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(`.cover `)
+	builder.WriteString(titleSelector)
+	builder.WriteString(`,`)
+	builder.WriteString(scope)
+	builder.WriteString(`.end `)
+	builder.WriteString(titleSelector)
+	builder.WriteString(`{font-size:min(124px,7.75cqw)!important;max-width:min(1360px,calc(100cqw - 144px));max-height:270px;line-height:1!important;overflow:hidden;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` :is(h3,.section-title,.card-title){line-height:1.15!important;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(`:not(.cover):not(.end) :is(h3,.section-title,.card-title){font-size:min(36px,2.25cqw)!important;max-height:92px;overflow:hidden;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` `)
+	builder.WriteString(bodySelector)
+	builder.WriteString(`{line-height:1.45!important;text-align:left!important;word-spacing:normal!important;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(`:not(.cover):not(.end) `)
+	builder.WriteString(bodySelector)
+	builder.WriteString(`{font-size:min(27px,1.7cqw)!important;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` `)
+	builder.WriteString(labelSelector)
+	builder.WriteString(`{font-size:min(18px,1.125cqw)!important;line-height:1.35!important;word-spacing:normal!important;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` :is([class*="card"],[class*="panel"],[class*="box"],[class*="note"],[class*="dossier"],[class*="timeline"],[class*="matrix"]){overflow:visible;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` :is(svg,img){max-width:100%;height:auto;}
+`)
+	builder.WriteString(scope)
+	builder.WriteString(` :is([aria-hidden="true"]){pointer-events:none;}
+</style>`)
+	return builder.String()
+}
+
 func cleanPPTHTMLSlideSnippet(raw string, slideNumber int) (string, error) {
 	cleaned := strings.TrimSpace(raw)
 	cleaned = strings.TrimPrefix(cleaned, "```html")
@@ -1723,6 +1935,8 @@ func cleanPPTHTMLSlideSnippet(raw string, slideNumber int) (string, error) {
 	cleaned = strings.TrimPrefix(cleaned, "```")
 	cleaned = strings.TrimSuffix(cleaned, "```")
 	cleaned = pptHTMLScriptTagPattern.ReplaceAllString(cleaned, "")
+	cleaned = pptHTMLImportantPattern.ReplaceAllString(cleaned, "")
+	cleaned = capPPTHTMLFontSizes(cleaned)
 
 	styleParts := pptHTMLStyleTagPattern.FindAllString(cleaned, -1)
 	section := pptHTMLSlideSectionPattern.FindString(cleaned)
@@ -1732,12 +1946,15 @@ func cleanPPTHTMLSlideSnippet(raw string, slideNumber int) (string, error) {
 	if strings.Contains(strings.ToLower(section), "<script") {
 		return "", fmt.Errorf("generated slide %d contained a script tag", slideNumber)
 	}
+	section = normalizePPTHTMLSlideSection(section, slideNumber)
 
 	var builder strings.Builder
 	for _, style := range styleParts {
 		builder.WriteString(style)
 		builder.WriteString("\n")
 	}
+	builder.WriteString(pptHTMLQualityGuardStyle(slideNumber))
+	builder.WriteString("\n")
 	builder.WriteString(section)
 	return strings.TrimSpace(builder.String()), nil
 }

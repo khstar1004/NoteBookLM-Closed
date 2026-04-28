@@ -18,8 +18,9 @@
 ### 요구 사항
 
 - Go 1.23 이상
+- Node.js 20 이상(URL 본문 추출용 vendored Defuddle 실행)
 - OpenAI API 키, 로컬 Ollama, 로컬 Codex CLI, 또는 OpenAI 호환 로컬 HTTP 서버
-- 선택 사항: `markitdown`, `yt-dlp`, `vosk-transcriber`
+- 선택 사항: `markitdown`, `pdfplumber`, `yt-dlp`, `vosk-transcriber`
 
 ### 실행
 
@@ -30,7 +31,7 @@ go mod tidy
 go run . -server
 ```
 
-브라우저에서 `http://localhost:8080`을 엽니다.
+브라우저에서 `http://localhost:8081`을 엽니다.
 
 ## 설정
 
@@ -56,6 +57,9 @@ go run . -server
 국방망처럼 내부 호스팅 LLM만 써야 하는 환경에서는 `LLM_MODE=local_http`와
 `LOCAL_LLM_BASE_URL=http://<현재IP>:8001/v1` 형태로 운용하면 됩니다.
 같은 머신에서 띄운 서버라면 `http://127.0.0.1:<포트>/v1`를 우선 사용하고, 실제로 떠 있지 않다면 `LOCAL_LLM_BASE_URL`은 비워 두세요.
+
+URL 자료 추출은 `tools/url-extractor`에 반입된 Defuddle와 Node 의존성을 사용합니다. 운영망에서는 `tools/url-extractor/node_modules`를 함께 배포하면 npm 설치나 외부 CDN 없이 동작합니다.
+PDF가 CID 문자 덤프로 깨질 때는 `tools/pdf-extractor/extract_pdf_text.py`가 Python `pdfplumber`로 대체 추출을 시도합니다. 운영망에는 Python과 `pdfplumber` 패키지를 함께 반입하세요.
 
 ## 사용
 

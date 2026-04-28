@@ -16,7 +16,12 @@ import (
 	"github.com/tmc/langchaingo/prompts"
 )
 
-const defaultSourceContextBudget = 100000
+const (
+	defaultSourceContextBudget = 100000
+	pptHTMLHeadingBreakMarker  = "\uE000"
+	pptHTMLMaxFontSizePx       = 128.0
+	pptHTMLMaxFontSizeVw       = 8.0
+)
 
 var pptPlaceholderTokenPattern = regexp.MustCompile(`\[[^\]\n]{1,40}\]`)
 var pptPlaceholderLetterPattern = regexp.MustCompile(`[A-Za-z가-힣]`)
@@ -27,6 +32,17 @@ var pptHTMLSlidePattern = regexp.MustCompile(`(?is)<section\b[^>]*class\s*=\s*["
 var pptHTMLSlideSectionPattern = regexp.MustCompile(`(?is)<section\b[^>]*class\s*=\s*["'][^"']*\bslide\b[^"']*["'][^>]*>[\s\S]*?</section>`)
 var pptHTMLStyleTagPattern = regexp.MustCompile(`(?is)<style\b[^>]*>[\s\S]*?</style>`)
 var pptHTMLScriptTagPattern = regexp.MustCompile(`(?is)<script\b[\s\S]*?</script>`)
+var pptHTMLImportantPattern = regexp.MustCompile(`(?i)\s*!important`)
+var pptHTMLHeadingTagPattern = regexp.MustCompile(`(?is)<h([1-3])\b([^>]*)>[\s\S]*?</h[1-3]>`)
+var pptHTMLBreakTagPattern = regexp.MustCompile(`(?i)<br\s*/?>`)
+var pptHTMLBreakMarkerSpacingPattern = regexp.MustCompile(`\s*` + pptHTMLHeadingBreakMarker + `\s*`)
+var pptHTMLHangulSoftBreakPattern = regexp.MustCompile(`([가-힣])` + pptHTMLHeadingBreakMarker + `([가-힣])`)
+var pptHTMLDoubleClassAttrPattern = regexp.MustCompile(`(?is)\bclass\s*=\s*"([^"]*)"`)
+var pptHTMLSingleClassAttrPattern = regexp.MustCompile(`(?is)\bclass\s*=\s*'([^']*)'`)
+var pptHTMLFontSizePxPattern = regexp.MustCompile(`(?i)(font-size\s*:\s*)([0-9]+(?:\.[0-9]+)?)(px\b)`)
+var pptHTMLFontSizeVwPattern = regexp.MustCompile(`(?i)(font-size\s*:\s*)([0-9]+(?:\.[0-9]+)?)(vw\b)`)
+var pptHTMLFontSizeClampMaxPxPattern = regexp.MustCompile(`(?i)(font-size\s*:\s*clamp\([^;]*?,[^;]*?,\s*)([0-9]+(?:\.[0-9]+)?)(px\s*\))`)
+var pptHTMLFontShorthandPxPattern = regexp.MustCompile(`(?i)(font\s*:\s*[^;{}]*?)([0-9]+(?:\.[0-9]+)?)(px(?:\s*/|\b))`)
 
 type transformationValidationError struct {
 	message string

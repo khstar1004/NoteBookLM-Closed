@@ -534,6 +534,13 @@ body {
     border-bottom: none;
 }
 
+.section-transform {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
 .studio-header .panel-title {
     color: var(--text-muted);
     font-size: 0.75rem;
@@ -715,7 +722,8 @@ body {
 
 .panel-right {
     background: var(--bg-secondary);
-    overflow-y: auto;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .panel-header {
@@ -3218,16 +3226,12 @@ body {
     flex: 0 0 auto;
     width: 18px;
     height: 18px;
-    border-radius: 50%;
-    border: 3px solid rgba(37, 99, 235, 0.18);
-    border-top-color: #2563eb;
-    animation: pptHtmlSpin 0.85s linear infinite;
+    background: url('/static/loading-book.svg') center / contain no-repeat;
 }
 
 .ppt-html-spinner.is-large {
     width: 38px;
     height: 38px;
-    border-width: 4px;
 }
 
 .ppt-html-empty-overlay {
@@ -4396,6 +4400,22 @@ body {
     z-index: 1;
 }
 
+#btnCustomTransform.loading {
+    min-width: 56px;
+    color: transparent;
+}
+
+#btnCustomTransform.loading::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 28px;
+    height: 28px;
+    transform: translate(-50%, -50%);
+    background: url('/static/loading-book.svg') center / contain no-repeat;
+}
+
 .transform-card.loading::after,
 #btnCustomTransform.loading::after {
     content: '';
@@ -5026,6 +5046,61 @@ body {
     border-bottom-left-radius: 4px;
 }
 
+.chat-message.is-loading .message-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.loading-book-icon {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    background: url('/static/loading-book.svg') center / contain no-repeat;
+}
+
+.typing-status {
+    white-space: nowrap;
+}
+
+.typing-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.typing-dots span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.3;
+    animation: typingDotPulse 1.2s ease-in-out infinite;
+}
+
+.typing-dots span:nth-child(2) {
+    animation-delay: 0.16s;
+}
+
+.typing-dots span:nth-child(3) {
+    animation-delay: 0.32s;
+}
+
+@keyframes typingDotPulse {
+    0%,
+    80%,
+    100% {
+        transform: translateY(0);
+        opacity: 0.28;
+    }
+    40% {
+        transform: translateY(-4px);
+        opacity: 0.9;
+    }
+}
+
 .message-text p {
     margin-bottom: var(--space-sm);
 }
@@ -5446,9 +5521,17 @@ body {
     transform: scale(0.95);
 }
 
+.btn-send:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+    transform: none;
+    box-shadow: var(--shadow-sm);
+}
+
 /* Transform */
 .transform-options {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: var(--space-md);
     display: flex;
@@ -5632,11 +5715,14 @@ body {
 }
 
 .transform-card.loading .transform-icon {
-    animation: pulse-icon 1.5s ease-in-out infinite;
+    width: 42px;
+    height: 42px;
+    animation: none;
+    background: url('/static/loading-book.svg') center / contain no-repeat;
 }
 
 .transform-card.loading .transform-icon svg {
-    color: var(--accent-primary);
+    display: none;
 }
 
 .transform-card.loading .hourglass-icon {
@@ -5937,7 +6023,7 @@ body {
 }
 
 .transform-setup-modal {
-    max-width: 980px;
+    max-width: min(1180px, calc(100vw - 32px));
     border-radius: 28px;
     background:
         radial-gradient(circle at top right, rgba(36, 92, 122, 0.08), transparent 24%),
@@ -6782,12 +6868,9 @@ body {
 }
 
 .loading-spinner {
-    width: 48px;
-    height: 48px;
-    border: 3px solid var(--ink-light);
-    border-top-color: var(--paper-bg);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
+    width: 72px;
+    height: 72px;
+    background: url('/static/loading-book.svg') center / contain no-repeat;
 }
 
 @keyframes spin {
@@ -8334,12 +8417,9 @@ body {
 }
 
 .resource-loading .spinner {
-    width: 40px;
-    height: 40px;
-    border: 3px solid var(--border-color);
-    border-top-color: var(--accent-primary);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
+    width: 64px;
+    height: 64px;
+    background: url('/static/loading-book.svg') center / contain no-repeat;
     margin-bottom: var(--space-md);
 }
 
@@ -9293,9 +9373,15 @@ body {
 
 #transformSetupTemplateSection .transform-template-shell {
     display: grid;
-    grid-template-columns: minmax(280px, 0.95fr) minmax(0, 1.05fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
     align-items: stretch;
+}
+
+@media (min-width: 1180px) {
+    #transformSetupTemplateSection .transform-template-shell {
+        grid-template-columns: minmax(420px, 0.86fr) minmax(520px, 1.14fr);
+    }
 }
 
 #transformSetupTemplateSection .transform-template-list-panel {
@@ -9896,6 +9982,250 @@ body {
 #transformSetupTemplateSection .transform-template-preview-instruction {
     border-radius: 8px;
     background: #f8fafc;
+}
+
+#transformSetupTemplateSection .transform-template-list-panel {
+    overflow: hidden;
+}
+
+#transformSetupTemplateSection .transform-template-grid {
+    display: block;
+}
+
+#transformSetupTemplateSection .transform-template-carousel {
+    display: grid;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-main {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-hero {
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    align-items: stretch;
+    min-height: 0;
+    padding: 0.9rem;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-canvas {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-canvas .transform-template-preview {
+    width: min(100%, 320px);
+    min-height: 0;
+    border-width: 2px;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-copy {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.55rem;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-kicker {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    line-height: 1.35;
+    text-transform: uppercase;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-copy h4 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1.18;
+    letter-spacing: 0;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-copy p {
+    display: -webkit-box;
+    overflow: hidden;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.84rem;
+    line-height: 1.55;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-copy .transform-template-carousel-usecase {
+    padding: 0.65rem 0.75rem;
+    border-left: 3px solid #1d4ed8;
+    background: #f8fafc;
+    color: #334155;
+    -webkit-line-clamp: 4;
+}
+
+#transformSetupTemplateSection .transform-template-carousel-copy .transform-template-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.1rem;
+}
+
+#transformSetupTemplateSection .transform-template-nav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 72px;
+    border: 1px solid rgba(15, 23, 42, 0.16);
+    border-radius: 8px;
+    background: #ffffff;
+    color: #0f172a;
+    cursor: pointer;
+}
+
+#transformSetupTemplateSection .transform-template-nav:hover {
+    border-color: #1d4ed8;
+    background: #f8fbff;
+    color: #1d4ed8;
+}
+
+#transformSetupTemplateSection .transform-template-nav span {
+    transform: translateY(-1px);
+    font-size: 2.15rem;
+    font-weight: 300;
+    line-height: 1;
+}
+
+#transformSetupTemplateSection .transform-template-thumb-strip {
+    display: flex;
+    gap: 0.5rem;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 0.1rem 0.1rem 0.35rem;
+    scroll-padding-inline: 0.2rem;
+    scroll-snap-type: x proximity;
+}
+
+#transformSetupTemplateSection .transform-template-thumb {
+    display: grid;
+    flex: 0 0 clamp(88px, 18%, 118px);
+    gap: 0.35rem;
+    min-width: 88px;
+    padding: 0.45rem;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 8px;
+    background: #ffffff;
+    color: var(--text-primary);
+    cursor: pointer;
+    scroll-snap-align: center;
+}
+
+#transformSetupTemplateSection .transform-template-thumb:hover {
+    border-color: rgba(30, 64, 175, 0.35);
+    background: #f8fbff;
+}
+
+#transformSetupTemplateSection .transform-template-thumb.active {
+    border-color: #1d4ed8;
+    background: #f8fbff;
+    box-shadow: inset 0 -3px 0 #1d4ed8;
+}
+
+#transformSetupTemplateSection .transform-template-thumb-frame {
+    display: block;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-thumb .transform-template-preview {
+    aspect-ratio: 16 / 10;
+    min-height: 0;
+}
+
+#transformSetupTemplateSection .transform-template-thumb-title {
+    display: -webkit-box;
+    overflow: hidden;
+    min-height: 2.55em;
+    color: var(--text-primary);
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.25;
+    text-align: left;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+#transformSetupTemplateSection .transform-template-carousel .transform-template-preview-title,
+#transformSetupTemplateSection .transform-template-carousel .transform-template-preview-line,
+#transformSetupTemplateSection .transform-template-carousel .transform-template-preview-rail {
+    background: color-mix(in srgb, var(--template-ink, #1f2328) 86%, white);
+}
+
+#transformSetupTemplateSection .transform-template-carousel .transform-template-preview-panel.is-main {
+    background: color-mix(in srgb, var(--template-surface, #f3f0e8) 86%, white);
+}
+
+#transformSetupTemplateSection .transform-template-carousel .transform-template-preview-panel.is-side {
+    background: color-mix(in srgb, var(--template-primary, #245c7a) 18%, white);
+}
+
+#transformSetupTemplateSection .transform-template-live-stage .ppt-deck-shell--snapshot {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#transformSetupTemplateSection .transform-template-live-stage .ppt-deck-shell--snapshot .ppt-stage-frame {
+    width: 100%;
+}
+
+@media (max-width: 1080px) {
+    #transformSetupTemplateSection .transform-template-carousel-stage {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #transformSetupTemplateSection .transform-template-carousel-canvas .transform-template-preview {
+        min-height: 0;
+    }
+}
+
+@media (max-width: 768px) {
+    #transformSetupTemplateSection .transform-template-carousel-main {
+        grid-template-columns: 32px minmax(0, 1fr) 32px;
+        gap: 0.45rem;
+    }
+
+    #transformSetupTemplateSection .transform-template-nav {
+        width: 32px;
+        height: 56px;
+    }
+
+    #transformSetupTemplateSection .transform-template-carousel-stage {
+        min-height: 0;
+        padding: 0.75rem;
+    }
 }
 
 .rhwp-studio-frame-shell {

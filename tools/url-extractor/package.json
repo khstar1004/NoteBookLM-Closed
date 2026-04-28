@@ -1,0 +1,21 @@
+{
+  "name": "url-extractor",
+  "version": "1.0.0",
+  "description": "Offline-vendored Defuddle URL extraction helper for ArmyNotebook.",
+  "main": "extract-url.mjs",
+  "scripts": {
+    "extract": "node extract-url.mjs"
+  },
+  "keywords": [
+    "defuddle",
+    "offline",
+    "url-extraction"
+  ],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "defuddle": "0.18.1",
+    "linkedom": "0.18.12"
+  }
+}

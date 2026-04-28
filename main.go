@@ -27,7 +27,7 @@ func main() {
 	if *version {
 		fmt.Printf("ArmyNotebook v%s\n", Version)
 		fmt.Println("A focused, privacy-first AI research workbench")
-		fmt.Println("Powered by ArmyNotebook")
+		fmt.Println("Powered by ArmyAicenter")
 		os.Exit(0)
 	}
 
@@ -69,7 +69,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Optional:\n")
 		fmt.Fprintf(os.Stderr, "  - VECTOR_STORE_TYPE (default: sqlite)\n")
 		fmt.Fprintf(os.Stderr, "  - STORE_PATH (default: ./data/checkpoints.db)\n")
-		fmt.Fprintf(os.Stderr, "  - SERVER_PORT (default: 8080)\n\n")
+		fmt.Fprintf(os.Stderr, "  - SERVER_PORT (default: 8081)\n\n")
 		os.Exit(1)
 	}
 	printSecurityWarnings(cfg)
@@ -213,6 +213,6 @@ func printUsage() {
 	fmt.Println("  OPENAI_API_KEY      Your OpenAI API key")
 	fmt.Println("  OPENAI_MODEL        Model name (default: gpt-4o-mini)")
 	fmt.Println("  VECTOR_STORE_TYPE   Vector store type (default: sqlite)")
-	fmt.Println("  SERVER_PORT         Server port (default: 8080)")
+	fmt.Println("  SERVER_PORT         Server port (default: 8081)")
 	fmt.Println("\nFor more information, visit: https://github.com/smallnest/langgraphgo")
 }

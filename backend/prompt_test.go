@@ -104,6 +104,18 @@ func TestGetTransformationPromptWithStylePPTIncludesLengthGuideAndSkeleton(t *te
 	if !strings.Contains(prompt, "같은 레이아웃 감각의 슬라이드를 3장 이상 연속으로 반복하지 마세요") {
 		t.Fatalf("prompt = %q, want layout-rhythm guidance", prompt)
 	}
+	if !strings.Contains(prompt, "HTML 슬라이드 품질 게이트") || !strings.Contains(prompt, "한국어 제목과 핵심 문구에 수동 <br>을 넣지 마세요") {
+		t.Fatalf("prompt = %q, want strict slide quality gate", prompt)
+	}
+	if !strings.Contains(prompt, "y=72~260px을 제목/리드 전용 영역") || !strings.Contains(prompt, "[Portrait], [Image]") {
+		t.Fatalf("prompt = %q, want title-safe zone and placeholder prohibition", prompt)
+	}
+	if !strings.Contains(prompt, "text-align: justify") || !strings.Contains(prompt, "!important와 inline style") {
+		t.Fatalf("prompt = %q, want anti-overflow css restrictions", prompt)
+	}
+	if !strings.Contains(prompt, "초대형 영문 타이틀") || !strings.Contains(prompt, "absolute/fixed") {
+		t.Fatalf("prompt = %q, want visible text placement restrictions", prompt)
+	}
 }
 
 func TestGetTransformationPromptWithStylePPTFormatsHTMLSkeletonBraces(t *testing.T) {
@@ -127,6 +139,9 @@ func TestGetTransformationPromptWithStylePPTFormatsHTMLSkeletonBraces(t *testing
 	if !strings.Contains(formatted, ":root { --bg: #f7f0e3; --ink: #18130f; --accent: #a9040b; }") {
 		t.Fatalf("formatted prompt = %q, want literal CSS braces preserved", formatted)
 	}
+	if !strings.Contains(formatted, ".slide { width: 1600px; height: 900px; overflow: hidden; position: relative; background: var(--bg); }") {
+		t.Fatalf("formatted prompt = %q, want fixed 1600x900 slide skeleton", formatted)
+	}
 }
 
 func TestDesignPromptsIncludeContextAndAntiSlopContracts(t *testing.T) {
@@ -145,6 +160,12 @@ func TestDesignPromptsIncludeContextAndAntiSlopContracts(t *testing.T) {
 	}
 	if !strings.Contains(pptPrompt, "브랜드/자산 프로토콜") {
 		t.Fatalf("ppt prompt = %q, want translated brand asset protocol", pptPrompt)
+	}
+	if !strings.Contains(pptPrompt, "전체 레퍼런스 적용 원칙") {
+		t.Fatalf("ppt prompt = %q, want distilled full-reference coverage rules", pptPrompt)
+	}
+	if !strings.Contains(pptPrompt, "Motion/Animation") || !strings.Contains(pptPrompt, "Offline Constraint") {
+		t.Fatalf("ppt prompt = %q, want animation/offline reference coverage", pptPrompt)
 	}
 	if !strings.Contains(pptPrompt, "AI Slop 블랙리스트") {
 		t.Fatalf("ppt prompt = %q, want translated anti-slop blacklist", pptPrompt)
@@ -172,11 +193,111 @@ func TestDesignPromptsIncludeContextAndAntiSlopContracts(t *testing.T) {
 	if !strings.Contains(infographPrompt, "출력 유형별 장면 템플릿") {
 		t.Fatalf("infograph prompt = %q, want translated scene template library", infographPrompt)
 	}
+	if !strings.Contains(infographPrompt, "Scene Templates") || !strings.Contains(infographPrompt, "Verification") {
+		t.Fatalf("infograph prompt = %q, want scene-template and verification reference coverage", infographPrompt)
+	}
 	if strings.Contains(strings.ToLower(infographPrompt), "playwright") {
 		t.Fatalf("infograph prompt = %q, should not include Playwright dependency guidance", infographPrompt)
 	}
 	if regexp.MustCompile(`[\x{4E00}-\x{9FFF}]`).MatchString(infographPrompt) {
 		t.Fatalf("infograph prompt = %q, should not expose untranslated Chinese text", infographPrompt)
+	}
+}
+
+func TestTextMediaPromptsIncludeReferenceDrivenQualityContracts(t *testing.T) {
+	tests := []struct {
+		name          string
+		transformType string
+		want          []string
+	}{
+		{
+			name:          "summary",
+			transformType: "summary",
+			want: []string{
+				"공통 품질 기준",
+				"없는 수치, 인용문, 사례, 고객 후기, 순위, 성과를 만들지 마세요",
+				"문서형 산출물 작성 규칙",
+				"핵심 판단 3줄",
+			},
+		},
+		{
+			name:          "podcast",
+			transformType: "podcast",
+			want: []string{
+				"공통 품질 기준",
+				"오디오 대본 품질 기준",
+				"20~40초마다 화제 전환",
+				"두 진행자는 역할이 달라야 합니다",
+			},
+		},
+		{
+			name:          "quiz",
+			transformType: "quiz",
+			want: []string{
+				"학습형 산출물 작성 규칙",
+				"단순 암기보다 구분, 적용, 오류 탐지, 판단",
+				"각 문항의 짧은 해설과 자료 근거",
+			},
+		},
+		{
+			name:          "hwp_document",
+			transformType: "hwp_document",
+			want: []string{
+				"문서형 산출물 작성 규칙",
+				"군 내부망 오프라인 실행 환경",
+				"외부 링크 확인, 클라우드 공유, 온라인 도구 사용을 전제로 쓰지 마세요",
+			},
+		},
+		{
+			name:          "data_chart",
+			transformType: "data_chart",
+			want: []string{
+				"데이터 산출물 품질 기준",
+				"표와 차트는 장식이 아니라 판단 도구입니다",
+				"외부 이미지, 외부 폰트, 원격 데이터셋 참조를 쓰지 마세요",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prompt := getTransformationPromptWithStyle(tt.transformType, "")
+			for _, want := range tt.want {
+				if !strings.Contains(prompt, want) {
+					t.Fatalf("prompt = %q, want %q", prompt, want)
+				}
+			}
+			if regexp.MustCompile(`[\x{4E00}-\x{9FFF}]`).MatchString(prompt) {
+				t.Fatalf("prompt = %q, should not expose untranslated Chinese text", prompt)
+			}
+		})
+	}
+}
+
+func TestTextMediaPromptsStillFormatWithFStringTemplate(t *testing.T) {
+	for _, transformType := range []string{"summary", "faq", "study_guide", "podcast", "timeline", "glossary", "quiz", "hwp_document", "data_table", "data_chart"} {
+		t.Run(transformType, func(t *testing.T) {
+			prompt := getTransformationPromptWithStyle(transformType, "")
+			tmpl := prompts.NewPromptTemplate(
+				prompt,
+				[]string{"sources", "type", "length", "format", "prompt"},
+			)
+			tmpl.TemplateFormat = prompts.TemplateFormatFString
+
+			formatted, err := tmpl.Format(map[string]any{
+				"sources": "자료 본문",
+				"type":    transformType,
+				"length":  "medium",
+				"format":  "markdown",
+				"prompt":  "테스트 요청",
+			})
+			if err != nil {
+				t.Fatalf("Format() error = %v", err)
+			}
+			if !strings.Contains(formatted, "자료 본문") {
+				t.Fatalf("formatted prompt = %q, want source content", formatted)
+			}
+		})
 	}
 }
 
@@ -200,6 +321,11 @@ func TestBuildPPTHTMLSlidePromptUsesReferenceDrivenSlideGrammar(t *testing.T) {
 		"디자인 철학 후보",
 		"Swiss Modern",
 		"군사/정책/역사/지휘체계 자료라면 프리미엄 전략 브리핑 보드",
+		"HTML 슬라이드 품질 게이트",
+		"텍스트 박스끼리 겹치거나",
+		"카드/타임라인/표/도표는 y=300px 아래에서 시작",
+		"position:absolute/fixed",
+		"text-align:justify",
 		"역할: fact",
 		"one oversized number",
 	}

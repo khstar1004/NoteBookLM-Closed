@@ -30,7 +30,7 @@ go mod tidy
 go run . -server
 ```
 
-브라우저에서 `http://localhost:8080`을 엽니다.
+브라우저에서 `http://localhost:8081`을 엽니다.
 
 ## 설정
 
