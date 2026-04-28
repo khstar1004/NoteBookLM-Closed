@@ -778,6 +778,8 @@ Object.assign(OpenNotebook.prototype, {
             this.enhanceGlossaryCardView(note);
         } else if (note.type === 'quiz') {
             this.enhanceQuizLearningView(note);
+        } else if (note.type === 'data_table') {
+            this.enhanceDataTableView(note);
         }
 
         if (pptDeckHTML) {
@@ -1232,9 +1234,9 @@ Object.assign(OpenNotebook.prototype, {
                 <div class="quiz-progress"><span></span></div>
                 <strong class="quiz-counter"></strong>
             </footer>
-            <div class="quiz-feedback-row">
-                <button type="button">만족스러운 콘텐츠</button>
-                <button type="button">불만족스러운 콘텐츠</button>
+            <div class="quiz-check-row">
+                <button type="button" class="quiz-check-correct">정답</button>
+                <button type="button" class="quiz-check-wrong">오답</button>
             </div>
         `;
 
@@ -1244,6 +1246,9 @@ Object.assign(OpenNotebook.prototype, {
         const panel = quizView.querySelector('.quiz-card-panel');
         const progress = quizView.querySelector('.quiz-progress span');
         const counter = quizView.querySelector('.quiz-counter');
+        const correctBtn = quizView.querySelector('.quiz-check-correct');
+        const wrongBtn = quizView.querySelector('.quiz-check-wrong');
+        const results = new Array(questions.length).fill(null);
 
         const render = () => {
             const item = questions[index];
@@ -1283,7 +1288,10 @@ Object.assign(OpenNotebook.prototype, {
             `;
 
             progress.style.width = `${((index + 1) / questions.length) * 100}%`;
-            counter.textContent = `${index + 1} / ${questions.length} 카드`;
+            const correctCount = results.filter(Boolean).length;
+            counter.textContent = `${index + 1} / ${questions.length} 카드 · 정답 ${correctCount}`;
+            correctBtn.classList.toggle('active', results[index] === true);
+            wrongBtn.classList.toggle('active', results[index] === false);
 
             panel.querySelector('.quiz-reveal')?.addEventListener('click', () => {
                 revealed = !revealed;
@@ -1323,6 +1331,15 @@ Object.assign(OpenNotebook.prototype, {
         quizView.querySelector('.quiz-reset').addEventListener('click', () => {
             index = 0;
             revealed = false;
+            results.fill(null);
+            render();
+        });
+        correctBtn.addEventListener('click', () => {
+            results[index] = true;
+            render();
+        });
+        wrongBtn.addEventListener('click', () => {
+            results[index] = false;
             render();
         });
         quizView.querySelectorAll('.quiz-learning-tabs button').forEach(button => {
@@ -1353,6 +1370,56 @@ Object.assign(OpenNotebook.prototype, {
         content.classList.add('quiz-source-hidden');
         content.style.display = 'none';
         renderShell.insertBefore(quizView, content);
+    },
+
+    enhanceDataTableView(note) {
+        const renderShell = document.getElementById('noteRenderShell');
+        const content = renderShell?.querySelector('.markdown-content');
+        if (!renderShell || !content || content.classList.contains('data-table-source-hidden')) return;
+
+        const tables = Array.from(content.querySelectorAll('table'));
+        if (!tables.length) return;
+
+        const tableView = document.createElement('section');
+        tableView.className = 'notebooklm-table-view';
+        tableView.innerHTML = `
+            <header class="notebooklm-table-header">
+                <div>
+                    <h2>${this.escapeHtml(note.title || '데이터 표')}</h2>
+                    <p>Based on ${Array.isArray(note.source_ids) ? note.source_ids.length : 0} sources</p>
+                </div>
+            </header>
+            <div class="notebooklm-table-stack"></div>
+        `;
+
+        const stack = tableView.querySelector('.notebooklm-table-stack');
+        tables.forEach((table, index) => {
+            const previousHeading = this.findPreviousTableHeading(table);
+            const panel = document.createElement('article');
+            panel.className = 'notebooklm-table-panel';
+            panel.innerHTML = previousHeading ? `<h3>${this.escapeHtml(previousHeading)}</h3>` : (tables.length > 1 ? `<h3>Table ${index + 1}</h3>` : '');
+            const tableScroll = document.createElement('div');
+            tableScroll.className = 'notebooklm-table-scroll';
+            tableScroll.appendChild(table.cloneNode(true));
+            panel.appendChild(tableScroll);
+            stack.appendChild(panel);
+        });
+
+        content.classList.add('data-table-source-hidden');
+        content.style.display = 'none';
+        renderShell.classList.add('notebooklm-table-shell');
+        renderShell.insertBefore(tableView, content);
+    },
+
+    findPreviousTableHeading(table) {
+        let node = table.previousElementSibling;
+        while (node) {
+            if (/^H[1-4]$/.test(node.tagName)) {
+                return (node.textContent || '').trim();
+            }
+            node = node.previousElementSibling;
+        }
+        return '';
     },
 
     parseQuizQuestions(markdown = '') {
@@ -1464,7 +1531,42 @@ Object.assign(OpenNotebook.prototype, {
             }
         }
 
-        return [];
+        return this.extractLooseDataCharts(source);
+    },
+
+    extractLooseDataCharts(source = '') {
+        const text = String(source || '');
+        const titleMatches = [...text.matchAll(/"title"\s*:\s*"([^"]{2,120})"/g)]
+            .map(match => match[1])
+            .filter(title => !['saveAsImage'].includes(title));
+        const numericDataMatches = [...text.matchAll(/"data"\s*:\s*\[([^\[\]]*?\d[^\[\]]*?)\]/g)]
+            .map(match => match[1])
+            .map(raw => raw.split(',').map(item => Number(String(item).replace(/["\s]/g, ''))).filter(Number.isFinite))
+            .filter(values => values.length >= 2);
+        const labelDataMatches = [...text.matchAll(/"data"\s*:\s*\[((?:"[^"]+"\s*,?\s*){2,})\]/g)]
+            .map(match => match[1].match(/"([^"]+)"/g)?.map(item => item.replace(/"/g, '')) || [])
+            .filter(labels => labels.length >= 2);
+
+        if (!numericDataMatches.length) return [];
+
+        return numericDataMatches.slice(0, 6).map((values, index) => {
+            const labels = labelDataMatches.find(items => items.length >= values.length)?.slice(0, values.length)
+                || values.map((_, itemIndex) => `항목 ${itemIndex + 1}`);
+            const title = titleMatches[index] || `차트 ${index + 1}`;
+            return {
+                title,
+                option: {
+                    title: { text: title },
+                    xAxis: { type: 'category', data: labels },
+                    yAxis: { type: 'value' },
+                    series: [{
+                        name: title,
+                        type: index === 0 ? 'bar' : 'line',
+                        data: values
+                    }]
+                }
+            };
+        });
     },
 
     renderDataChartNote(note) {
@@ -1479,7 +1581,22 @@ Object.assign(OpenNotebook.prototype, {
         }
         if (!charts.length) {
             renderShell.classList.add('data-chart-render-shell');
-            markdownContent.classList.add('data-chart-raw');
+            markdownContent.style.display = 'none';
+            const emptyBoard = document.createElement('section');
+            emptyBoard.className = 'data-chart-board';
+            emptyBoard.innerHTML = `
+                <header class="data-chart-board-header">
+                    <div>
+                        <span class="data-chart-kicker">Data Visualization</span>
+                        <h2>${this.escapeHtml(note.title || '데이터 차트')}</h2>
+                    </div>
+                </header>
+                <div class="fallback-chart-empty">
+                    <strong>차트로 표시할 수 있는 수치 배열을 찾지 못했습니다</strong>
+                    <p>데이터 표 생성 기능을 사용하면 표 형태로 확인할 수 있습니다.</p>
+                </div>
+            `;
+            renderShell.insertBefore(emptyBoard, markdownContent);
             return;
         }
 

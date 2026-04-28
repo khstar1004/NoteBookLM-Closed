@@ -9674,6 +9674,18 @@ body {
     #transformSetupTemplateSection .transform-template-preview-name {
         font-size: 1.2rem;
     }
+
+    #transformSetupTemplateSection .transform-template-live-deck-meta {
+        flex-direction: column;
+    }
+
+    #transformSetupTemplateSection .transform-template-live-note-badges {
+        justify-content: flex-start;
+    }
+
+    #transformSetupTemplateSection .transform-template-slide-thumb {
+        flex-basis: 170px;
+    }
 }
 
 #transformSetupTemplateSection .transform-template-preview-card.is-real {
@@ -9731,12 +9743,160 @@ body {
 }
 
 #transformSetupTemplateSection .transform-template-live-stage {
-    max-height: 420px;
-    overflow: auto;
-    padding: 0.75rem;
+    overflow: hidden;
+    padding: 0.65rem;
     border-radius: 20px;
     border: 1px solid rgba(15, 23, 42, 0.08);
     background: linear-gradient(180deg, rgba(248, 250, 252, 0.98) 0%, rgba(241, 245, 249, 0.92) 100%);
+}
+
+#transformSetupTemplateSection .transform-template-slide-viewer {
+    display: grid;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-slide-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-slide-counter {
+    overflow: hidden;
+    color: #334155;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+#transformSetupTemplateSection .transform-template-slide-actions {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+#transformSetupTemplateSection .transform-template-slide-nav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid rgba(15, 23, 42, 0.16);
+    border-radius: 6px;
+    background: #ffffff;
+    color: #0f172a;
+    cursor: pointer;
+}
+
+#transformSetupTemplateSection .transform-template-slide-nav:hover {
+    border-color: #1d4ed8;
+    color: #1d4ed8;
+}
+
+#transformSetupTemplateSection .transform-template-slide-nav span {
+    transform: translateY(-1px);
+    font-size: 1.45rem;
+    font-weight: 300;
+    line-height: 1;
+}
+
+#transformSetupTemplateSection .transform-template-slide-viewport {
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-preview-slide-item[hidden] {
+    display: none !important;
+}
+
+#transformSetupTemplateSection .transform-template-preview-slide-item {
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-slide-strip {
+    display: flex;
+    gap: 0.45rem;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 0.05rem 0.05rem 0.35rem;
+    scroll-padding-inline: 0.25rem;
+    scroll-snap-type: x proximity;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb {
+    display: flex;
+    flex: 0 0 clamp(150px, 34%, 210px);
+    align-items: flex-start;
+    gap: 0.55rem;
+    min-width: 0;
+    padding: 0.55rem 0.6rem;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 8px;
+    background: #ffffff;
+    color: var(--text-primary);
+    cursor: pointer;
+    scroll-snap-align: start;
+    text-align: left;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb:hover {
+    border-color: rgba(30, 64, 175, 0.35);
+    background: #f8fbff;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb.active {
+    border-color: #1d4ed8;
+    background: #f8fbff;
+    box-shadow: inset 0 -3px 0 #1d4ed8;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-size: 0.7rem;
+    font-weight: 900;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb-copy {
+    display: grid;
+    gap: 0.18rem;
+    min-width: 0;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb-copy strong,
+#transformSetupTemplateSection .transform-template-slide-thumb-copy small {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb-copy strong {
+    color: #0f172a;
+    font-size: 0.72rem;
+    font-weight: 800;
+    line-height: 1.25;
+    -webkit-line-clamp: 2;
+}
+
+#transformSetupTemplateSection .transform-template-slide-thumb-copy small {
+    color: #64748b;
+    font-size: 0.66rem;
+    line-height: 1.3;
+    -webkit-line-clamp: 2;
 }
 
 #transformSetupTemplateSection .transform-template-live-stage .ppt-stage-frame,

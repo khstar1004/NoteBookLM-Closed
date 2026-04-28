@@ -1137,7 +1137,10 @@
                 const snapshotNote = this.getLatestPptSnapshotNote(option.id);
                 const previewNote = snapshotNote || this.buildPptTemplatePreviewNote(option);
                 previewPane.innerHTML = this.renderPptTemplateSnapshot(previewNote, option);
-                requestAnimationFrame(() => this.observePptStageScales(previewPane));
+                requestAnimationFrame(() => {
+                    this.bindPptTemplatePreviewInteractions(previewPane);
+                    this.observePptStageScales(previewPane);
+                });
             };
 
             templateGrid.innerHTML = `
@@ -4500,7 +4503,6 @@
         const renderMetrics = this.getPptRenderMetrics(note);
         const outlineSlides = this.parsePptOutline(note.content);
         const totalSlides = Math.max(renderMetrics.totalSlides, outlineSlides.length, 1);
-        const firstSlide = outlineSlides[0] || {};
         const pendingRender = this.isPptRenderPending(note);
         const isMatchedTemplate = Boolean(requestedTemplate?.id)
             && inferredTemplateId === String(requestedTemplate.id || '').trim();
@@ -4508,9 +4510,9 @@
         const statusLabel = pendingRender
             ? '생성 중'
             : (isTemplatePreview ? '선택 템플릿 렌더링 미리보기' : (isMatchedTemplate ? '선택 템플릿 실제 결과' : '최근 생성 결과'));
-        const slideImage = renderMetrics.slideSlots[0]
-            ? this.rewriteImageUrlsForPublic(renderMetrics.slideSlots[0])
-            : '';
+        const slideImages = renderMetrics.slideSlots
+            .map(src => src ? this.rewriteImageUrlsForPublic(src) : '')
+            .filter(Boolean);
         const theme = this.extractPptTheme(note.content || '', template);
         const cssVars = [
             `--ppt-surface:${theme.surface}`,
@@ -4522,37 +4524,105 @@
             `--ppt-muted:${theme.muted}`,
         ].join(';');
 
-        const slide = {
-            number: firstSlide.number || 1,
-            displayTitle: firstSlide.displayTitle || firstSlide.title || `슬라이드 ${firstSlide.number || 1}`,
-            subtitle: firstSlide.subtitle || '',
-            narrative: firstSlide.narrative || '',
-            facts: firstSlide.facts || [],
-            freeform: firstSlide.freeform || [],
-            visuals: firstSlide.visuals || [],
-            layout: firstSlide.layout || [],
-            metrics: firstSlide.metrics || [],
-            eyebrow: firstSlide.eyebrow || '',
-        };
+        const normalizeSnapshotSlide = (rawSlide = {}, index = 0) => ({
+            number: rawSlide.number || index + 1,
+            displayTitle: rawSlide.displayTitle || rawSlide.title || `슬라이드 ${rawSlide.number || index + 1}`,
+            subtitle: rawSlide.subtitle || '',
+            narrative: rawSlide.narrative || '',
+            facts: rawSlide.facts || [],
+            freeform: rawSlide.freeform || [],
+            visuals: rawSlide.visuals || [],
+            layout: rawSlide.layout || [],
+            metrics: rawSlide.metrics || [],
+            eyebrow: rawSlide.eyebrow || '',
+        });
+        const snapshotSlides = outlineSlides.map((rawSlide, index) => normalizeSnapshotSlide(rawSlide, index));
+        const deckLength = Math.max(snapshotSlides.length, slideImages.length);
+        const deckSlides = Array.from({ length: deckLength }, (_, index) => (
+            snapshotSlides[index] || normalizeSnapshotSlide({}, index)
+        ));
+        const deckTotal = Math.max(totalSlides, deckSlides.length, 1);
+        const slideLabel = (index) => `Slide ${String(index + 1).padStart(2, '0')}`;
+        const renderSlidePanel = (slide, index) => {
+            const slideImage = slideImages[index] || '';
+            if (slideImage) {
+                return `
+                    <div class="transform-template-live-image-frame">
+                        <img class="transform-template-live-image" src="${this.escapeHtml(slideImage)}" alt="${this.escapeHtml(`${note.title || '슬라이드 미리보기'} ${index + 1}`)}">
+                    </div>
+                `;
+            }
 
-        const stageHTML = slideImage
+            if (slide) {
+                return `
+                    <section class="ppt-deck-shell ppt-deck-shell--snapshot" data-ppt-template="${this.escapeHtml(template?.id || 'basic-light')}" style="${cssVars}">
+                        ${this.renderPptOutlineStage(slide, index, deckTotal, pendingRender)}
+                    </section>
+                `;
+            }
+
+            return `
+                <div class="transform-template-live-empty">
+                    <strong>미리볼 슬라이드가 없습니다</strong>
+                    <p>이 노트는 아직 구조화된 PPT 결과를 포함하지 않습니다.</p>
+                </div>
+            `;
+        };
+        const stageHTML = deckSlides.length
             ? `
-                <div class="transform-template-live-image-frame">
-                    <img class="transform-template-live-image" src="${this.escapeHtml(slideImage)}" alt="${this.escapeHtml(note.title || '슬라이드 미리보기')}">
+                <div class="transform-template-slide-viewer" data-preview-slide-viewer>
+                    <div class="transform-template-slide-controls">
+                        <span class="transform-template-slide-counter" data-preview-slide-counter>${this.escapeHtml(`${slideLabel(0)} / ${String(deckTotal).padStart(2, '0')}`)}</span>
+                        <div class="transform-template-slide-actions">
+                            <button type="button" class="transform-template-slide-nav" data-preview-slide-shift="-1" aria-label="이전 미리보기 슬라이드" title="이전 슬라이드">
+                                <span aria-hidden="true">‹</span>
+                            </button>
+                            <button type="button" class="transform-template-slide-nav" data-preview-slide-shift="1" aria-label="다음 미리보기 슬라이드" title="다음 슬라이드">
+                                <span aria-hidden="true">›</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="transform-template-slide-viewport">
+                        ${deckSlides.map((item, index) => `
+                            <div
+                                class="transform-template-preview-slide-item ${index === 0 ? 'active' : ''}"
+                                data-preview-slide-panel="${index}"
+                                data-preview-slide-label="${this.escapeHtmlAttribute(slideLabel(index))}"
+                                ${index === 0 ? '' : 'hidden'}
+                            >
+                                ${renderSlidePanel(item, index)}
+                            </div>
+                        `).join('')}
+                    </div>
+                    ${deckSlides.length > 1 ? `
+                        <div class="transform-template-slide-strip" role="listbox" aria-label="미리보기 슬라이드">
+                            ${deckSlides.map((item, index) => `
+                                <button
+                                    type="button"
+                                    class="transform-template-slide-thumb ${index === 0 ? 'active' : ''}"
+                                    data-preview-slide-index="${index}"
+                                    role="option"
+                                    aria-selected="${index === 0 ? 'true' : 'false'}"
+                                    title="${this.escapeHtml(item.displayTitle || slideLabel(index))}"
+                                >
+                                    <span class="transform-template-slide-thumb-number">${this.escapeHtml(String(index + 1).padStart(2, '0'))}</span>
+                                    <span class="transform-template-slide-thumb-copy">
+                                        <strong>${this.escapeHtml(item.displayTitle || slideLabel(index))}</strong>
+                                        <small>${this.escapeHtml(this.getPptSlideTeaser(item) || item.narrative || template?.name || '')}</small>
+                                    </span>
+                                </button>
+                            `).join('')}
+                        </div>
+                    ` : ''}
                 </div>
             `
-            : (outlineSlides.length > 0
-                ? `
-                    <section class="ppt-deck-shell ppt-deck-shell--snapshot" data-ppt-template="${this.escapeHtml(template?.id || 'basic-light')}" style="${cssVars}">
-                        ${this.renderPptOutlineStage(slide, 0, totalSlides, pendingRender)}
-                    </section>
-                `
-                : `
-                    <div class="transform-template-live-empty">
-                        <strong>미리볼 슬라이드가 없습니다</strong>
-                        <p>이 노트는 아직 구조화된 PPT 결과를 포함하지 않습니다.</p>
-                    </div>
-                `);
+            : `
+                <div class="transform-template-live-empty">
+                    <strong>미리볼 슬라이드가 없습니다</strong>
+                    <p>이 노트는 아직 구조화된 PPT 결과를 포함하지 않습니다.</p>
+                </div>
+            `;
+        const statusBanner = this.renderPptStatusBanner(note);
 
         return `
             <div class="transform-template-preview-card is-real" data-note-id="${this.escapeHtml(note.id || '')}">
@@ -4560,7 +4630,7 @@
                     <span class="transform-template-preview-kicker">Live snapshot</span>
                     <span class="transform-template-preview-status">${this.escapeHtml(statusLabel)}</span>
                 </div>
-                ${this.renderPptStatusBanner(note) ? `<div class="transform-template-preview-status-block">${this.renderPptStatusBanner(note)}</div>` : ''}
+                ${statusBanner ? `<div class="transform-template-preview-status-block">${statusBanner}</div>` : ''}
                 <div class="transform-template-live-deck">
                     <div class="transform-template-live-deck-meta">
                         <div class="transform-template-live-note-copy">
@@ -4571,7 +4641,7 @@
                         <div class="transform-template-live-note-badges">
                             ${template ? `<span class="transform-template-preview-tag">${this.escapeHtml(template.name)}</span>` : ''}
                             ${templateMismatch ? `<span class="transform-template-preview-tag">실제: ${this.escapeHtml(noteTemplate?.name || noteTemplateId)}</span>` : ''}
-                            <span class="transform-template-preview-tag">${this.escapeHtml(`${totalSlides} slides`)}</span>
+                            <span class="transform-template-preview-tag">${this.escapeHtml(`${deckTotal} slides`)}</span>
                             <span class="transform-template-preview-tag">${this.escapeHtml(isTemplatePreview ? 'rendered preview' : (renderMetrics.readySlides > 0 ? `${renderMetrics.readySlides} ready` : 'draft'))}</span>
                         </div>
                     </div>
@@ -4593,6 +4663,67 @@
                 </div>
             </div>
         `;
+    }
+
+    bindPptTemplatePreviewInteractions(root = document) {
+        const scope = root?.querySelectorAll ? root : document;
+        scope.querySelectorAll('[data-preview-slide-viewer]').forEach(viewer => {
+            if (viewer.dataset.previewSlideBound === 'true') {
+                return;
+            }
+
+            viewer.dataset.previewSlideBound = 'true';
+            const panels = Array.from(viewer.querySelectorAll('[data-preview-slide-panel]'));
+            const thumbs = Array.from(viewer.querySelectorAll('[data-preview-slide-index]'));
+            const counter = viewer.querySelector('[data-preview-slide-counter]');
+            const total = panels.length;
+            if (!total) {
+                return;
+            }
+
+            const showSlide = (rawIndex) => {
+                const nextIndex = ((Number(rawIndex) || 0) + total) % total;
+                panels.forEach((panel, index) => {
+                    const isActive = index === nextIndex;
+                    panel.hidden = !isActive;
+                    panel.classList.toggle('active', isActive);
+                });
+                thumbs.forEach((thumb) => {
+                    const isActive = Number(thumb.dataset.previewSlideIndex) === nextIndex;
+                    thumb.classList.toggle('active', isActive);
+                    thumb.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                    if (isActive) {
+                        thumb.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                    }
+                });
+                viewer.dataset.activePreviewSlide = String(nextIndex);
+                if (counter) {
+                    const label = panels[nextIndex]?.dataset.previewSlideLabel || `Slide ${String(nextIndex + 1).padStart(2, '0')}`;
+                    counter.textContent = `${label} / ${String(total).padStart(2, '0')}`;
+                }
+                requestAnimationFrame(() => this.syncPptStageScales(viewer));
+            };
+
+            thumbs.forEach((thumb) => {
+                thumb.addEventListener('click', () => showSlide(Number(thumb.dataset.previewSlideIndex)));
+            });
+            viewer.querySelectorAll('[data-preview-slide-shift]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const current = Number(viewer.dataset.activePreviewSlide || '0');
+                    showSlide(current + Number(button.dataset.previewSlideShift || 0));
+                });
+            });
+            viewer.addEventListener('keydown', (event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+                    return;
+                }
+
+                event.preventDefault();
+                const current = Number(viewer.dataset.activePreviewSlide || '0');
+                showSlide(current + (event.key === 'ArrowRight' ? 1 : -1));
+            });
+            showSlide(0);
+        });
     }
 
     getPptSectionKey(label) {
